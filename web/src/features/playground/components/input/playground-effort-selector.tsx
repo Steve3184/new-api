@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { BrainIcon, ChevronDownIcon, RotateCcwIcon } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -46,9 +47,16 @@ export function PlaygroundEffortSelector(props: PlaygroundEffortSelectorProps) {
   const isDefault = props.value === 'medium'
   const label = props.value
   const selectedIndex = EFFORT_STEPS.indexOf(props.value)
+  // Base UI places an edge-aligned thumb only after measuring it, so gliding
+  // from the first frame would fly the thumb in from the start on every open.
+  const [animateSlider, setAnimateSlider] = useState(false)
 
   return (
-    <Popover>
+    <Popover
+      onOpenChange={(open) => {
+        if (!open) setAnimateSlider(false)
+      }}
+    >
       <PopoverTrigger
         render={
           <Button
@@ -67,7 +75,22 @@ export function PlaygroundEffortSelector(props: PlaygroundEffortSelectorProps) {
         }
       >
         <BrainIcon aria-hidden='true' className='size-4' />
-        <span className='max-w-20 truncate font-medium'>{label}</span>
+        {/* Every level shares one grid cell, so the trigger keeps the width of
+            the widest level and the popover centered on it never shifts. */}
+        <span className='grid max-w-20 font-medium'>
+          {EFFORT_STEPS.map((effort) => (
+            <span
+              key={effort}
+              aria-hidden='true'
+              className='invisible col-start-1 row-start-1 min-w-0 truncate'
+            >
+              {effort}
+            </span>
+          ))}
+          <span className='col-start-1 row-start-1 min-w-0 truncate text-center'>
+            {label}
+          </span>
+        </span>
         <ChevronDownIcon aria-hidden='true' className='size-3 opacity-60' />
       </PopoverTrigger>
       <PopoverContent
@@ -91,7 +114,10 @@ export function PlaygroundEffortSelector(props: PlaygroundEffortSelectorProps) {
             aria-label={t('Reset to medium')}
             title={t('Reset to medium')}
             disabled={props.disabled || isDefault}
-            onClick={() => props.onChange('medium')}
+            onClick={() => {
+              setAnimateSlider(true)
+              props.onChange('medium')
+            }}
             className='text-muted-foreground absolute -top-1 -right-1 size-7 rounded-full'
           >
             <RotateCcwIcon aria-hidden='true' className='size-3.5' />
@@ -106,29 +132,32 @@ export function PlaygroundEffortSelector(props: PlaygroundEffortSelectorProps) {
               largeStep={1}
               value={[selectedIndex]}
               disabled={props.disabled}
+              data-animate={animateSlider || undefined}
               thumbProps={{
                 getAriaLabel: () => t('Reasoning effort'),
                 getAriaValueText: () => label,
               }}
               onValueChange={(value) => {
                 const index = Array.isArray(value) ? value[0] : value
+                setAnimateSlider(true)
                 props.onChange(EFFORT_STEPS[index])
               }}
-              className='[&_[data-slot=slider-track]]:bg-muted-foreground/15 py-1 [&_[data-slot=slider-thumb]]:size-7 [&_[data-slot=slider-thumb]]:border-0 [&_[data-slot=slider-thumb]]:shadow-md [&_[data-slot=slider-track]]:h-6'
+              className='[&_[data-slot=slider-track]]:bg-muted-foreground/15 py-1 [&_[data-slot=slider-range]]:duration-200 [&_[data-slot=slider-range]]:ease-out data-animate:[&_[data-slot=slider-range]]:transition-[width] motion-reduce:[&_[data-slot=slider-range]]:transition-none [&_[data-slot=slider-thumb]]:size-7 [&_[data-slot=slider-thumb]]:border-0 [&_[data-slot=slider-thumb]]:shadow-md [&_[data-slot=slider-thumb]]:duration-200 [&_[data-slot=slider-thumb]]:ease-out data-animate:[&_[data-slot=slider-thumb]]:transition-[inset-inline-start,box-shadow] motion-reduce:[&_[data-slot=slider-thumb]]:transition-none [&_[data-slot=slider-track]]:h-6'
             />
+            {/* A 12px inset centers each 4px dot on the 28px thumb's stop. */}
             <div
               aria-hidden='true'
-              className='pointer-events-none absolute inset-x-3.5 top-1/2 flex -translate-y-1/2 justify-between'
+              className='pointer-events-none absolute inset-x-3 top-1/2 flex -translate-y-1/2 justify-between'
             >
               {EFFORT_STEPS.map((effort, index) => (
                 <span
                   key={effort}
                   className={cn(
-                    'size-1 rounded-full',
+                    'size-1 rounded-full transition-[background-color,opacity] duration-200 motion-reduce:transition-none',
                     index <= selectedIndex
                       ? 'bg-primary-foreground/60'
                       : 'bg-muted-foreground/40',
-                    index === selectedIndex && 'invisible'
+                    index === selectedIndex && 'opacity-0'
                   )}
                 />
               ))}
