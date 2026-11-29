@@ -67,14 +67,14 @@ export const ADVANCED_CUSTOM_CONVERTER_OPTIONS: Array<{
     triggerLabel: 'To OpenAI Chat',
   },
   {
-    value: 'openai_responses_to_anthropic_messages',
-    label: 'OpenAI Responses to Anthropic Messages',
-    triggerLabel: 'To Anthropic Messages',
-  },
-  {
     value: 'openai_responses_to_gemini_generate_content',
     label: 'OpenAI Responses to Gemini Generate Content',
     triggerLabel: 'To Gemini Generate Content',
+  },
+  {
+    value: 'openai_responses_to_claude_messages',
+    label: 'OpenAI Responses to Anthropic Messages',
+    triggerLabel: 'To Anthropic Messages',
   },
   {
     value: 'gemini_generate_content_to_openai_chat_completions',
@@ -481,7 +481,7 @@ export function getAdvancedCustomConverterDefaults(
   }
   if (
     converter === 'openai_chat_completions_to_anthropic_messages' ||
-    converter === 'openai_responses_to_anthropic_messages'
+    converter === 'openai_responses_to_claude_messages'
   ) {
     return { upstream_path: claudeMessagesPath, auth: apiKeyHeaderAuth() }
   }
@@ -820,13 +820,22 @@ export function buildAdvancedCustomAuth(
   }
 }
 
+// This fork published the Responses-to-Anthropic converter as
+// openai_responses_to_anthropic_messages before upstream named it; saved
+// channels may still carry the old ID.
+const LEGACY_CONVERTER_IDS: Record<string, AdvancedCustomConverter> = {
+  openai_responses_to_anthropic_messages: 'openai_responses_to_claude_messages',
+}
+
 function normalizeAdvancedCustomRoute(
   route: AdvancedCustomRoute
 ): AdvancedCustomRoute {
   const nextRoute: AdvancedCustomRoute = {
     incoming_path: route.incoming_path || '',
     upstream_path: getAdvancedCustomRouteUpstreamPath(route),
-    converter: route.converter || 'none',
+    converter:
+      LEGACY_CONVERTER_IDS[route.converter ?? ''] ??
+      (route.converter || 'none'),
   }
   const models = normalizeAdvancedCustomRouteModels(route.models)
   if (models.length > 0) {
@@ -969,8 +978,8 @@ function isConverterPathAllowed(
   }
   if (
     converter === 'openai_responses_to_openai_chat_completions' ||
-    converter === 'openai_responses_to_anthropic_messages' ||
-    converter === 'openai_responses_to_gemini_generate_content'
+    converter === 'openai_responses_to_gemini_generate_content' ||
+    converter === 'openai_responses_to_claude_messages'
   ) {
     return incomingPath === '/v1/responses'
   }

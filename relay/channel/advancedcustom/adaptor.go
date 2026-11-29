@@ -409,7 +409,7 @@ func (a *Adaptor) resolve(c *gin.Context, info *relaycommon.RelayInfo) error {
 	incomingPath := incomingRequestPath(c, info)
 	route, ok := config.MatchPathForModel(incomingPath, info.OriginModelName)
 	if ok {
-		route.Converter = strings.TrimSpace(route.Converter)
+		route.Converter = dto.CanonicalAdvancedCustomConverter(route.Converter)
 		if route.Converter == "" {
 			route.Converter = relayconvert.ConverterNone
 		}

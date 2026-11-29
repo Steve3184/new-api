@@ -26,6 +26,7 @@ import {
   getAdvancedCustomIncomingPathLabel,
   getAdvancedCustomIncomingPathOptions,
   isAdvancedCustomIncomingPathAllowed,
+  parseAdvancedCustomConfig,
 } from '../advanced-custom'
 
 describe('advanced custom incoming path options', () => {
@@ -107,5 +108,51 @@ describe('advanced custom incoming path options', () => {
     expect(nativePaths).toContain('/v1/tools/fetch')
     expect(convertedPaths).not.toContain('/v1/tools/search')
     expect(convertedPaths).not.toContain('/v1/tools/fetch')
+  })
+})
+
+describe('advanced custom Responses to Anthropic Messages converter', () => {
+  const converter = 'openai_responses_to_claude_messages'
+
+  test('is offered on the Responses path only', () => {
+    expect(
+      getAdvancedCustomConverterOptions('/v1/responses').map(
+        (option) => option.value
+      )
+    ).toContain(converter)
+    expect(
+      isAdvancedCustomIncomingPathAllowed('/v1/responses', converter)
+    ).toBe(true)
+    for (const path of ['/v1/messages', '/v1/chat/completions']) {
+      expect(isAdvancedCustomIncomingPathAllowed(path, converter)).toBe(false)
+    }
+  })
+
+  test('defaults to the Anthropic Messages upstream with the x-api-key header', () => {
+    expect(
+      getAdvancedCustomConverterDefaults(converter, '/v1/responses')
+    ).toEqual({
+      upstream_path: '/v1/messages',
+      auth: { type: 'header', name: 'x-api-key', value: '{api_key}' },
+    })
+  })
+
+  test('opens a channel saved with the earlier fork ID as this converter', () => {
+    const config = parseAdvancedCustomConfig(
+      JSON.stringify({
+        advanced_routes: [
+          {
+            incoming_path: '/v1/responses',
+            upstream_path: '/v1/messages',
+            converter: 'openai_responses_to_anthropic_messages',
+          },
+        ],
+      })
+    )
+
+    expect(config?.advanced_routes?.[0]?.converter).toBe(converter)
+    expect(
+      ADVANCED_CUSTOM_CONVERTER_OPTIONS.map((option) => option.value)
+    ).not.toContain('openai_responses_to_anthropic_messages')
   })
 })
