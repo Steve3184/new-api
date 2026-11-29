@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -39,6 +39,8 @@ beforeEach(() => {
 })
 afterEach(() => vi.restoreAllMocks())
 
+const EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max']
+
 function EffortControl() {
   const [value, setValue] =
     useState<PlaygroundConfig['reasoning_effort']>('medium')
@@ -52,16 +54,19 @@ test('keyboard steps through all six levels and reset restores the default', asy
   await user.click(trigger)
   expect(trigger).toHaveAttribute('aria-expanded', 'true')
   const slider = await screen.findByRole('slider', { name: 'Reasoning effort' })
-  expect(trigger).toHaveTextContent('medium')
+  // Hidden copies of every level size the trigger; only the shown label counts.
+  const shownLabel = () =>
+    within(trigger).getByText(/./, { ignore: '[aria-hidden="true"]' })
+  expect(shownLabel()).toHaveTextContent('medium')
   slider.focus()
   await user.keyboard('{Home}')
-  for (const effort of ['none', 'low', 'medium', 'high', 'xhigh', 'max']) {
-    expect(trigger).toHaveTextContent(effort)
+  for (const effort of EFFORTS) {
+    expect(shownLabel()).toHaveTextContent(effort)
     expect(slider).toHaveAttribute('aria-valuetext', effort)
     await user.keyboard('{ArrowRight}')
   }
   await user.click(screen.getByRole('button', { name: 'Reset to medium' }))
-  expect(trigger).toHaveTextContent('medium')
+  expect(shownLabel()).toHaveTextContent('medium')
   expect(slider).toHaveValue('2')
   expect(screen.getByRole('button', { name: 'Reset to medium' })).toBeDisabled()
 })
@@ -89,4 +94,35 @@ test('disabled control cannot open or change the selection', async () => {
   await user.click(trigger)
   expect(screen.queryByRole('slider')).not.toBeInTheDocument()
   expect(onChange).not.toHaveBeenCalled()
+})
+
+test('trigger reserves the width of every level so the centered popover stays put', () => {
+  render(<PlaygroundEffortSelector value='low' onChange={vi.fn()} />)
+  const trigger = screen.getByRole('button', { name: 'Reasoning effort' })
+
+  const sizers = trigger.querySelectorAll('[aria-hidden="true"].invisible')
+
+  expect([...sizers].map((sizer) => sizer.textContent)).toEqual(EFFORTS)
+})
+
+test('thumb glides between levels only after the user changes the level', async () => {
+  const user = userEvent.setup()
+  render(<EffortControl />)
+  const trigger = screen.getByRole('button', { name: 'Reasoning effort' })
+  const sliderRoot = async () =>
+    (await screen.findByRole('slider', { name: 'Reasoning effort' })).closest(
+      '[data-slot="slider"]'
+    )
+
+  await user.click(trigger)
+  expect(await sliderRoot()).not.toHaveAttribute('data-animate')
+
+  ;(await screen.findByRole('slider', { name: 'Reasoning effort' })).focus()
+  await user.keyboard('{ArrowRight}')
+  expect(await sliderRoot()).toHaveAttribute('data-animate')
+
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'))
+  await user.click(trigger)
+  expect(await sliderRoot()).not.toHaveAttribute('data-animate')
 })
