@@ -146,3 +146,31 @@ it.each([null, { quota: 0, rpm: 0, tpm: 0 }])(
     expect(within(total).getByText('0')).toBeVisible()
   }
 )
+
+it('keeps the filtered totals without a new stat request when only the page changes', async () => {
+  const request = vi.spyOn(api, 'get').mockResolvedValue({
+    data: {
+      success: true,
+      data: { quota: 0, rpm: 0, tpm: 0, total_tokens: 80 },
+    },
+  })
+  const router = await renderStats(1)
+  const total = await screen.findByTitle(
+    'Total tokens in filtered logs: input + output, with cache tokens counted once.'
+  )
+  expect(within(total).getByText('80')).toBeVisible()
+  expect(request).toHaveBeenCalledTimes(1)
+
+  await act(() =>
+    router.history.push('/usage-logs/common?model=model-a&page=3&pageSize=50')
+  )
+  await waitFor(() =>
+    expect(router.state.location.search).toMatchObject({
+      page: 3,
+      pageSize: 50,
+    })
+  )
+
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(within(total).getByText('80')).toBeVisible()
+})
