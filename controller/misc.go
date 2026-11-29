@@ -353,16 +353,21 @@ func SendPasswordResetEmail(c *gin.Context) {
 		return
 	}
 	if user, err := model.GetUniqueUserByEmail(email); err == nil {
-		code := common.GenerateVerificationCode(0)
-		common.RegisterVerificationCodeWithKey(email, code, common.PasswordResetPurpose)
-		link := strings.TrimRight(system_setting.ServerAddress, "/") + "/user/reset?" + url.Values{"email": {email}, "token": {code}}.Encode()
-		lang := user.GetSetting().Language
-		if lang == "" {
-			lang = i18n.StatedLang(c)
-		}
-		if err := service.SendPasswordResetEmail(lang, email, link); err != nil {
-			common.DeleteKey(email, common.PasswordResetPurpose)
-			logger.LogError(c.Request.Context(), common.LogText("failed to send password reset email to %s: %s", email, err.Error()))
+		storedEmail := model.NormalizeEmail(user.Email)
+		if storedEmail != "" && storedEmail == email {
+			code := common.GenerateVerificationCode(0)
+			common.RegisterVerificationCodeWithKey(storedEmail, code, common.PasswordResetPurpose)
+			link := strings.TrimRight(system_setting.ServerAddress, "/") + "/user/reset?" + url.Values{"email": {storedEmail}, "token": {code}}.Encode()
+			lang := user.GetSetting().Language
+			if lang == "" {
+				lang = i18n.StatedLang(c)
+			}
+			// Keep the mailbox spelling on file for delivery, including legacy mixed-case local parts.
+			if err := service.SendPasswordResetEmail(lang, strings.TrimSpace(user.Email), link); err != nil {
+				// A newer delivery may already have replaced this code.
+				common.ConsumeCodeWithKey(storedEmail, code, common.PasswordResetPurpose)
+				logger.LogError(c.Request.Context(), common.LogText("failed to send password reset email to %s: %s", storedEmail, err.Error()))
+			}
 		}
 	} else if err != nil && !errors.Is(err, model.ErrEmailNotFound) {
 		logger.LogWarn(c.Request.Context(), common.LogText("skip password reset email for %s: %s", email, err.Error()))
@@ -390,7 +395,7 @@ func ResetPassword(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
-	if !common.VerifyCodeWithKey(req.Email, req.Token, common.PasswordResetPurpose) {
+	if !common.ConsumeCodeWithKey(req.Email, req.Token, common.PasswordResetPurpose) {
 		common.ApiErrorT(c, "Password reset link is invalid or has expired")
 		return
 	}
@@ -409,8 +414,7 @@ func ResetPassword(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	common.DeleteKey(req.Email, common.PasswordResetPurpose)
-	notificationFailed := service.NotifyAccountSecurityChange(service.AccountMailLanguage(c, user.Id), req.Email, i18n.MsgSecurityEventPasswordReset) != nil
+	notificationFailed := service.NotifyAccountSecurityChange(service.AccountMailLanguage(c, user.Id), strings.TrimSpace(user.Email), i18n.MsgSecurityEventPasswordReset) != nil
 	recordUserSecurityAudit(c, user.Id, "user.password_reset", map[string]any{"success": true, "notification_failed": notificationFailed})
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,

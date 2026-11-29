@@ -4,6 +4,52 @@ This directory documents the additive customizations maintained on top of
 QuantumNous/new-api. The classic frontend is intentionally unchanged; all UI
 work is under `web/default`.
 
+## 2026-11-29 upstream synchronization
+
+Merged upstream through `04dfcbb71` on `upstream-sync/2026-11-29`.
+
+- Plugin API v1 now lives in the independent `pluginkit/` module. The fork's
+  host additions were moved there: the `signed-input-media@1`/`@2`,
+  `video-artifacts@1` and `submit-error-handler@1` capabilities (the last one
+  requires an exported `parseSubmitError`), and the `openai_speech` host
+  protocol. `pkg/jsplugin/aliases.go` re-exports the new names. The override
+  layer switch (`Registry.SetOverrideEnabled`) stays in
+  `pkg/jsplugin/registry.go`. The fork's reserved route namespaces
+  (`/custom-tab`, `/referrals`, `/status`, `/support`) are listed both in
+  `pkg/jsplugin/host.go` and in `pluginkit.NewAPIReservedKeys()`.
+- `pluginkit.ChannelTypeNewAPI` and `pluginkit.ChannelTypeTaskPlugin` use this
+  fork's numbering (62 and 64), not upstream's 60 and 61, so plugin
+  `channelTypes` checks match `constant/channel.go`.
+  `TestPluginkitConstantsMatchHost` and `TestNewAPIReservedKeysMatchHostRoutes`
+  guard both lists; keep them passing on every sync.
+- The Responses-to-Anthropic converter now uses upstream's published ID (see
+  Advanced Custom Responses-to-Anthropic conversion).
+- Password reset combines upstream's exact-email, stored-recipient and
+  single-use token fix (`common.ConsumeCodeWithKey`) with the fork's templated
+  mail, security-change notification and audit record. The notification goes
+  to the mailbox on file.
+- Channel selection combines upstream's 404 for models no eligible group
+  configures with the fork's pinned channels, token auto routes, per-group
+  retry counts and filter-rejection reporting. A token auto route checks
+  whether the concrete model it selected is configured, not the virtual one.
+- The Model Square keeps the fork's group visibility and categories and adds
+  upstream's recommended and usage orders. The Models page's More actions menu
+  gains Sync pricing and Model square order next to Sync Upstream.
+- Locale files were merged by key: upstream's new keys were added to the
+  fork's files without changing existing translations.
+
+Verification: root module `go build`, `go vet` and `go test ./...`;
+`GOWORK=off go build ./...` and `go test ./...` inside `relaykit/`,
+`tokenkit/` and `pluginkit/`; `model`, `service` and `controller` tests with
+`TEST_MYSQL_DSN` and a URL-form `TEST_POSTGRES_DSN` (`postgres://...`) on
+MySQL 5.7.44/8.0.46 and PostgreSQL 9.6.24/16.14; the frontend typecheck, unit
+tests, lint of the merged files and production build. Three fork tests fail on
+the real databases both before and after this sync, with the same errors, and
+remain open: `TestSubscriptionExtraCreditsDatabaseMatrix` (MySQL and
+PostgreSQL), `TestDeleteRedemptionBatch` (MySQL and PostgreSQL; the failed
+request's audit event is missing) and
+`TestSubscriptionGroupAutoCreateKeyMigrationMatrix` (MySQL 5.7).
+
 ## 2026-10-18 upstream synchronization
 
 Merged upstream through `6cf0d90b5` while retaining automatic routing,
@@ -579,27 +625,26 @@ Files:
 
 ## Advanced Custom Responses-to-Anthropic conversion
 
-Advanced Custom channels now expose **OpenAI Responses to Anthropic Messages**.
+Advanced Custom channels expose **OpenAI Responses to Anthropic Messages**.
 The route accepts `/v1/responses`, converts the request to Anthropic Messages,
 and uses `/v1/messages` with `x-api-key` authentication by default. Both
 buffered and streaming Anthropic responses are converted back to the caller's
-OpenAI Responses format. The public converter ID is
-`openai_responses_to_anthropic_messages`; the earlier internal
-`openai_responses_to_claude_messages` ID remains an alias for saved
-configurations.
+OpenAI Responses format.
+
+Upstream later published the same converter as
+`openai_responses_to_claude_messages`, which is now the only ID offered and
+the one plugin relay routes accept. Channels saved with the fork's earlier ID,
+`openai_responses_to_anthropic_messages`, keep working:
+`dto.CanonicalAdvancedCustomConverter` maps it when the channel settings are
+validated and when the adaptor loads the route, and the channel editor shows
+it as the published converter, so the next save stores the new ID.
 
 Files:
 
-- `dto/channel_settings.go`
+- `relaykit/dto/channel_settings.go`
+- `relaykit/relayconvert/request_registry.go`
 - `relay/channel/advancedcustom/adaptor.go`
-- `relay/channel/claude/adaptor.go`
-- `relay/channel/claude/relay-claude.go`
-- `relay/channel/claude/relay_responses.go`
-- `service/relayconvert/request_registry.go`
-- `service/relayconvert/text_converter_registry.go`
 - `web/src/features/channels/lib/advanced-custom.ts`
-- `web/src/features/channels/types.ts`
-- `web/src/i18n/locales/{en,zh,zh-TW,fr,ja,ru,vi}.json`
 
 ## Notice display controls
 

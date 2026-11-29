@@ -54,6 +54,7 @@ export function Pricing() {
     modelSquareGroupCategories,
     endpointMap,
     autoGroups,
+    modelOrder,
     isLoading,
     priceRate,
     usdExchangeRate,
@@ -86,7 +87,7 @@ export function Pricing() {
     availableTags,
     clearFilters,
     clearSearch,
-  } = useFilters(models || [], appearance.modelSquareDefaultView)
+  } = useFilters(models || [], appearance.modelSquareDefaultView, modelOrder)
 
   const handleModelClick = useCallback((modelName: string) => {
     setSelectedModelName(modelName)

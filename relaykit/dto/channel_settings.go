@@ -164,6 +164,10 @@ type ChannelOtherSettings struct {
 	// PluginConfig is the config a type-61 channel gives its plugin, checked
 	// against the plugin's meta.channelConfig when the channel is saved.
 	PluginConfig json.RawMessage `json:"plugin_config,omitempty"`
+	// PluginRoutes switches relay routes of a type-61 channel's plugin on or
+	// off, keyed by route (see pluginkit.RelayRouteKey). Only entries that
+	// differ from the route's default are kept.
+	PluginRoutes map[string]bool `json:"plugin_routes,omitempty"`
 }
 
 func (s *ChannelOtherSettings) IsOpenRouterEnterprise() bool {
@@ -194,15 +198,31 @@ const (
 	advancedCustomConverterOpenAIChatToClaudeMessages  = "openai_chat_completions_to_anthropic_messages"
 	advancedCustomConverterOpenAIChatToOpenAIResponses = "openai_chat_completions_to_openai_responses"
 	advancedCustomConverterOpenAIResponsesToOpenAIChat = "openai_responses_to_openai_chat_completions"
-	advancedCustomConverterOpenAIResponsesToAnthropic  = "openai_responses_to_anthropic_messages"
 	advancedCustomConverterOpenAIResponsesToGemini     = "openai_responses_to_gemini_generate_content"
 	advancedCustomConverterGeminiContentToOpenAIChat   = "gemini_generate_content_to_openai_chat_completions"
 	advancedCustomConverterOpenAIChatToGeminiContent   = "openai_chat_completions_to_gemini_generate_content"
-	// Same values as relayconvert.ConverterClaudeMessagesToOpenAIResponses and
-	// relayconvert.ConverterGeminiContentToOpenAIResponses.
+	// Same values as relayconvert.ConverterClaudeMessagesToOpenAIResponses,
+	// relayconvert.ConverterGeminiContentToOpenAIResponses and
+	// relayconvert.ConverterOpenAIResponsesToClaudeMessages.
 	advancedCustomConverterClaudeMessagesToOpenAIResponses = "claude_messages_to_openai_responses"
 	advancedCustomConverterGeminiContentToOpenAIResponses  = "gemini_generate_content_to_openai_responses"
+	advancedCustomConverterOpenAIResponsesToClaudeMessages = "openai_responses_to_claude_messages"
+	// AdvancedCustomConverterResponsesToAnthropicLegacy is the ID this fork
+	// published for the Responses-to-Anthropic converter before upstream
+	// published the same converter as openai_responses_to_claude_messages.
+	// Saved channels may still carry it.
+	AdvancedCustomConverterResponsesToAnthropicLegacy = "openai_responses_to_anthropic_messages"
 )
+
+// CanonicalAdvancedCustomConverter trims a converter ID and maps the fork's
+// legacy Responses-to-Anthropic ID to the published one.
+func CanonicalAdvancedCustomConverter(converter string) string {
+	converter = strings.TrimSpace(converter)
+	if converter == AdvancedCustomConverterResponsesToAnthropicLegacy {
+		return advancedCustomConverterOpenAIResponsesToClaudeMessages
+	}
+	return converter
+}
 
 const (
 	AdvancedCustomAuthTypeNone   = "none"
@@ -489,8 +509,8 @@ func IsAdvancedCustomConverterAllowed(converter string) bool {
 		advancedCustomConverterOpenAIChatToClaudeMessages,
 		advancedCustomConverterOpenAIChatToOpenAIResponses,
 		advancedCustomConverterOpenAIResponsesToOpenAIChat,
-		advancedCustomConverterOpenAIResponsesToAnthropic,
 		advancedCustomConverterOpenAIResponsesToGemini,
+		advancedCustomConverterOpenAIResponsesToClaudeMessages,
 		advancedCustomConverterGeminiContentToOpenAIChat,
 		advancedCustomConverterOpenAIChatToGeminiContent,
 		advancedCustomConverterClaudeMessagesToOpenAIResponses,
@@ -516,7 +536,7 @@ func (c *AdvancedCustomConfig) Validate() error {
 		route := c.Routes[i]
 		route.IncomingPath = strings.TrimSpace(route.IncomingPath)
 		upstreamPath := strings.TrimSpace(route.UpstreamPath)
-		route.Converter = strings.TrimSpace(route.Converter)
+		route.Converter = CanonicalAdvancedCustomConverter(route.Converter)
 		if route.Converter == "" {
 			route.Converter = advancedCustomConverterNone
 		}
@@ -701,11 +721,8 @@ func validateAdvancedCustomConverterPath(index int, incomingPath string, convert
 			return nil
 		}
 	case advancedCustomConverterOpenAIResponsesToOpenAIChat,
-		advancedCustomConverterOpenAIResponsesToAnthropic:
-		if incomingPath == "/v1/responses" {
-			return nil
-		}
-	case advancedCustomConverterOpenAIResponsesToGemini:
+		advancedCustomConverterOpenAIResponsesToGemini,
+		advancedCustomConverterOpenAIResponsesToClaudeMessages:
 		if incomingPath == "/v1/responses" {
 			return nil
 		}
