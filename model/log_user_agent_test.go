@@ -137,7 +137,7 @@ func TestLogUserAgentDatabaseMatrix(t *testing.T) {
 					RecordTaskBillingLog(RecordTaskBillingLogParams{UserId: 11, LogType: LogTypeRefund, Execution: restored.Execution, Other: NewLogOther()})
 					require.NoError(t, createLog(&Log{UserId: 22, Type: LogTypeConsume, Quota: 100, UserAgent: ua}))
 					require.NoError(t, createLog(&Log{UserId: 11, Type: LogTypeConsume, UserAgent: "ClaudeXCode/2.0 500x", RequestId: "decoy"}))
-					logs, total, err := GetUserLogs(11, 0, 0, 0, "", "", 0, 10, "", "", "", "cLaUdE_CoDe")
+					logs, total, _, err := GetUserLogs(11, 0, 0, 0, "", "", 0, 10, "", "", "", "cLaUdE_CoDe")
 					require.NoError(t, err)
 					require.EqualValues(t, 3, total)
 					require.Len(t, logs, 3)

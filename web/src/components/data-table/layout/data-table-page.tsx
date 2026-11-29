@@ -209,6 +209,9 @@ export type DataTablePageProps<TData> = {
   /** Minimal previous/next pagination for narrow feature layouts. */
   compactPagination?: boolean
 
+  /** The server stopped counting, so pagination shows the total as N+. */
+  totalCountCapped?: boolean
+
   /**
    * Render pagination via `PageFooterPortal` (sticks to page footer).
    * Defaults to `true`. Set `false` to render inline below the table.
@@ -399,6 +402,7 @@ function renderPagination<TData>(
     <DataTablePagination
       table={props.table}
       compact={props.compactPagination}
+      totalCapped={props.totalCountCapped}
     />
   )
 

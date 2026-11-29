@@ -540,6 +540,8 @@ export interface GetLogsResponse {
   data?: {
     items: UsageLog[] | MidjourneyLog[] | TaskLog[]
     total: number
+    /** The server stopped counting at total; more logs match. */
+    total_capped?: boolean
     page: number
     page_size: number
   }

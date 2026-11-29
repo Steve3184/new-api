@@ -47,15 +47,17 @@ func TestLogTokenTotalsDatabaseMatrix(t *testing.T) {
 			sqlDB, err := db.DB()
 			require.NoError(t, err)
 			sqlDB.SetMaxOpenConns(1)
-			oldDB, oldType := LOG_DB, common.LogDatabaseType()
+			oldDB, oldType, oldStatSelect := LOG_DB, common.LogDatabaseType(), logStatSelect
 			LOG_DB = db
 			common.SetLogDatabaseType(common.DatabaseType(engine))
 			initCol()
+			initLogStatAggregation()
 			t.Cleanup(func() {
 				require.NoError(t, db.Migrator().DropTable(&Log{}))
 				LOG_DB = oldDB
 				common.SetLogDatabaseType(oldType)
 				initCol()
+				logStatSelect = oldStatSelect
 				require.NoError(t, sqlDB.Close())
 			})
 			if engine == "clickhouse" {
@@ -80,12 +82,24 @@ func TestLogTokenTotalsDatabaseMatrix(t *testing.T) {
 				// One row per upstream token semantic: a cached token is counted once.
 				{UserId: 33, Username: "carol", Type: LogTypeConsume, CreatedAt: now - 5000, ModelName: "cache-openai", TokenName: "key-c", ChannelId: 4, Group: "agent", RequestId: "req-openai", PromptTokens: 1000, CompletionTokens: 100, Other: `{"cache_tokens":800}`},
 				{UserId: 33, Username: "carol", Type: LogTypeConsume, CreatedAt: now - 5000, ModelName: "cache-claude", TokenName: "key-c", ChannelId: 4, Group: "agent", RequestId: "req-claude", PromptTokens: 200, CompletionTokens: 100, Other: `{"claude":true,"cache_tokens":800,"cache_creation_tokens":100}`},
+				// An escaped NUL elsewhere in the metadata must not hide the token keys.
+				{UserId: 33, Username: "carol", Type: LogTypeConsume, CreatedAt: now - 5000, ModelName: "cache-nul", TokenName: "key-c", ChannelId: 4, Group: "agent", RequestId: "req-nul", PromptTokens: 200, CompletionTokens: 100, Other: `{"claude":true,"cache_tokens":800,"cache_creation_tokens":100,"note":"a\u0000b"}`},
 				{UserId: 33, Username: "carol", Type: LogTypeConsume, CreatedAt: now - 5000, ModelName: "cache-normalized", TokenName: "key-c", ChannelId: 4, Group: "agent", RequestId: "req-normalized", PromptTokens: 200, CompletionTokens: 50, Other: `{"cache_tokens":800,"cache_creation_tokens":100,"input_tokens_total":1100}`},
 			}
 			// Use the production log insert path, including ClickHouse's schema.
 			for i := range entries {
 				require.NoError(t, createLog(&entries[i]))
 			}
+			// Every log database aggregates the stat itself, so a remote log
+			// database returns one row; the result must match the row-streaming
+			// fallback on the same data.
+			require.NotEmpty(t, logStatSelect)
+			consumeLogs := LOG_DB.Model(&Log{}).Where("type = ?", LogTypeConsume).Session(&gorm.Session{})
+			streamedTokens, err := sumLogTokensStreamed(consumeLogs)
+			require.NoError(t, err)
+			_, aggregatedTokens, err := sumUsedQuotaAggregated(consumeLogs, logStatSelect)
+			require.NoError(t, err)
+			assert.Equal(t, streamedTokens, aggregatedTokens)
 			cases := []struct {
 				name                     string
 				user, kind               int
@@ -109,6 +123,7 @@ func TestLogTokenTotalsDatabaseMatrix(t *testing.T) {
 				{name: "openai prompt already contains cache reads", request: "req-openai", total: 1100},
 				{name: "claude input adds cache reads and writes", request: "req-claude", total: 1200},
 				{name: "normalized input total replaces prompt", request: "req-normalized", total: 1150},
+				{name: "escaped NUL keeps claude cache metadata", request: "req-nul", total: 1200},
 				{name: "non consumption filter", kind: LogTypeError, total: 0, quota: 0},
 				{name: "empty range", start: now + 100, total: 0, quota: 0},
 			}
@@ -130,67 +145,31 @@ func TestLogTokenTotalsDatabaseMatrix(t *testing.T) {
 			stat, err = SumUsedQuota(0, 0, 0, 0, "", "", "", 0, "", "large", "", "")
 			require.NoError(t, err)
 			assert.Equal(t, int64(math.MaxInt32)+1, stat.TotalTokens)
+
+			// The user log count stops at logSearchCountLimit matching rows and
+			// reports when more rows match: one token holds exactly the limit,
+			// the user as a whole holds one row more.
+			if engine == "clickhouse" {
+				// The ClickHouse driver cannot run a multi-row GORM insert.
+				require.NoError(t, db.Exec("INSERT INTO logs (user_id, username, type, created_at, token_name) SELECT 44, 'dave', ?, ?, if(number = 0, 'cap-b', 'cap-a') FROM numbers(?)",
+					LogTypeConsume, now-7000, logSearchCountLimit+1).Error)
+			} else {
+				capped := make([]Log, logSearchCountLimit+1)
+				for i := range capped {
+					capped[i] = Log{UserId: 44, Username: "dave", Type: LogTypeConsume, CreatedAt: now - 7000, TokenName: "cap-a"}
+				}
+				capped[0].TokenName = "cap-b"
+				require.NoError(t, db.CreateInBatches(&capped, 1000).Error)
+			}
+			userLogs, total, totalCapped, err := GetUserLogs(44, LogTypeUnknown, 0, 0, "", "", 0, 10, "", "", "", "")
+			require.NoError(t, err)
+			assert.Equal(t, int64(logSearchCountLimit), total)
+			assert.True(t, totalCapped)
+			assert.Len(t, userLogs, 10)
+			_, total, totalCapped, err = GetUserLogs(44, LogTypeUnknown, 0, 0, "", "cap-a", 0, 10, "", "", "", "")
+			require.NoError(t, err)
+			assert.Equal(t, int64(logSearchCountLimit), total)
+			assert.False(t, totalCapped)
 		})
 	}
-}
-
-// TestSumLogTokensStreamedMatchesAggregated keeps the row-streaming fallback
-// equivalent with the server-side aggregation on identical data, covering the
-// per-protocol normalization rules on both code paths.
-func TestSumLogTokensStreamedMatchesAggregated(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&Log{}))
-	oldDB, oldType := LOG_DB, common.LogDatabaseType()
-	LOG_DB = db
-	common.SetLogDatabaseType(common.DatabaseType("sqlite"))
-	initCol()
-	t.Cleanup(func() {
-		LOG_DB = oldDB
-		common.SetLogDatabaseType(oldType)
-		initCol()
-	})
-	now := time.Now().Unix()
-	entries := []Log{
-		{Type: LogTypeConsume, CreatedAt: now - 10, Quota: 7, PromptTokens: 100, CompletionTokens: 20, Other: `{"cache_tokens":30,"cache_creation_tokens":40}`},
-		{Type: LogTypeConsume, CreatedAt: now - 20, Quota: 8, PromptTokens: 50, CompletionTokens: 10, Other: `{"cache_tokens":5,"cache_creation_tokens":999,"cache_creation_tokens_5m":7,"cache_creation_tokens_1h":8}`},
-		{Type: LogTypeConsume, CreatedAt: now - 30, Quota: 1, PromptTokens: 2, CompletionTokens: 3, Other: `malformed historical data`},
-		{Type: LogTypeConsume, CreatedAt: now - 40, Quota: 2, PromptTokens: 3, CompletionTokens: 4, Other: `null`},
-		{Type: LogTypeConsume, CreatedAt: now - 50, Quota: 0, PromptTokens: 0, CompletionTokens: 0},
-		{Type: LogTypeConsume, CreatedAt: now - 60, Quota: 9, PromptTokens: 1000, CompletionTokens: 100, Other: `{"cache_tokens":800}`},
-		{Type: LogTypeConsume, CreatedAt: now - 70, Quota: 9, PromptTokens: 200, CompletionTokens: 100, Other: `{"claude":true,"cache_tokens":800,"cache_creation_tokens":100}`},
-		{Type: LogTypeConsume, CreatedAt: now - 80, Quota: 9, PromptTokens: 200, CompletionTokens: 50, Other: `{"claude":true,"cache_tokens":800,"cache_creation_tokens_5m":60,"cache_creation_tokens_1h":40}`},
-		{Type: LogTypeConsume, CreatedAt: now - 90, Quota: 9, PromptTokens: 200, CompletionTokens: 50, Other: `{"cache_tokens":800,"cache_creation_tokens":100,"input_tokens_total":1100}`},
-		{Type: LogTypeManage, CreatedAt: now - 95, PromptTokens: 999, CompletionTokens: 999},
-	}
-	for i := range entries {
-		require.NoError(t, createLog(&entries[i]))
-	}
-	tx := LOG_DB.Model(&Log{}).Where("type = ?", LogTypeConsume).Session(&gorm.Session{})
-	streamed, err := sumLogTokensStreamed(tx)
-	require.NoError(t, err)
-	_, aggregated, err := sumUsedQuotaAggregated(tx)
-	require.NoError(t, err)
-	assert.Equal(t, streamed, aggregated)
-
-	var quotaSum int64
-	require.NoError(t, LOG_DB.Model(&Log{}).Where("type = ?", LogTypeConsume).
-		Select("COALESCE(sum(quota), 0)").Scan(&quotaSum).Error)
-	quota, _, err := sumUsedQuotaAggregated(tx)
-	require.NoError(t, err)
-	assert.Equal(t, quotaSum, quota)
-}
-
-// TestSumUsedQuotaExprDialects ensures the aggregation expression exists for
-// every SQL dialect new-api supports and that other dialects (ClickHouse)
-// report as unsupported so SumUsedQuota stays on the row-streaming fallback.
-func TestSumUsedQuotaExprDialects(t *testing.T) {
-	for _, dialect := range []string{"postgres", "mysql", "sqlite"} {
-		expr, ok := sumUsedQuotaExpr(dialect)
-		require.True(t, ok, "dialect %s must support server-side aggregation", dialect)
-		assert.Contains(t, expr, "sum(quota)")
-		assert.Contains(t, expr, "total_tokens")
-	}
-	_, ok := sumUsedQuotaExpr("clickhouse")
-	assert.False(t, ok, "clickhouse must fall back to row streaming")
 }

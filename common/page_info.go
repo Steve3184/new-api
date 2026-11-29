@@ -11,7 +11,9 @@ type PageInfo struct {
 	PageSize int `json:"page_size"` // page size 页大小
 
 	Total int `json:"total"` // 总条数，后设置
-	Items any `json:"items"` // 数据，后设置
+	// TotalCapped reports that counting stopped at Total, so more rows match.
+	TotalCapped bool `json:"total_capped,omitempty"`
+	Items       any  `json:"items"` // 数据，后设置
 }
 
 func (p *PageInfo) GetStartIdx() int {

@@ -70,13 +70,17 @@ export function CommonLogsStats() {
     page - 1
   )
 
+  // The totals cover the whole filtered range, so paging through the list
+  // must not re-run the server-side aggregation.
+  const { page: _page, pageSize: _pageSize, ...statsSearch } = searchParams
+
   const { data: stats, isLoading } = useQuery({
-    queryKey: ['usage-logs-stats', isAdmin, searchParams],
+    queryKey: ['usage-logs-stats', isAdmin, statsSearch],
     queryFn: async () => {
       const params = buildApiParams({
         page: 1,
         pageSize: 1,
-        searchParams,
+        searchParams: statsSearch,
         columnFilters: [],
         isAdmin,
       })
