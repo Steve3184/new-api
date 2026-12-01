@@ -175,6 +175,8 @@ export interface ChannelOtherSettings {
   advanced_custom?: AdvancedCustomConfig
   /** The values of the bound plugin's channel settings (type 61). */
   plugin_config?: Record<string, unknown>
+  /** Groups whose channels a group reference channel (type 69) reuses. */
+  reference_groups?: string[]
 }
 
 export interface AdvancedCustomConfig {

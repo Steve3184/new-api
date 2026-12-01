@@ -62,6 +62,9 @@ func InitChannelCache() {
 		if channel.Status != common.ChannelStatusEnabled {
 			continue // skip disabled channels
 		}
+		if channel.IsGroupReference() {
+			continue // added below for the models it serves
+		}
 		groups := strings.SplitSeq(channel.Group, ",")
 		for group := range groups {
 			models := channel.GetModels()
@@ -71,6 +74,43 @@ func InitChannelCache() {
 				}
 				newGroup2model2channels[group][model] = append(newGroup2model2channels[group][model], channel.Id)
 			}
+		}
+	}
+
+	// A group reference channel competes in its groups for the models it
+	// serves, which depend on the ordinary channels collected above.
+	var newGroupReferences []*Channel
+	referenceRoutes := make(map[string]map[string][]int)
+	for _, channel := range channels {
+		if !channel.IsGroupReference() || channel.Status != common.ChannelStatusEnabled {
+			continue
+		}
+		newGroupReferences = append(newGroupReferences, channel)
+		ref := newGroupReference(channel)
+		available := make(map[string]bool)
+		for _, group := range ref.referenced {
+			for model, ids := range newGroup2model2channels[group] {
+				if len(ids) > 0 {
+					available[model] = true
+				}
+			}
+		}
+		routes := ref.routes(available)
+		for _, group := range channel.GetGroups() {
+			if referenceRoutes[group] == nil {
+				referenceRoutes[group] = make(map[string][]int)
+			}
+			for model := range routes {
+				referenceRoutes[group][model] = append(referenceRoutes[group][model], channel.Id)
+			}
+		}
+	}
+	for group, model2references := range referenceRoutes {
+		if newGroup2model2channels[group] == nil {
+			newGroup2model2channels[group] = make(map[string][]int)
+		}
+		for model, ids := range model2references {
+			newGroup2model2channels[group][model] = append(newGroup2model2channels[group][model], ids...)
 		}
 	}
 
@@ -86,6 +126,7 @@ func InitChannelCache() {
 
 	channelSyncLock.Lock()
 	group2model2channels = newGroup2model2channels
+	cachedGroupReferences = newGroupReferences
 	//channelsIDM = newChannelId2channel
 	for i, channel := range newChannelId2channel {
 		if channel.ChannelInfo.IsMultiKey {
@@ -146,12 +187,25 @@ func GetRandomSatisfiedChannel(
 	if len(channels) == 0 {
 		return nil, nil
 	}
+	channel, tier, err := pickCachedChannel(channels, retry)
+	if err != nil || !channel.IsGroupReference() {
+		return channel, err
+	}
+	// Retries past the reference's own priority continue through the
+	// priorities of the channels it reuses.
+	return newGroupReference(channel).resolveCached(model, retry-tier, filters)
+}
 
+// pickCachedChannel picks one of the cached channels ids by priority and
+// weight: the priority tier at retry (the lowest once retries run past the
+// last), then a channel of that tier at random by weight. It also returns the
+// index of the tier used. The caller holds channelSyncLock.
+func pickCachedChannel(channels []int, retry int) (*Channel, int, error) {
 	if len(channels) == 1 {
 		if channel, ok := channelsIDM[channels[0]]; ok {
-			return channel, nil
+			return channel, 0, nil
 		}
-		return nil, fmt.Errorf("database consistency error: channel #%d does not exist, please contact the administrator", channels[0])
+		return nil, 0, fmt.Errorf("database consistency error: channel #%d does not exist, please contact the administrator", channels[0])
 	}
 
 	uniquePriorities := make(map[int]bool)
@@ -159,7 +213,7 @@ func GetRandomSatisfiedChannel(
 		if channel, ok := channelsIDM[channelId]; ok {
 			uniquePriorities[int(channel.GetPriority())] = true
 		} else {
-			return nil, fmt.Errorf("database consistency error: channel #%d does not exist, please contact the administrator", channelId)
+			return nil, 0, fmt.Errorf("database consistency error: channel #%d does not exist, please contact the administrator", channelId)
 		}
 	}
 	var sortedUniquePriorities []int
@@ -168,10 +222,8 @@ func GetRandomSatisfiedChannel(
 	}
 	sort.Sort(sort.Reverse(sort.IntSlice(sortedUniquePriorities)))
 
-	if retry >= len(uniquePriorities) {
-		retry = len(uniquePriorities) - 1
-	}
-	targetPriority := int64(sortedUniquePriorities[retry])
+	tier := min(retry, len(uniquePriorities)-1)
+	targetPriority := int64(sortedUniquePriorities[tier])
 
 	// get the priority for the given retry number
 	var sumWeight = 0
@@ -183,12 +235,12 @@ func GetRandomSatisfiedChannel(
 				targetChannels = append(targetChannels, channel)
 			}
 		} else {
-			return nil, fmt.Errorf("database consistency error: channel #%d does not exist, please contact the administrator", channelId)
+			return nil, 0, fmt.Errorf("database consistency error: channel #%d does not exist, please contact the administrator", channelId)
 		}
 	}
 
 	if len(targetChannels) == 0 {
-		return nil, errors.New(fmt.Sprintf("no channel found, group: %s, model: %s, priority: %d", group, model, targetPriority))
+		return nil, 0, errors.New(fmt.Sprintf("no channel found, priority: %d", targetPriority))
 	}
 
 	// smoothing factor and adjustment
@@ -215,11 +267,11 @@ func GetRandomSatisfiedChannel(
 	for _, channel := range targetChannels {
 		randomWeight -= channel.GetWeight()*smoothingFactor + smoothingAdjustment
 		if randomWeight < 0 {
-			return channel, nil
+			return channel, tier, nil
 		}
 	}
 	// return null if no channel is not found
-	return nil, errors.New("channel not found")
+	return nil, tier, errors.New("channel not found")
 }
 
 func CacheGetChannel(id int) (*Channel, error) {

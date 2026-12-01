@@ -69,7 +69,10 @@ const (
 	ChannelTypeSGLang   = 66
 	ChannelTypeTypeSafe = 67
 	ChannelTypeNovelAI  = 68
-	ChannelTypeDummy    // this one is only for count, do not add any channel after this
+	// ChannelTypeGroupReference never relays: it adds the enabled channels of
+	// the groups it references to the groups it belongs to.
+	ChannelTypeGroupReference = 69
+	ChannelTypeDummy          // this one is only for count, do not add any channel after this
 
 )
 
@@ -145,6 +148,7 @@ var ChannelBaseURLs = []string{
 	"",                                          //66
 	"https://opencode.ai",                       // 67
 	"https://image.novelai.net",                 // 68
+	"",                                          // 69
 }
 
 func GetChannelBaseURL(channelType int) string {
@@ -223,6 +227,7 @@ var ChannelTypeNames = map[int]string{
 	ChannelTypeSGLang:         "SGLang",
 	ChannelTypeTypeSafe:       "TypeSafe",
 	ChannelTypeNovelAI:        "NovelAI",
+	ChannelTypeGroupReference: "Group Reference",
 }
 
 func GetChannelTypeName(channelType int) string {

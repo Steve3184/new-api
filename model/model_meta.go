@@ -450,7 +450,15 @@ func GetModelConnections() ([]ModelConnection, error) {
 		Where("abilities.enabled = ? AND channels.status = ?", true, common.ChannelStatusEnabled).
 		Order("abilities.model, abilities.channel_id").
 		Scan(&connections).Error
-	return connections, err
+	if err != nil {
+		return nil, err
+	}
+	references, err := enabledGroupReferences(nil)
+	if err != nil {
+		return nil, err
+	}
+	abilityOf := func(row *ModelConnection) *Ability { return &row.Ability }
+	return appendGroupReferenceRows(connections, connections, abilityOf, references, nil), nil
 }
 
 func normalizeLookupValues(values []string) []string {
@@ -493,7 +501,8 @@ func GetPreferredModelOwnerChannelTypes(modelNames []string, groups []string) (m
 
 	groups = normalizeLookupValues(groups)
 	if len(groups) > 0 {
-		query = query.Where("abilities."+commonGroupCol+" IN ?", groups)
+		// Groups also own the models of the groups they reference.
+		query = query.Where("abilities."+commonGroupCol+" IN ?", ExpandReferencedGroups(groups))
 	}
 
 	if err := query.Scan(&rows).Error; err != nil {

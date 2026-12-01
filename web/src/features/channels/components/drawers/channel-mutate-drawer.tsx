@@ -134,6 +134,7 @@ import {
   getAllModels,
   getChannel,
   getChannelDefaultBaseURLs,
+  getEnabledModels,
   getGroups,
   getPrefillGroups,
   getTaskPluginOptions,
@@ -145,6 +146,7 @@ import {
   CLAUDE_FIELD_PASSTHROUGH_TYPES,
   CHANNEL_STATUS_LABELS,
   CHANNEL_TYPE_AGNES,
+  CHANNEL_TYPE_GROUP_REFERENCE,
   CHANNEL_TYPE_NEW_API,
   CHANNEL_TYPE_NOVELAI,
   CHANNEL_TYPE_OLLAMA,
@@ -257,6 +259,7 @@ import {
   ChannelAuthSection,
   ChannelBasicSection,
   ChannelEditorLoadingState,
+  ChannelGroupReferenceSection,
   ChannelModelsSection,
 } from './sections'
 
@@ -663,7 +666,9 @@ export function ChannelMutateDrawer({
   const multiKeyType = formValues.multi_key_type
   const keyMode = formValues.key_mode
   const currentGroups = formValues.group
+  const currentReferenceGroups = formValues.reference_groups
   const currentType = formValues.type
+  const isGroupReference = currentType === CHANNEL_TYPE_GROUP_REFERENCE
   const baseUrlPlaceholder = [CHANNEL_TYPE_VLLM, CHANNEL_TYPE_SGLANG].includes(
     currentType
   )
@@ -831,6 +836,40 @@ export function ChannelMutateDrawer({
       label: group,
     }))
   }, [groupsData, currentGroups])
+
+  // A group reference channel offers the models of the groups it references.
+  const referencedGroupsKey = useMemo(
+    () => [...(currentReferenceGroups ?? [])].sort(),
+    [currentReferenceGroups]
+  )
+  const { data: referencedModelsData } = useQuery({
+    queryKey: ['channel', 'reference-group-models', referencedGroupsKey],
+    queryFn: async () => {
+      const lists = await Promise.all(
+        referencedGroupsKey.map(
+          async (group) =>
+            requireServerSuccess(await getEnabledModels(group)).data ?? []
+        )
+      )
+      return [...new Set(lists.flat())]
+    },
+    enabled: open && isGroupReference && referencedGroupsKey.length > 0,
+  })
+  const referencedGroupModels = useMemo(
+    () => (referencedGroupsKey.length > 0 ? (referencedModelsData ?? []) : []),
+    [referencedGroupsKey, referencedModelsData]
+  )
+
+  // A group reference channel cannot reference the groups it belongs to.
+  const referenceGroupOptions = useMemo(() => {
+    const allGroups = new Set([
+      ...(groupsData?.data ?? []),
+      ...(currentReferenceGroups ?? []),
+    ])
+    return [...allGroups]
+      .filter((group) => !currentGroups?.includes(group))
+      .map((group) => ({ value: group, label: group }))
+  }, [groupsData, currentGroups, currentReferenceGroups])
 
   // Parse current models as array
   const currentModelsArray = useMemo(
@@ -1104,7 +1143,7 @@ export function ChannelMutateDrawer({
       modelMappingGuardrail.entries.map((entry) => [entry.source, entry.target])
     )
     const allModels = new Set([
-      ...allModelsList,
+      ...(isGroupReference ? referencedGroupModels : allModelsList),
       ...currentModelsArray,
       ...pluginExtensions.flatMap((plugin) => plugin.models),
     ])
@@ -1119,6 +1158,8 @@ export function ChannelMutateDrawer({
       }
     })
   }, [
+    isGroupReference,
+    referencedGroupModels,
     allModelsList,
     currentModelsArray,
     pluginExtensions,
@@ -1749,8 +1790,13 @@ export function ChannelMutateDrawer({
     async (data: ChannelFormValues) => {
       if (isEditing && !channelData?.data) return
       if (!isEditing && (!providerTarget || !canEditSensitive)) return
-      // Validate key is required when creating
-      if (!isEditing && !pluginLogin && !data.key?.trim()) {
+      // Validate key is required when creating; a group reference has none.
+      if (
+        !isEditing &&
+        !pluginLogin &&
+        data.type !== CHANNEL_TYPE_GROUP_REFERENCE &&
+        !data.key?.trim()
+      ) {
         form.setError('key', {
           type: 'manual',
           message: ERROR_MESSAGES.REQUIRED_KEY,
@@ -1857,7 +1903,13 @@ export function ChannelMutateDrawer({
           normalizedModels
         )
 
+        // An empty model list on a group reference channel already serves
+        // its mapping keys; listing them would drop every other model.
+        const reusesEveryModel =
+          data.type === CHANNEL_TYPE_GROUP_REFERENCE &&
+          normalizedModels.length === 0
         const shouldPromptMissing =
+          !reusesEveryModel &&
           missingModels.length > 0 &&
           hasModelConfigChanged(
             normalizedModels,
@@ -1931,9 +1983,11 @@ export function ChannelMutateDrawer({
   useEffect(() => {
     if (!pendingErrorFocus || showProviderPicker) return
     const frame = window.requestAnimationFrame(() => {
-      const panel = channelFormRef.current?.querySelector(
-        '[role="tabpanel"]:not([hidden])'
-      )
+      // A group reference channel has no tabs; search the whole form.
+      const panel =
+        channelFormRef.current?.querySelector(
+          '[role="tabpanel"]:not([hidden])'
+        ) ?? channelFormRef.current
       const invalid = panel?.querySelector<HTMLElement>('[aria-invalid="true"]')
       const item = invalid?.closest<HTMLElement>('[data-slot="form-item"]')
       const controls =
@@ -2694,46 +2748,52 @@ export function ChannelMutateDrawer({
         />
       </div>
 
-      <FormField
-        control={form.control}
-        name='test_model'
-        render={({ field }) => (
-          <FormItem>
-            <FormLabel>{t('Test Model')}</FormLabel>
-            <FormControl>
-              <Input
-                placeholder={t(FIELD_PLACEHOLDERS.TEST_MODEL)}
-                {...field}
-              />
-            </FormControl>
-            <FormDescription>
-              {t(FIELD_DESCRIPTIONS.TEST_MODEL)}
-            </FormDescription>
-            <FormMessage />
-          </FormItem>
-        )}
-      />
-
-      <FormField
-        control={form.control}
-        name='auto_ban'
-        render={({ field }) => (
-          <FormItem className='flex items-center justify-between'>
-            <div className='space-y-0.5'>
-              <FormLabel>{t('Auto Ban')}</FormLabel>
+      {/* A group reference channel is neither tested nor banned; the
+          channels it reuses are. */}
+      {!isGroupReference && (
+        <FormField
+          control={form.control}
+          name='test_model'
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{t('Test Model')}</FormLabel>
+              <FormControl>
+                <Input
+                  placeholder={t(FIELD_PLACEHOLDERS.TEST_MODEL)}
+                  {...field}
+                />
+              </FormControl>
               <FormDescription>
-                {t(FIELD_DESCRIPTIONS.AUTO_BAN)}
+                {t(FIELD_DESCRIPTIONS.TEST_MODEL)}
               </FormDescription>
-            </div>
-            <FormControl>
-              <Switch
-                checked={field.value === 1}
-                onCheckedChange={(checked) => field.onChange(checked ? 1 : 0)}
-              />
-            </FormControl>
-          </FormItem>
-        )}
-      />
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+      )}
+
+      {!isGroupReference && (
+        <FormField
+          control={form.control}
+          name='auto_ban'
+          render={({ field }) => (
+            <FormItem className='flex items-center justify-between'>
+              <div className='space-y-0.5'>
+                <FormLabel>{t('Auto Ban')}</FormLabel>
+                <FormDescription>
+                  {t(FIELD_DESCRIPTIONS.AUTO_BAN)}
+                </FormDescription>
+              </div>
+              <FormControl>
+                <Switch
+                  checked={field.value === 1}
+                  onCheckedChange={(checked) => field.onChange(checked ? 1 : 0)}
+                />
+              </FormControl>
+            </FormItem>
+          )}
+        />
+      )}
     </div>
   )
 
@@ -3240,7 +3300,7 @@ export function ChannelMutateDrawer({
           )}
         />
 
-        {canBindTaskPlugin && (
+        {canBindTaskPlugin && !isGroupReference && (
           <FormField
             control={form.control}
             name='request_plugins'
@@ -3701,9 +3761,15 @@ export function ChannelMutateDrawer({
                 >
                   <div className='flex items-start justify-between gap-3'>
                     <div className='min-w-0 space-y-1'>
-                      <FormLabel required>{t('Models')}</FormLabel>
+                      <FormLabel required={!isGroupReference}>
+                        {t('Models')}
+                      </FormLabel>
                       <FormDescription>
-                        {t(FIELD_DESCRIPTIONS.MODELS)}
+                        {isGroupReference
+                          ? t(
+                              'Leave empty to reuse every model of the referenced groups, including ones added later'
+                            )
+                          : t(FIELD_DESCRIPTIONS.MODELS)}
                       </FormDescription>
                     </div>
                     <Button
@@ -4080,6 +4146,42 @@ export function ChannelMutateDrawer({
           </div>
         </div>
       </ChannelModelsSection>
+    </div>
+  )
+
+  const groupReferenceSection = (
+    <div className='scroll-mt-4'>
+      <ChannelGroupReferenceSection>
+        <FormField
+          control={form.control}
+          name='reference_groups'
+          render={({ field }) => (
+            <FormItem className='space-y-3'>
+              <div className='space-y-1'>
+                <FormLabel required>{t('Referenced Groups')}</FormLabel>
+                <FormDescription>
+                  {t(
+                    'Groups whose enabled channels are reused, including channels added to them later'
+                  )}
+                </FormDescription>
+              </div>
+              <FormControl>
+                {isLoadingGroups ? (
+                  <Skeleton className='h-10 w-full' />
+                ) : (
+                  <MultiSelect
+                    options={referenceGroupOptions}
+                    selected={field.value ?? []}
+                    onChange={field.onChange}
+                    placeholder={t('Select groups to reference')}
+                  />
+                )}
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+      </ChannelGroupReferenceSection>
     </div>
   )
 
@@ -5397,12 +5499,12 @@ export function ChannelMutateDrawer({
         connection={
           <>
             {basicSection}
-            {connectionSection}
+            {isGroupReference ? groupReferenceSection : connectionSection}
           </>
         }
         models={modelsSection}
         quickOptions={
-          viewportWide ? null : (
+          viewportWide || isGroupReference ? null : (
             <ChannelQuickOptions
               channelType={currentType}
               modelFetchable={modelFetchable}
@@ -5428,73 +5530,79 @@ export function ChannelMutateDrawer({
         request={
           <>
             {overrideFields}
-            <div
-              role='group'
-              aria-label={t('Request processing')}
-              className={channelConfigurationBlockClassName(
-                configuration.blocks.requestProcessing,
-                'space-y-4'
-              )}
-            >
-              <CardHeading
-                status={configuration.blocks.requestProcessing}
-                title={t('Request processing')}
-                icon={<Settings className='size-4' />}
-              />
-              <fieldset
-                disabled={sensitiveLocked}
-                className='space-y-4 disabled:opacity-60'
+            {/* A group reference channel only lays its overrides over the
+                channels it reuses, which keep their own request processing. */}
+            {!isGroupReference && (
+              <div
+                role='group'
+                aria-label={t('Request processing')}
+                className={channelConfigurationBlockClassName(
+                  configuration.blocks.requestProcessing,
+                  'space-y-4'
+                )}
               >
-                <ResponsesWebSocketSetting
-                  channelType={currentType}
-                  supported={responsesWebsocketSupported}
-                  disabled={sensitiveLocked || isSubmitting}
+                <CardHeading
+                  status={configuration.blocks.requestProcessing}
+                  title={t('Request processing')}
+                  icon={<Settings className='size-4' />}
                 />
-                {formatFields}
-                {openAICompatibilityFields}
-                {ollamaOpenAIChatFields}
-                {thinkingFields}
-                {remoteCompactFields}
-                {passthroughFields}
-                {proxyImageURLFields}
-                {systemPromptFields}
-                {systemPromptOverrideFields}
-              </fieldset>
-            </div>
-            {fieldPassthroughFields}
+                <fieldset
+                  disabled={sensitiveLocked}
+                  className='space-y-4 disabled:opacity-60'
+                >
+                  <ResponsesWebSocketSetting
+                    channelType={currentType}
+                    supported={responsesWebsocketSupported}
+                    disabled={sensitiveLocked || isSubmitting}
+                  />
+                  {formatFields}
+                  {openAICompatibilityFields}
+                  {ollamaOpenAIChatFields}
+                  {thinkingFields}
+                  {remoteCompactFields}
+                  {passthroughFields}
+                  {proxyImageURLFields}
+                  {systemPromptFields}
+                  {systemPromptOverrideFields}
+                </fieldset>
+              </div>
+            )}
+            {!isGroupReference && fieldPassthroughFields}
           </>
         }
         other={
           <>
-            <div
-              role='group'
-              aria-label={t('Channel Extra Settings')}
-              className={channelConfigurationBlockClassName(
-                configuration.blocks.extraSettings,
-                'space-y-4'
-              )}
-            >
-              <CardHeading
-                status={configuration.blocks.extraSettings}
-                title={t('Channel Extra Settings')}
-                icon={<Settings className='size-4' />}
-              />
-              <fieldset
-                disabled={sensitiveLocked}
-                className='space-y-4 disabled:opacity-60'
+            {!isGroupReference && (
+              <div
+                role='group'
+                aria-label={t('Channel Extra Settings')}
+                className={channelConfigurationBlockClassName(
+                  configuration.blocks.extraSettings,
+                  'space-y-4'
+                )}
               >
-                {taskPollingFields}
-                {agnesImageFields}
-                {novelAIMaxStepsFields}
-                {novelAIForceGenerateImageFields}
-                {proxyFields}
-                {httpProtocolFields}
-                {httpShardsFields}
-                {streamTimeoutFields}
-                {maxRetryTimesFields}
-                {tlsInsecureSkipVerifyFields}
-              </fieldset>
-            </div>
+                <CardHeading
+                  status={configuration.blocks.extraSettings}
+                  title={t('Channel Extra Settings')}
+                  icon={<Settings className='size-4' />}
+                />
+                <fieldset
+                  disabled={sensitiveLocked}
+                  className='space-y-4 disabled:opacity-60'
+                >
+                  {taskPollingFields}
+                  {agnesImageFields}
+                  {novelAIMaxStepsFields}
+                  {novelAIForceGenerateImageFields}
+                  {proxyFields}
+                  {httpProtocolFields}
+                  {httpShardsFields}
+                  {streamTimeoutFields}
+                  {maxRetryTimesFields}
+                  {tlsInsecureSkipVerifyFields}
+                </fieldset>
+              </div>
+            )}
             {upstreamModelDetectionFields}
             {notesFields}
           </>
@@ -5513,6 +5621,8 @@ export function ChannelMutateDrawer({
     )
   } else if (showProviderPicker) {
     description = t('Choose a provider or plugin to configure your channel.')
+  } else if (isGroupReference) {
+    description = t('Choose the groups to reuse, then create the channel.')
   }
 
   return (
@@ -5584,7 +5694,7 @@ export function ChannelMutateDrawer({
                     </Button>
                   )}
                 </div>
-                {!isEditing && !showProviderPicker && (
+                {!isEditing && !showProviderPicker && !isGroupReference && (
                   <Button
                     type='button'
                     variant='outline'
@@ -5623,6 +5733,7 @@ export function ChannelMutateDrawer({
                 </div>
                 {viewportWide &&
                   !showProviderPicker &&
+                  !isGroupReference &&
                   !channelError &&
                   !isChannelDetailLoading && (
                     <ChannelQuickOptions

@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -37,13 +38,30 @@ func GetAllEnableAbilityWithChannels() ([]AbilityWithChannel, error) {
 		Joins("left join channels on abilities.channel_id = channels.id").
 		Where("abilities.enabled = ?", true).
 		Scan(&abilities).Error
-	return abilities, err
+	if err != nil {
+		return nil, err
+	}
+	references, err := enabledGroupReferences(nil)
+	if err != nil {
+		return nil, err
+	}
+	abilityOf := func(row *AbilityWithChannel) *Ability { return &row.Ability }
+	return appendGroupReferenceRows(abilities, abilities, abilityOf, references, nil), nil
 }
 
 func GetGroupEnabledModels(group string) []string {
 	var models []string
 	// Find distinct models
 	DB.Table("abilities").Where(commonGroupCol+" = ? and enabled = ?", group, true).Distinct("model").Pluck("model", &models)
+	references, err := groupReferenceModels([]string{group}, true)
+	if err != nil {
+		common.SysLog(common.LogText("failed to read group reference models: %v", err))
+	}
+	for _, reference := range references {
+		if !slices.Contains(models, reference.Model) {
+			models = append(models, reference.Model)
+		}
+	}
 	return models
 }
 
@@ -56,7 +74,14 @@ func IsModelConfiguredForGroups(groups []string, modelName string) (bool, error)
 	}
 	var ability Ability
 	result := DB.Select("channel_id").Where(map[string]any{"group": groups, "model": names}).Limit(1).Find(&ability)
-	return result.RowsAffected > 0, result.Error
+	if result.Error != nil || result.RowsAffected > 0 {
+		return result.RowsAffected > 0, result.Error
+	}
+	references, err := groupReferenceModels(groups, false)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(references, func(reference Ability) bool { return slices.Contains(names, reference.Model) }), nil
 }
 
 func GetEnabledModels() []string {
@@ -123,8 +148,7 @@ func GetChannel(
 	retry int,
 	filters []dto.ChannelFilter,
 ) (*Channel, error) {
-	var abilities []Ability
-	err := DB.Where(commonGroupCol+" = ? and model = ? and enabled = ?", group, model, true).Order("priority DESC, weight DESC").Find(&abilities).Error
+	abilities, err := groupModelAbilities(group, model)
 	if err != nil {
 		return nil, err
 	}
@@ -132,56 +156,83 @@ func GetChannel(
 	// Like the memory cache, retry with the routing name (for example without
 	// @ modifiers) when no channel serves the exact name.
 	if normalized := ratio_setting.RoutingMatchModelName(model); len(abilities) == 0 && normalized != "" && normalized != model {
-		err = DB.Where(commonGroupCol+" = ? and model = ? and enabled = ?", group, normalized, true).Order("priority DESC, weight DESC").Find(&abilities).Error
+		abilities, err = groupModelAbilities(group, normalized)
 		if err != nil {
 			return nil, err
 		}
 		abilities, _ = filterAbilitiesByConstraints(abilities, model, filters)
 	}
-	if len(abilities) > 0 {
-		priorities := make([]int64, 0)
-		seen := make(map[int64]bool)
-		for _, ability := range abilities {
-			priority := int64(0)
-			if ability.Priority != nil {
-				priority = *ability.Priority
-			}
-			if !seen[priority] {
-				seen[priority] = true
-				priorities = append(priorities, priority)
-			}
-		}
-		sort.Slice(priorities, func(i, j int) bool { return priorities[i] > priorities[j] })
-		if retry >= len(priorities) {
-			retry = len(priorities) - 1
-		}
-		targetPriority := priorities[retry]
-		abilities = lo.Filter(abilities, func(ability Ability, _ int) bool {
-			return ability.Priority == nil && targetPriority == 0 || ability.Priority != nil && *ability.Priority == targetPriority
-		})
-	}
-	channel := Channel{}
-	if len(abilities) > 0 {
-		// Randomly choose one
-		weightSum := uint(0)
-		for _, ability_ := range abilities {
-			weightSum += ability_.Weight + 10
-		}
-		// Randomly choose one
-		weight := common.GetRandomInt(int(weightSum))
-		for _, ability_ := range abilities {
-			weight -= int(ability_.Weight) + 10
-			//log.Printf("weight: %d, ability weight: %d", weight, *ability_.Weight)
-			if weight <= 0 {
-				channel.Id = ability_.ChannelId
-				break
-			}
-		}
-	} else {
+	picked, tier, ok := pickAbility(abilities, retry)
+	if !ok {
 		return nil, nil
 	}
-	err = DB.First(&channel, "id = ?", channel.Id).Error
-	return &channel, err
+	channel := Channel{}
+	if err := DB.First(&channel, "id = ?", picked.ChannelId).Error; err != nil {
+		return &channel, err
+	}
+	if !channel.IsGroupReference() {
+		return &channel, nil
+	}
+	// Retries past the reference's own priority continue through the
+	// priorities of the channels it reuses.
+	return resolveGroupReference(&channel, model, retry-tier, filters)
+}
+
+// groupModelAbilities reads the enabled abilities that serve exactly model in
+// group, with a row for each group reference channel there that serves it.
+func groupModelAbilities(group, model string) ([]Ability, error) {
+	var abilities []Ability
+	err := DB.Where(commonGroupCol+" = ? and model = ? and enabled = ?", group, model, true).
+		Order("priority DESC, weight DESC").Find(&abilities).Error
+	if err != nil {
+		return nil, err
+	}
+	references, err := groupReferenceAbilities(group, model)
+	if err != nil {
+		return nil, err
+	}
+	return append(abilities, references...), nil
+}
+
+// pickAbility picks one of abilities by priority and weight: the priority
+// tier at retry (the lowest once retries run past the last), then an ability
+// of that tier at random by weight. It also returns the index of the tier.
+func pickAbility(abilities []Ability, retry int) (Ability, int, bool) {
+	if len(abilities) == 0 {
+		return Ability{}, 0, false
+	}
+	priorities := make([]int64, 0)
+	seen := make(map[int64]bool)
+	for _, ability := range abilities {
+		priority := int64(0)
+		if ability.Priority != nil {
+			priority = *ability.Priority
+		}
+		if !seen[priority] {
+			seen[priority] = true
+			priorities = append(priorities, priority)
+		}
+	}
+	sort.Slice(priorities, func(i, j int) bool { return priorities[i] > priorities[j] })
+	tier := min(retry, len(priorities)-1)
+	targetPriority := priorities[tier]
+	abilities = lo.Filter(abilities, func(ability Ability, _ int) bool {
+		return ability.Priority == nil && targetPriority == 0 || ability.Priority != nil && *ability.Priority == targetPriority
+	})
+	weightSum := uint(0)
+	for _, ability_ := range abilities {
+		weightSum += ability_.Weight + 10
+	}
+	// Randomly choose one
+	weight := common.GetRandomInt(int(weightSum))
+	for _, ability_ := range abilities {
+		weight -= int(ability_.Weight) + 10
+		//log.Printf("weight: %d, ability weight: %d", weight, *ability_.Weight)
+		if weight <= 0 {
+			return ability_, tier, true
+		}
+	}
+	return abilities[len(abilities)-1], tier, true
 }
 
 // filterAbilitiesByConstraints applies the same per-kind predicate used by the
@@ -203,6 +254,22 @@ func filterAbilitiesByConstraints(abilities []Ability, modelName string, filters
 	}
 
 	kept := abilities
+	// A group reference channel stands for the channels it reuses: it stays a
+	// candidate while one of them passes every filter.
+	if len(filters) > 0 && slices.ContainsFunc(abilities, func(ability Ability) bool { return channelsByID[ability.ChannelId].IsGroupReference() }) {
+		kept = slices.DeleteFunc(slices.Clone(abilities), func(ability Ability) bool {
+			reference := channelsByID[ability.ChannelId]
+			if !reference.IsGroupReference() {
+				return false
+			}
+			upstream, candidates, err := newGroupReference(reference).databaseCandidates(modelName)
+			if err != nil {
+				return true
+			}
+			passing, _ := filterAbilitiesByConstraints(candidates, upstream, filters)
+			return len(passing) == 0
+		})
+	}
 	for _, kind := range filterEvalOrder {
 		kindFilters := filtersByKind(filters, kind)
 		if len(kindFilters) == 0 {
@@ -250,19 +317,13 @@ func channelsForAbilities(abilities []Ability) (map[int]*Channel, error) {
 // abilitiesForModel reads the enabled abilities that serve a model in a group,
 // falling back to the routing name the way the selector does.
 func abilitiesForModel(group, model string) ([]Ability, error) {
-	var abilities []Ability
-	err := DB.Where(commonGroupCol+" = ? and model = ? and enabled = ?", group, model, true).
-		Order("priority DESC, weight DESC").Find(&abilities).Error
+	abilities, err := groupModelAbilities(group, model)
 	if err != nil {
 		return nil, err
 	}
 	if len(abilities) == 0 {
 		if normalized := ratio_setting.RoutingMatchModelName(model); normalized != "" && normalized != model {
-			err = DB.Where(commonGroupCol+" = ? and model = ? and enabled = ?", group, normalized, true).
-				Order("priority DESC, weight DESC").Find(&abilities).Error
-			if err != nil {
-				return nil, err
-			}
+			return groupModelAbilities(group, normalized)
 		}
 	}
 	return abilities, nil
@@ -278,6 +339,10 @@ func identityFilterRequiresKey(filters []dto.ChannelFilter) bool {
 }
 
 func (channel *Channel) AddAbilities(tx *gorm.DB) error {
+	if channel.IsGroupReference() {
+		// Its routes depend on other channels and are read where needed.
+		return nil
+	}
 	models_ := strings.Split(channel.Models, ",")
 	groups_ := strings.Split(channel.Group, ",")
 	abilitySet := make(map[string]struct{})
@@ -349,8 +414,12 @@ func (channel *Channel) UpdateAbilities(tx *gorm.DB) error {
 		return err
 	}
 
-	// Then add new abilities
+	// Then add new abilities. A group reference channel has none: its routes
+	// depend on other channels and are read where needed.
 	models_ := channel.GetModels()
+	if channel.IsGroupReference() {
+		models_ = nil
+	}
 	groups_ := strings.Split(channel.Group, ",")
 	abilitySet := make(map[string]struct{})
 	abilities := make([]Ability, 0, len(models_))

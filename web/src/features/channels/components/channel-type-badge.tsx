@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Puzzle, Server } from 'lucide-react'
+import { Puzzle, Server, Waypoints } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { ProviderBadge } from '@/components/provider-badge'
@@ -26,7 +26,11 @@ import type { PluginIconInput } from '@/features/task-plugins/lib/plugin-icon'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 
-import { CHANNEL_TYPE_OPTIONS, CHANNEL_TYPE_TASK_PLUGIN } from '../constants'
+import {
+  CHANNEL_TYPE_GROUP_REFERENCE,
+  CHANNEL_TYPE_OPTIONS,
+  CHANNEL_TYPE_TASK_PLUGIN,
+} from '../constants'
 import { useTaskPluginOption } from '../hooks/use-task-plugin-option'
 import { getChannelTypeIcon } from '../lib/channel-utils'
 
@@ -43,6 +47,15 @@ export function ChannelTypeLogo(props: {
   const isKnownType = CHANNEL_TYPE_OPTIONS.some(
     (option) => option.value === props.type
   )
+  if (props.type === CHANNEL_TYPE_GROUP_REFERENCE) {
+    return (
+      <Waypoints
+        className={cn('text-info shrink-0', props.className)}
+        size={size}
+        aria-hidden='true'
+      />
+    )
+  }
   if (props.type === CHANNEL_TYPE_TASK_PLUGIN || !isKnownType) {
     const Icon = props.type === CHANNEL_TYPE_TASK_PLUGIN ? Puzzle : Server
     return (

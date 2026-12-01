@@ -728,10 +728,22 @@ func (s *responsesWSSession) restoreConnectionContext(c *gin.Context, model stri
 	if !keyEnabled {
 		return types.NewErrorWithStatusCode(errors.New("the upstream connection credential is no longer enabled"), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
 	}
+	// A channel reused through a group reference channel serves with that
+	// reference's mappings and overrides; compare and refresh with those.
+	served := channel
+	if _, pinned, _ := service.GetChannelConstraints(c).ResolvedPin(); !pinned {
+		servingGroup := common.GetContextKeyString(c, appconstant.ContextKeyUsingGroup)
+		if servingGroup == "auto" {
+			servingGroup = s.lockedGroup
+		}
+		if resolved := appmodel.GetGroupModelChannel(servingGroup, model, s.lockedChannelID); resolved != nil {
+			served = resolved
+		}
+	}
 	// Changes that alter the physical upstream connection require a new
 	// handshake. Request-level settings can be refreshed without rotating keys.
 	if channel.GetBaseURL() != s.lockedContext[appconstant.ContextKeyChannelBaseUrl] ||
-		!reflect.DeepEqual(channel.GetHeaderOverride(), s.lockedContext[appconstant.ContextKeyChannelHeaderOverride]) {
+		!reflect.DeepEqual(served.GetHeaderOverride(), s.lockedContext[appconstant.ContextKeyChannelHeaderOverride]) {
 		return types.NewErrorWithStatusCode(errors.New("upstream connection settings changed; reconnect required"), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
 	}
 	if previous, ok := s.lockedContext[appconstant.ContextKeyChannelSetting].(dto.ChannelSettings); ok && previous.Proxy != channel.GetSetting().Proxy {
@@ -764,7 +776,7 @@ func (s *responsesWSSession) restoreConnectionContext(c *gin.Context, model stri
 			group = s.lockedGroup
 			common.SetContextKey(c, appconstant.ContextKeyAutoGroup, group)
 		}
-		if !appmodel.IsChannelEnabledForGroupModel(group, model, s.lockedChannelID) {
+		if appmodel.GetGroupModelChannel(group, model, s.lockedChannelID) == nil {
 			return types.NewErrorWithStatusCode(errors.New("the connection channel is no longer allowed for this group and model"), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
 		}
 	}
@@ -773,9 +785,9 @@ func (s *responsesWSSession) restoreConnectionContext(c *gin.Context, model stri
 	}
 	common.SetContextKey(c, appconstant.ContextKeyChannelSetting, channel.GetSetting())
 	common.SetContextKey(c, appconstant.ContextKeyChannelOtherSetting, otherSettings)
-	common.SetContextKey(c, appconstant.ContextKeyChannelParamOverride, channel.GetParamOverride())
-	common.SetContextKey(c, appconstant.ContextKeyChannelModelMapping, channel.GetModelMapping())
-	common.SetContextKey(c, appconstant.ContextKeyChannelStatusCodeMapping, channel.GetStatusCodeMapping())
+	common.SetContextKey(c, appconstant.ContextKeyChannelParamOverride, served.GetParamOverride())
+	common.SetContextKey(c, appconstant.ContextKeyChannelModelMapping, served.GetModelMapping())
+	common.SetContextKey(c, appconstant.ContextKeyChannelStatusCodeMapping, served.GetStatusCodeMapping())
 	policy := service.RequestPolicy(c)
 	policy.BeginAttempt(channel, s.lockedGroup)
 	policy.AddEvent(service.PolicyEvent{ChannelID: channel.Id, Decision: service.PolicyDecision{Action: "select", Reason: "pinned_channel", Source: "channel_constraint"}})

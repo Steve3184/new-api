@@ -394,6 +394,15 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 		if channel.Status != common.ChannelStatusEnabled {
 			return nil, "", pinnedChannelUnavailable(pin, http.StatusForbidden, i18n.MsgDistributorChannelDisabled)
 		}
+		// A pinned group reference channel serves through one of the
+		// channels it reuses.
+		channel, err = model.ResolvePinnedGroupReference(channel, modelName, retry.GetRetry(), constraints.Filters)
+		if err != nil || channel == nil {
+			return nil, "", &ChannelSelectError{
+				StatusCode: http.StatusServiceUnavailable, Code: types.ErrorCodeModelNotFound, MessageID: i18n.MsgDistributorNoAvailableChannel,
+				Params: map[string]any{"Group": common.GetContextKeyString(c, constant.ContextKeyUsingGroup), "Model": modelName}, NoAvailableChannel: true,
+			}
+		}
 		if ok, kind := model.ChannelSatisfiesFilters(channel, modelName, constraints.Filters); !ok {
 			return nil, "", &ChannelSelectError{
 				StatusCode: http.StatusBadRequest, Code: types.ErrorCode(kind), MessageID: i18n.MsgDistributorNoAvailableChannel,
@@ -427,17 +436,19 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 				if usingGroup == "auto" {
 					userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 					for _, g := range GetRequestAutoGroups(c, userGroup) {
-						if model.IsChannelEnabledForGroupModel(g, affinityModel, preferred.Id) && ChannelSupportsVirtualModel(preferred, modelName) {
+						// A channel reused through a group reference channel
+						// serves with that reference's settings.
+						if served := model.GetGroupModelChannel(g, affinityModel, preferred.Id); served != nil && ChannelSupportsVirtualModel(served, modelName) {
 							selectGroup = g
 							common.SetContextKey(c, constant.ContextKeyAutoGroup, g)
-							channel = preferred
+							channel = served
 							affinityUsable = true
 							MarkChannelAffinityUsed(c, g, preferred.Id)
 							break
 						}
 					}
-				} else if model.IsChannelEnabledForGroupModel(usingGroup, modelName, preferred.Id) {
-					channel = preferred
+				} else if served := model.GetGroupModelChannel(usingGroup, modelName, preferred.Id); served != nil {
+					channel = served
 					selectGroup = usingGroup
 					affinityUsable = true
 					MarkChannelAffinityUsed(c, usingGroup, preferred.Id)
