@@ -30,6 +30,7 @@ func TestValidatePublicOption(t *testing.T) {
 		{name: "table page range", key: "console_setting.model_square_table_page_size", value: "100"},
 		{name: "invalid og type", key: "console_setting.spa_meta_og_type", value: "website\" onload=\"x", wantErr: true},
 		{name: "homepage preset 2", key: "console_setting.homepage_style", value: "preset-2"},
+		{name: "homepage preset 3", key: "console_setting.homepage_style", value: "preset-3"},
 		{name: "reject unknown homepage style", key: "console_setting.homepage_style", value: "preset-9", wantErr: true},
 		{name: "ignore unrelated option", key: "SystemName", value: "anything"},
 	}

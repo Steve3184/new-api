@@ -38,7 +38,13 @@ import { useUpdateOption } from '../hooks/use-update-option'
 
 const homepageSchema = z.object({
   HomePageContent: z.string().optional(),
-  HomepageStyle: z.enum(['default', 'custom', 'preset-1', 'preset-2']),
+  HomepageStyle: z.enum([
+    'default',
+    'custom',
+    'preset-1',
+    'preset-2',
+    'preset-3',
+  ]),
   HomepagePresetTitleMode: z.enum(['i18n', 'english']),
   HomepagePresetSLAEnabled: z.boolean(),
   HomepagePresetSLAText: z.string().max(120).optional(),
@@ -55,6 +61,7 @@ const HOMEPAGE_STYLES = [
   { value: 'custom', label: 'Custom homepage' },
   { value: 'preset-1', label: 'Homepage preset 1' },
   { value: 'preset-2', label: 'Homepage preset 2' },
+  { value: 'preset-3', label: 'Homepage preset 3' },
 ] as const
 
 function normalizeValue(value: unknown): string {
@@ -181,8 +188,7 @@ export function HomepageSection(props: HomepageSectionProps) {
                 </SettingsFormGridItem>
               )}
 
-              {(homepageStyle === 'preset-1' ||
-                homepageStyle === 'preset-2') && (
+              {homepageStyle.startsWith('preset-') && (
                 <SettingsFormGridItem span='full'>
                   <FormField
                     control={form.control}

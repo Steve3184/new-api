@@ -28,6 +28,7 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { CTA, Features, Hero, HowItWorks, Stats } from './components'
 import { PresetOne } from './components/preset-one'
+import { PresetThree } from './components/preset-three'
 import { PresetTwo } from './components/preset-two'
 import { useHomePageContent } from './hooks'
 
@@ -76,6 +77,10 @@ export function Home() {
 
   if (style === 'preset-2') {
     return <PresetTwo />
+  }
+
+  if (style === 'preset-3') {
+    return <PresetThree />
   }
 
   if (content) {
