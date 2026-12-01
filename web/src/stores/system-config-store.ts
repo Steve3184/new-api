@@ -89,7 +89,12 @@ export interface SPAMetaConfig {
   ogDescription: string
 }
 
-export type HomepageStyle = 'default' | 'custom' | 'preset-1' | 'preset-2'
+export type HomepageStyle =
+  | 'default'
+  | 'custom'
+  | 'preset-1'
+  | 'preset-2'
+  | 'preset-3'
 
 export interface HomepageConfig {
   style: HomepageStyle

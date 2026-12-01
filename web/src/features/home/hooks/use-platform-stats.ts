@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
+import { useMemo } from 'react'
 
 import { getPricing } from '@/features/pricing/api'
 import { useStatus } from '@/hooks/use-status'
@@ -27,6 +28,16 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { getPlatformTraffic } from '../api'
 
+export type CatalogVendor = {
+  name: string
+  /** Lobe icon name, when the vendor has one. */
+  icon?: string
+  /** Set up on this deployment, so the pricing page can filter by its name. */
+  configured: boolean
+  /** Model names in the pricing page's recommended order. */
+  models: string[]
+}
+
 export type PlatformStats = {
   /** Models the visitor can see on the pricing page, when there are any. */
   models?: number
@@ -35,6 +46,8 @@ export type PlatformStats = {
    * without a configured vendor is attributed by its name.
    */
   vendors?: number
+  /** Those vendors with their models, the largest first. */
+  catalog: CatalogVendor[]
   /** Requests and tokens served in the last minute, across all users. */
   traffic?: { rpm: number; tpm: number }
   /** False while a first answer is still on its way. */
@@ -80,22 +93,55 @@ export function usePlatformStats(enabled: boolean): PlatformStats {
     ...QUIET,
   })
 
-  const models = pricing.data?.data ?? []
-  const vendorNames = new Map(
-    (pricing.data?.vendors ?? []).map((vendor) => [vendor.id, vendor.name])
-  )
-  const vendors = new Set<string>()
-  for (const model of models) {
-    const configured = model.vendor_id
-      ? vendorNames.get(model.vendor_id)
-      : undefined
-    const vendor = configured ?? resolveModelProvider(model.model_name)?.name
-    if (vendor) vendors.add(vendor.toLowerCase())
-  }
+  const pricingData = pricing.data
+  const catalog = useMemo(() => {
+    const configuredVendors = new Map(
+      (pricingData?.vendors ?? []).map((vendor) => [vendor.id, vendor])
+    )
+    const byName = new Map<string, CatalogVendor>()
+    for (const model of pricingData?.data ?? []) {
+      const configured = model.vendor_id
+        ? configuredVendors.get(model.vendor_id)
+        : undefined
+      const vendor = configured ?? resolveModelProvider(model.model_name)
+      if (!vendor) continue
+      const key = vendor.name.toLowerCase()
+      let entry = byName.get(key)
+      if (!entry) {
+        entry = { name: vendor.name, configured: false, models: [] }
+        byName.set(key, entry)
+      }
+      entry.icon ??= vendor.icon
+      // The pricing page filters by the name the deployment gave the vendor.
+      if (configured && !entry.configured) {
+        entry.name = configured.name
+        entry.configured = true
+      }
+      entry.models.push(model.model_name)
+    }
+
+    // Models missing from the recommended order follow it by name, as on the
+    // pricing page.
+    const recommended = pricingData?.model_order?.recommended ?? []
+    const rank = new Map(recommended.map((name, index) => [name, index]))
+    const vendors = [...byName.values()]
+    for (const vendor of vendors) {
+      vendor.models.sort(
+        (a, b) =>
+          (rank.get(a) ?? recommended.length) -
+            (rank.get(b) ?? recommended.length) || a.localeCompare(b)
+      )
+    }
+    return vendors.sort(
+      (a, b) =>
+        b.models.length - a.models.length || a.name.localeCompare(b.name)
+    )
+  }, [pricingData])
 
   return {
-    models: models.length || undefined,
-    vendors: vendors.size || undefined,
+    models: (pricingData?.data ?? []).length || undefined,
+    vendors: catalog.length || undefined,
+    catalog,
     traffic: traffic.data?.data,
     settled: enabled && !pricing.isLoading && !traffic.isLoading,
   }

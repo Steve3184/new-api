@@ -937,3 +937,190 @@ For commercial licensing, please contact support@quantumnous.com
     animation: none !important;
   }
 }
+
+/* ── Homepage preset 3 ──
+ * A line diagram: one line carries the request into the endpoint and leaves
+ * it as one line per provider. Everything that moves is a transform or an
+ * opacity, so the page animates on the compositor alone. */
+.preset-three {
+  /* Neighbors are far apart in hue, so the bundle reads as separate lines
+   * and not as a spectrum. */
+  --p3-line-1: oklch(0.62 0.2 27);
+  --p3-line-2: oklch(0.57 0.18 262);
+  --p3-line-3: oklch(0.72 0.15 72);
+  --p3-line-4: oklch(0.63 0.16 152);
+  --p3-line-5: oklch(0.57 0.2 312);
+  --p3-line-6: oklch(0.64 0.12 208);
+  /* Thickness of a line, distance between neighbors, radius of a turn. */
+  --p3-track: 2px;
+  --p3-pitch: 5px;
+  --p3-turn: 8px;
+  /* Width of the margin the lines run in, and where the first one sits. */
+  --p3-gutter: 2.75rem;
+  --p3-x: calc(var(--p3-gutter) - var(--p3-turn) - var(--p3-track) - 6px);
+  /* How far below the top of its row a line runs along its stops: under the
+   * row's heading, through the middle of the stops. Counted in the theme's
+   * spacing unit so it holds at every theme scale. */
+  --p3-rail: calc(var(--spacing) * 9 + 4px);
+}
+
+@media (min-width: 48rem) {
+  .preset-three {
+    --p3-track: 4px;
+    --p3-pitch: 12px;
+    --p3-turn: 16px;
+    --p3-gutter: 6rem;
+  }
+}
+
+.dark .preset-three {
+  --p3-line-1: oklch(0.7 0.18 27);
+  --p3-line-2: oklch(0.69 0.15 262);
+  --p3-line-3: oklch(0.8 0.14 78);
+  --p3-line-4: oklch(0.74 0.16 152);
+  --p3-line-5: oklch(0.7 0.17 312);
+  --p3-line-6: oklch(0.76 0.11 208);
+}
+
+@keyframes p3-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+}
+
+@keyframes p3-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+@keyframes p3-draw-down {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes p3-pulse {
+  from {
+    transform: translate3d(0, -100%, 0);
+  }
+  to {
+    transform: translate3d(0, 25%, 0);
+  }
+}
+
+/* Entrance of the hero, in the order the request travels. Each element sets
+ * its own place in the sequence through --p3-delay. */
+.p3-rise {
+  animation: p3-rise 0.7s cubic-bezier(0.16, 1, 0.3, 1) var(--p3-delay, 0s) both;
+}
+
+.p3-pop {
+  animation: p3-pop 0.45s cubic-bezier(0.34, 1.4, 0.64, 1) var(--p3-delay, 0s)
+    both;
+}
+
+/* Lines that share a moment leave one after another, nearest first. */
+.p3-draw-down {
+  transform-origin: top;
+  animation: p3-draw-down 0.8s cubic-bezier(0.65, 0, 0.35, 1) both;
+  animation-delay: calc(var(--p3-delay, 0s) + var(--slot, 0) * 60ms);
+}
+
+/* A request on its way to the endpoint. Held while the hero is off screen. */
+.p3-pulse {
+  animation: p3-pulse 3.6s cubic-bezier(0.45, 0, 0.55, 1) 1.8s infinite both;
+}
+
+[data-live='false'] .p3-pulse {
+  animation-play-state: paused;
+}
+
+@keyframes p3-tour {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* The tour of the supported agents: the line runs from the agent on show to
+ * the next stop, and reaching it is what moves the tour on. It holds while
+ * the visitor's pointer is on the tour or the tour is off screen. */
+.p3-tour {
+  transform-origin: left;
+  animation: p3-tour 5s linear both;
+}
+
+[data-paused='true'] .p3-tour {
+  animation-play-state: paused;
+}
+
+/* A line of the catalog draws itself out of its turn, then its stops follow
+ * one after another. */
+.p3-rail {
+  transform-origin: left;
+  transition: transform 0.9s cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+.p3-stop {
+  transition:
+    opacity 0.5s ease,
+    transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+  transition-delay: calc(0.2s + var(--p3-stop, 0) * 70ms);
+}
+
+/* The line's end mark shows up as the line reaches it. */
+.p3-end {
+  transition: opacity 0.3s ease 0.75s;
+}
+
+.p3-stop:nth-child(2) {
+  --p3-stop: 1;
+}
+.p3-stop:nth-child(3) {
+  --p3-stop: 2;
+}
+.p3-stop:nth-child(4) {
+  --p3-stop: 3;
+}
+.p3-stop:nth-child(5) {
+  --p3-stop: 4;
+}
+.p3-stop:nth-child(n + 6) {
+  --p3-stop: 5;
+}
+
+[data-shown='false'] > .p3-rail {
+  transform: scaleX(0);
+}
+
+[data-shown='false'] .p3-stop {
+  opacity: 0;
+  transform: translate3d(0, 6px, 0);
+}
+
+[data-shown='false'] > .p3-end {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .p3-rise,
+  .p3-pop,
+  .p3-draw-down {
+    animation: none !important;
+  }
+  /* Without its line the tour never moves on, so nothing changes unasked. */
+  .p3-pulse,
+  .p3-tour {
+    display: none;
+    animation: none !important;
+  }
+  .p3-rail,
+  .p3-stop,
+  .p3-end {
+    transition: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}

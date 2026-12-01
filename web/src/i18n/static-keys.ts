@@ -875,4 +875,9 @@ export const STATIC_I18N_KEYS = [
   'providers connected',
   'requests per minute, live',
   'tokens per minute, live',
+  // Agent setup notes on the preset 3 homepage.
+  'Gemini CLI reads these values at startup, so relaunch it after saving.',
+  'Open Cursor Settings, then Models, then API Keys, and add each model by its ID. The custom address applies to Chat and Agent; Tab keeps using Cursor models.',
+  'Open the extension settings and choose OpenAI Compatible as the API provider.',
+  'Open Settings, then Providers, and add a custom provider.',
 ] as const
