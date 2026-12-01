@@ -96,6 +96,12 @@ function formatRatioCompact(ratio: number | undefined): string {
     : ratio.toFixed(4).replace(/\.?0+$/, '')
 }
 
+/** The part of the logged group ratio that came from a matched model rule. */
+function getGroupModelRatio(other: LogOtherData | null): number | null {
+  const ruleRatio = other?.group_model_ratio
+  return ruleRatio != null && Number.isFinite(ruleRatio) ? ruleRatio : null
+}
+
 function getGroupRatio(other: LogOtherData | null): number | null {
   const userGroupRatio = other?.user_group_ratio
   if (
@@ -107,7 +113,9 @@ function getGroupRatio(other: LogOtherData | null): number | null {
   }
 
   const groupRatio = other?.group_ratio
-  if (groupRatio != null && groupRatio !== 1 && Number.isFinite(groupRatio)) {
+  if (groupRatio == null || !Number.isFinite(groupRatio)) return null
+  // A matched model rule explains the ratio, so show it even when it is 1.
+  if (groupRatio !== 1 || getGroupModelRatio(other) != null) {
     return groupRatio
   }
 
@@ -335,8 +343,17 @@ function buildTypeDetailSegments(
         : t('Group Ratio')
 
       if (effectiveRatio != null && Number.isFinite(effectiveRatio)) {
+        const ratioText = `${formatRatioCompact(effectiveRatio)}x`
+        const ruleRatio = getGroupModelRatio(other)
         segments.push({
-          text: `${ratioLabel} ${formatRatioCompact(effectiveRatio)}x`,
+          text: `${ratioLabel} ${
+            ruleRatio == null
+              ? ratioText
+              : t('{{total}} (incl. model rule {{rule}})', {
+                  total: ratioText,
+                  rule: `${formatRatioCompact(ruleRatio)}x`,
+                })
+          }`,
         })
       }
     }
@@ -635,6 +652,7 @@ export function useCommonLogsColumns(
         let group = log.group
         if (!group) group = other?.group || ''
         const groupRatio = getGroupRatio(other)
+        const groupModelRatio = getGroupModelRatio(other)
 
         return (
           <div className='flex max-w-[200px] flex-col gap-0.5'>
@@ -671,7 +689,12 @@ export function useCommonLogsColumns(
                 {group && groupRatio != null ? ' ' : null}
                 {groupRatio != null ? (
                   <span className='text-muted-foreground/60 relative top-px align-baseline tabular-nums'>
-                    {formatRatioCompact(groupRatio)}x
+                    {groupModelRatio == null
+                      ? `${formatRatioCompact(groupRatio)}x`
+                      : t('{{total}} (incl. model rule {{rule}})', {
+                          total: `${formatRatioCompact(groupRatio)}x`,
+                          rule: `${formatRatioCompact(groupModelRatio)}x`,
+                        })}
                   </span>
                 ) : null}
               </span>

@@ -50,6 +50,7 @@ import { ToolPriceSettings } from './tool-price-settings'
 import { UpstreamRatioSync } from './upstream-ratio-sync'
 import {
   formatJsonForTextarea,
+  isGroupModelRatioMap,
   isModelSquareVisibleGroups,
   type JsonValidationError,
   normalizeJsonString,
@@ -153,6 +154,11 @@ const createGroupSchema = (t: Translate) =>
     TopupGroupRatio: createJsonStringField(t),
     UserUsableGroups: createJsonStringField(t),
     GroupGroupRatio: createJsonStringField(t),
+    GroupModelRatio: createJsonStringField(t, {
+      predicate: isGroupModelRatioMap,
+      predicateMessage:
+        'Expected a JSON object mapping groups to model rules and ratios',
+    }),
     AutoGroups: createJsonStringField(t, {
       predicate: (parsed) =>
         Array.isArray(parsed) &&
@@ -295,6 +301,7 @@ export function RatioSettingsCard({
     TopupGroupRatio: normalizeJsonString(groupDefaults.TopupGroupRatio),
     UserUsableGroups: normalizeJsonString(groupDefaults.UserUsableGroups),
     GroupGroupRatio: normalizeJsonString(groupDefaults.GroupGroupRatio),
+    GroupModelRatio: normalizeJsonString(groupDefaults.GroupModelRatio),
     AutoGroups: normalizeJsonString(groupDefaults.AutoGroups),
     AutoGroupDescription: groupDefaults.AutoGroupDescription,
     MaxTokenAutoGroups: groupDefaults.MaxTokenAutoGroups,
@@ -344,6 +351,7 @@ export function RatioSettingsCard({
       TopupGroupRatio: formatJsonForTextarea(groupDefaults.TopupGroupRatio),
       UserUsableGroups: formatJsonForTextarea(groupDefaults.UserUsableGroups),
       GroupGroupRatio: formatJsonForTextarea(groupDefaults.GroupGroupRatio),
+      GroupModelRatio: formatJsonForTextarea(groupDefaults.GroupModelRatio),
       AutoGroups: formatJsonForTextarea(groupDefaults.AutoGroups),
       AutoGroupDescription: groupDefaults.AutoGroupDescription,
       MaxTokenAutoGroups: groupDefaults.MaxTokenAutoGroups,
@@ -404,6 +412,7 @@ export function RatioSettingsCard({
       TopupGroupRatio: normalizeJsonString(groupDefaults.TopupGroupRatio),
       UserUsableGroups: normalizeJsonString(groupDefaults.UserUsableGroups),
       GroupGroupRatio: normalizeJsonString(groupDefaults.GroupGroupRatio),
+      GroupModelRatio: normalizeJsonString(groupDefaults.GroupModelRatio),
       AutoGroups: normalizeJsonString(groupDefaults.AutoGroups),
       AutoGroupDescription: groupDefaults.AutoGroupDescription,
       MaxTokenAutoGroups: groupDefaults.MaxTokenAutoGroups,
@@ -427,6 +436,7 @@ export function RatioSettingsCard({
       TopupGroupRatio: formatJsonForTextarea(groupDefaults.TopupGroupRatio),
       UserUsableGroups: formatJsonForTextarea(groupDefaults.UserUsableGroups),
       GroupGroupRatio: formatJsonForTextarea(groupDefaults.GroupGroupRatio),
+      GroupModelRatio: formatJsonForTextarea(groupDefaults.GroupModelRatio),
       AutoGroups: formatJsonForTextarea(groupDefaults.AutoGroups),
       AutoGroupDescription: groupDefaults.AutoGroupDescription,
       MaxTokenAutoGroups: groupDefaults.MaxTokenAutoGroups,
@@ -507,6 +517,7 @@ export function RatioSettingsCard({
         TopupGroupRatio: normalizeJsonString(values.TopupGroupRatio),
         UserUsableGroups: normalizeJsonString(values.UserUsableGroups),
         GroupGroupRatio: normalizeJsonString(values.GroupGroupRatio),
+        GroupModelRatio: normalizeJsonString(values.GroupModelRatio),
         AutoGroups: normalizeJsonString(values.AutoGroups),
         AutoGroupDescription: values.AutoGroupDescription.trim(),
         MaxTokenAutoGroups: values.MaxTokenAutoGroups,
@@ -534,6 +545,7 @@ export function RatioSettingsCard({
       const apiKeyMap: Record<string, string> = {
         GroupSpecialUsableGroup:
           'group_ratio_setting.group_special_usable_group',
+        GroupModelRatio: 'group_ratio_setting.group_model_ratio',
         ModelSquareVisibleGroups: 'console_setting.model_square_visible_groups',
         ModelSquareGroupCategories:
           'console_setting.model_square_group_categories',

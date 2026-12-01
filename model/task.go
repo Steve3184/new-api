@@ -214,6 +214,11 @@ type TaskBillingContext struct {
 	PerCallBilling  bool                         `json:"per_call_billing,omitempty"`  // 按次计费：跳过轮询阶段的差额结算
 	BillingFree     bool                         `json:"billing_free,omitempty"`
 	TieredSnapshot  *billingexpr.BillingSnapshot `json:"tiered_snapshot,omitempty"`
+
+	// GroupModelRatio is the matched group model ratio rule, already
+	// included in GroupRatio; kept for the settlement and refund logs.
+	GroupModelRatio    float64 `json:"group_model_ratio,omitempty"`
+	HasGroupModelRatio bool    `json:"has_group_model_ratio,omitempty"`
 }
 
 // ResultRetrievable reports whether retrieval surfaces (native query routes,

@@ -74,6 +74,7 @@ const groupDefaults = {
   TopupGroupRatio: '{}',
   UserUsableGroups: '{"default":"Standard access"}',
   GroupGroupRatio: '{}',
+  GroupModelRatio: '{}',
   AutoGroups: '[]',
   AutoGroupDescription: '',
   MaxTokenAutoGroups: 5,
@@ -120,6 +121,27 @@ describe('group pricing save', () => {
       expect(mutateAsync).toHaveBeenCalledWith({
         key: 'console_setting.model_square_group_categories',
         value: '{"default":"Basic"}',
+      })
+    )
+  })
+})
+
+describe('group model ratio save', () => {
+  it('saves edited group model ratios under their option key', async () => {
+    const user = userEvent.setup()
+    render(<Fixture />)
+
+    await user.click(screen.getByRole('button', { name: 'Switch to JSON' }))
+    const editor = screen.getByRole('textbox', { name: 'Group model ratios' })
+    await user.clear(editor)
+    await user.click(editor)
+    await user.paste('{"vip":{"*":0.5}}')
+    await user.click(screen.getByRole('button', { name: 'Save group ratios' }))
+
+    await waitFor(() =>
+      expect(mutateAsync).toHaveBeenCalledWith({
+        key: 'group_ratio_setting.group_model_ratio',
+        value: '{"vip":{"*":0.5}}',
       })
     )
   })

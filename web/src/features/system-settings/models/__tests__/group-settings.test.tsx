@@ -40,6 +40,7 @@ const defaults = {
   TopupGroupRatio: '{"vip":1.2}',
   UserUsableGroups: '{"default":"Standard access","vip":"Premium access"}',
   GroupGroupRatio: '{}',
+  GroupModelRatio: '{}',
   AutoGroups: '["default","vip"]',
   AutoGroupDescription: '',
   MaxTokenAutoGroups: 5,
@@ -56,6 +57,7 @@ const schema = z.object({
   TopupGroupRatio: z.string(),
   UserUsableGroups: z.string(),
   GroupGroupRatio: z.string(),
+  GroupModelRatio: z.string(),
   AutoGroups: z.string(),
   AutoGroupDescription: z.string(),
   MaxTokenAutoGroups: positiveIntegerSchema('Enter a positive integer'),
@@ -415,5 +417,44 @@ describe('model plaza group categories', () => {
     const sheet = await screen.findByRole('dialog')
 
     expect(within(sheet).getByText('Uncategorized')).toBeVisible()
+  })
+})
+
+describe('group model ratio rules', () => {
+  it('adds a model rule to a group and saves it with the existing rules', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async (_values: typeof defaults) => {})
+    render(
+      <Fixture
+        onSave={onSave}
+        initial={{ GroupModelRatio: '{"vip":{"vendor:OpenAI":0.6}}' }}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Add rule for vip' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'Model rule' }),
+      'gpt-4o*'
+    )
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'Ratio' }),
+      '0.5'
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'Add' }))
+    await user.click(screen.getByRole('button', { name: 'Save group ratios' }))
+
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(JSON.parse(onSave.mock.calls[0][0].GroupModelRatio)).toEqual({
+      vip: { 'vendor:OpenAI': 0.6, 'gpt-4o*': 0.5 },
+    })
+  })
+
+  it('explains the rule forms and their precedence', () => {
+    render(<Fixture />)
+
+    expect(
+      screen.getByText(/exact name > longest prefix > vendor > \*/)
+    ).toBeVisible()
   })
 })

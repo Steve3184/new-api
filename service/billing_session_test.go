@@ -15,6 +15,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	hosttypes "github.com/QuantumNous/new-api/types"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -395,6 +396,18 @@ func verifyCoexistingSubscriptions(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 1.0, ratio)
 		assert.False(t, special)
+
+		groupSettings := ratio_setting.GetGroupRatioSetting()
+		oldModelRatios := groupSettings.GroupModelRatio
+		t.Cleanup(func() { groupSettings.GroupModelRatio = oldModelRatios })
+		groupSettings.GroupModelRatio = hosttypes.NewRWMap[string, map[string]float64]()
+		groupSettings.GroupModelRatio.Set("vip", map[string]float64{"gpt-*": 0.5})
+		info, err := GetUserGroupModelRatio(user.Group, "vip", "gpt-4o", "gpt-4o")
+		require.NoError(t, err)
+		assert.Equal(t, hosttypes.GroupRatioInfo{GroupRatio: 0.5, GroupSpecialRatio: -1, GroupModelRatio: 0.5, HasGroupModelRatio: true}, info, "a subscription group bills base 1 times the rule")
+		info, err = GetUserGroupModelRatio(user.Group, "vip", "claude-sonnet", "claude-sonnet")
+		require.NoError(t, err)
+		assert.Equal(t, hosttypes.GroupRatioInfo{GroupRatio: 1, GroupSpecialRatio: -1}, info, "an unmatched model keeps the base ratio")
 	})
 	require.NoError(t, model.DB.Model(&scopedSub).Update("status", "cancelled").Error)
 	_, allowed := GetUserUsableGroupsForUser(user.Id, user.Group)["vip"]

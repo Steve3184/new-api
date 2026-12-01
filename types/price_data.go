@@ -15,10 +15,16 @@ const (
 	OpenAICacheCreation12hMultiplier = 2
 )
 
+// GroupRatioInfo carries the effective group ratio of a request. GroupRatio
+// (and GroupSpecialRatio when HasSpecialRatio) is the final multiplier,
+// already including GroupModelRatio when HasGroupModelRatio.
 type GroupRatioInfo struct {
 	GroupRatio        float64
 	GroupSpecialRatio float64
 	HasSpecialRatio   bool
+	// GroupModelRatio is the matched group model ratio rule alone.
+	GroupModelRatio    float64
+	HasGroupModelRatio bool
 }
 
 type PriceData struct {

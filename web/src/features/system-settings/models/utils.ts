@@ -55,6 +55,28 @@ export function isModelSquareVisibleGroups(value: unknown) {
   )
 }
 
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** Group → model rule → non-negative ratio, the group model ratio shape. */
+export function isGroupModelRatioMap(value: unknown) {
+  return (
+    isJsonObject(value) &&
+    Object.values(value).every(
+      (rules) =>
+        isJsonObject(rules) &&
+        Object.entries(rules).every(
+          ([rule, ratio]) =>
+            rule.trim() !== '' &&
+            typeof ratio === 'number' &&
+            Number.isFinite(ratio) &&
+            ratio >= 0
+        )
+    )
+  )
+}
+
 type JsonValidationOptions = {
   allowEmpty?: boolean
   predicate?: (value: unknown) => boolean

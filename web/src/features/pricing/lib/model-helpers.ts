@@ -53,16 +53,66 @@ export function getConfiguredGroupRatio(
 }
 
 /**
- * Resolve the group ratio used by model square summary prices.
+ * Effective ratio of a model in a group: the group ratio times the group
+ * model ratio rule that matched the model. `groupRatio` is the plain
+ * group → ratio map returned by the pricing API.
+ */
+export function getEffectiveGroupRatio(
+  model: PricingModel,
+  groupRatio: Record<string, number>,
+  group: string
+): number {
+  const ratio =
+    getConfiguredGroupRatio(groupRatio, group) *
+    getConfiguredGroupRatio(model.group_model_ratio ?? {}, group)
+  // Drop float noise such as 1.2 × 0.6 = 0.7199999999999999.
+  return Number.parseFloat(ratio.toPrecision(12))
+}
+
+/** Effective ratios of a model for every group of the plain ratio map. */
+export function getEffectiveGroupRatios(
+  model: PricingModel,
+  groupRatio: Record<string, number>
+): Record<string, number> {
+  return Object.fromEntries(
+    Object.keys(groupRatio).map((group) => [
+      group,
+      getEffectiveGroupRatio(model, groupRatio, group),
+    ])
+  )
+}
+
+export function isSubscriptionGroup(
+  model: PricingModel,
+  group: string
+): boolean {
+  return model.subscription_groups?.includes(group) ?? false
+}
+
+/**
+ * Groups that compete for the summary price shown without a group filter:
+ * subscription groups only count when the model has no other group.
+ */
+export function getSummaryPriceGroups(
+  model: PricingModel,
+  groups: string[]
+): string[] {
+  const ordinary = groups.filter((group) => !isSubscriptionGroup(model, group))
+  return ordinary.length > 0 ? ordinary : groups
+}
+
+/**
+ * Resolve the group ratio used by model square summary prices, and whether
+ * that price is charged in subscription credits.
  *
  * When no specific group is selected, the model square shows the best price
- * available to the viewer. When a group filter is active, it shows that
- * group's price instead.
+ * available to the viewer outside subscription groups. When a group filter is
+ * active, it shows that group's price instead.
  */
-export function getDisplayGroupRatio(
+export function getDisplayGroupPricing(
   model: PricingModel,
   selectedGroup?: string
-): number {
+): { ratio: number; subscription: boolean } {
   const modelEnableGroups = Array.isArray(model.enable_groups)
     ? model.enable_groups
     : []
@@ -73,16 +123,36 @@ export function getDisplayGroupRatio(
     selectedGroup !== FILTER_ALL &&
     modelEnableGroups.includes(selectedGroup)
   ) {
-    return getConfiguredGroupRatio(groupRatio, selectedGroup)
+    return {
+      ratio: getConfiguredGroupRatio(groupRatio, selectedGroup),
+      subscription: isSubscriptionGroup(model, selectedGroup),
+    }
   }
 
   const enabledAllGroups = modelEnableGroups.includes('all')
-  const availableRatios = Object.entries(groupRatio)
+  const pricedGroups = Object.entries(groupRatio)
     .filter(([group]) => enabledAllGroups || modelEnableGroups.includes(group))
-    .map(([, ratio]) => ratio)
-    .filter((ratio) => typeof ratio === 'number' && Number.isFinite(ratio))
+    .filter(([, ratio]) => typeof ratio === 'number' && Number.isFinite(ratio))
+    .map(([group]) => group)
+  const groups = getSummaryPriceGroups(model, pricedGroups)
+  if (groups.length === 0) return { ratio: 1, subscription: false }
 
-  return availableRatios.length > 0 ? Math.min(...availableRatios) : 1
+  let best = groups[0]
+  for (const group of groups) {
+    if (groupRatio[group] < groupRatio[best]) best = group
+  }
+  return {
+    ratio: groupRatio[best],
+    subscription: isSubscriptionGroup(model, best),
+  }
+}
+
+/** The group ratio of the model square summary price. */
+export function getDisplayGroupRatio(
+  model: PricingModel,
+  selectedGroup?: string
+): number {
+  return getDisplayGroupPricing(model, selectedGroup).ratio
 }
 
 /**

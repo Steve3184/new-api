@@ -50,6 +50,9 @@ type Pricing struct {
 	BillingUsageSchema     map[string]jsplugin.UsageFieldSchema `json:"billing_usage_schema,omitempty"`
 	BillingUsageExamples   []jsplugin.UsageExample              `json:"billing_usage_examples,omitempty"`
 	PricingVersion         string                               `json:"pricing_version,omitempty"`
+	// GroupModelRatio is filled per viewer by the pricing API and never set
+	// on cached entries: group -> matched group model ratio rule.
+	GroupModelRatio map[string]float64 `json:"group_model_ratio,omitempty"`
 	// OrdinaryPricing reports that requests outside the plugin variants still
 	// pay the model-level price: chat requests to a plugin relaying the model,
 	// or requests to ordinary channels.
@@ -73,6 +76,7 @@ var (
 	// 缓存映射：模型名 -> 启用分组 / 计费类型
 	modelEnableGroups     = make(map[string][]string)
 	modelQuotaTypeMap     = make(map[string]int)
+	modelVendorNames      = make(map[string]string)
 	modelEnableGroupsLock = sync.RWMutex{}
 )
 
@@ -240,6 +244,13 @@ func updatePricing() {
 
 	// 初始化默认供应商映射
 	initDefaultVendorMapping(metaMap, vendorMap, enableAbilities)
+
+	vendorNames := make(map[string]string, len(metaMap))
+	for modelName, meta := range metaMap {
+		if vendor := vendorMap[meta.VendorID]; vendor != nil {
+			vendorNames[modelName] = vendor.Name
+		}
+	}
 
 	// 构建对前端友好的供应商列表
 	vendorsList = make([]PricingVendor, 0, len(vendorMap))
@@ -491,6 +502,7 @@ func updatePricing() {
 		modelEnableGroups[p.ModelName] = p.EnableGroup
 		modelQuotaTypeMap[p.ModelName] = p.QuotaType
 	}
+	modelVendorNames = vendorNames
 	modelEnableGroupsLock.Unlock()
 
 	lastGetPricingTime = time.Now()

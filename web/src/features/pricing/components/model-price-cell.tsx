@@ -31,7 +31,7 @@ import {
   isDynamicPricingFree,
   isUnconfiguredTaskUsageModel,
 } from '../lib/dynamic-price'
-import { isTokenBasedModel } from '../lib/model-helpers'
+import { getDisplayGroupPricing, isTokenBasedModel } from '../lib/model-helpers'
 import { withBasePricing } from '../lib/plugin-pricing'
 import { formatPrice, formatRequestPrice } from '../lib/price'
 import { taskPriceLabel, taskUsageUnitLabel } from '../lib/task-price-display'
@@ -55,7 +55,16 @@ export function ModelPriceCell(props: {
   const currency = useSystemConfigStore((state) => state.config.currency)
   const currencyLabel =
     currency.quotaDisplayType === 'TOKENS' ? 'USD' : getCurrencyLabel()
-  const options = props.options ?? {}
+  // Subscription prices are the credits deducted; top-up rates do not apply.
+  const subscriptionPrice = getDisplayGroupPricing(
+    model,
+    props.options?.selectedGroup
+  ).subscription
+  const options = {
+    ...props.options,
+    showRechargePrice:
+      (props.options?.showRechargePrice ?? false) && !subscriptionPrice,
+  }
   const tokenUnit = options.tokenUnit ?? DEFAULT_TOKEN_UNIT
   const tokenUnitLabel = tokenUnit === 'K' ? '1K' : '1M'
   const billingTime = useBillingTime(model.billing_expr)
@@ -249,6 +258,7 @@ export function ModelPriceCell(props: {
       caption = `${currencyLabel} / ${t('request')}`
     }
   }
+  if (subscriptionPrice) caption += ` · ${t('Subscription credits')}`
   return (
     <span className='block w-full max-w-full min-w-0 space-y-1.5'>
       <span

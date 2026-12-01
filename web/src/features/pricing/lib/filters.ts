@@ -157,9 +157,9 @@ const PRICE_SORTS: Partial<
 }
 
 /**
- * Base USD price shown on the model card: input/output per 1M tokens, request
- * per call (task models use their first usage example). Undefined when the
- * model has no price of that kind.
+ * USD price shown on the model card: input/output per 1M tokens, request per
+ * call (task models use their first usage example), at the summary group
+ * ratio of the card. Undefined when the model has no price of that kind.
  */
 function getSortPrice(
   listedModel: PricingModel,
@@ -167,33 +167,40 @@ function getSortPrice(
   group?: string
 ): number | undefined {
   const model = withBasePricing(listedModel)
+  // The card applies the summary group ratio, which includes the group model
+  // ratio rule of this model.
+  const displayRatio = getDynamicDisplayGroupRatio(model, group)
   if (kind === 'request') {
     const example = getCardExamplePrice(model, { tokenUnit: 'M' })
-    if (example) return example.total
+    if (example) return example.total * displayRatio
   }
   const summary = getDynamicPricingSummary(model, {
     tokenUnit: 'M',
     group,
-    groupRatioMultiplier: getDynamicDisplayGroupRatio(model, group),
+    groupRatioMultiplier: displayRatio,
   })
+  const summaryRatio = summary?.resolvedGroupRatio ?? displayRatio
   if (kind === 'request') {
     if (summary) {
-      return summary.entries.find(
-        (entry) => entry.field === 'fixedPrice' || entry.field === 'modelPrice'
-      )?.value
+      const entry = summary.entries.find(
+        (item) => item.field === 'fixedPrice' || item.field === 'modelPrice'
+      )
+      return entry ? entry.value * summaryRatio : undefined
     }
-    return isTokenBasedModel(model) ? undefined : model.model_price
+    if (isTokenBasedModel(model) || model.model_price == null) return undefined
+    return model.model_price * displayRatio
   }
   if (summary) {
     const field = kind === 'input' ? 'inputPrice' : 'outputPrice'
-    return summary.entries.find(
-      (entry) => entry.field === field && entry.unit === 'token'
-    )?.value
+    const entry = summary.entries.find(
+      (item) => item.field === field && item.unit === 'token'
+    )
+    return entry ? entry.value * summaryRatio : undefined
   }
   if (!isTokenBasedModel(model) || isUnconfiguredTaskUsageModel(model)) {
     return undefined
   }
-  return calculateTokenPrice(model, kind, 1)
+  return calculateTokenPrice(model, kind, displayRatio)
 }
 
 function compareModelNames(a: PricingModel, b: PricingModel): number {

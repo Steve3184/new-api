@@ -38,6 +38,7 @@ function PricingFixture() {
         modelSquareVisibleGroups='[]'
         modelSquareGroupCategories='{}'
         groupGroupRatio='{}'
+        groupModelRatio='{}'
         autoGroups='[]'
         maxTokenAutoGroupsField={null}
         groupSpecialUsableGroup='{}'

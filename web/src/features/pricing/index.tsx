@@ -48,6 +48,8 @@ export function Pricing() {
     models,
     vendors,
     groupRatio,
+    subscriptionGroups,
+    subscriptionGroupPlans,
     usableGroup,
     modelSquareGroupDescriptions,
     modelSquareGroups,
@@ -222,6 +224,7 @@ export function Pricing() {
               vendors={vendors || []}
               groups={availableGroups}
               groupRatios={groupRatio}
+              subscriptionGroups={subscriptionGroups}
               groupCategories={modelSquareGroupCategories}
               tags={availableTags}
               models={models || []}
@@ -255,6 +258,7 @@ export function Pricing() {
                 vendors={vendors || []}
                 groups={availableGroups}
                 groupRatios={groupRatio}
+                subscriptionGroups={subscriptionGroups}
                 groupCategories={modelSquareGroupCategories}
                 tags={availableTags}
                 models={models || []}
@@ -286,6 +290,8 @@ export function Pricing() {
               }}
               model={selectedModel}
               groupRatio={groupRatio || {}}
+              subscriptionGroups={subscriptionGroups}
+              subscriptionGroupPlans={subscriptionGroupPlans}
               usableGroup={usableGroup || {}}
               modelSquareGroups={modelSquareGroups || []}
               endpointMap={

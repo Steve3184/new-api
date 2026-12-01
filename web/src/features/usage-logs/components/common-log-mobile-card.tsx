@@ -84,6 +84,9 @@ export function CommonLogMobileCard<TData>(props: {
     other?.user_group_ratio != null && other.user_group_ratio !== -1
       ? other.user_group_ratio
       : other?.group_ratio
+  const groupModelRatio = other?.group_model_ratio
+  const hasGroupModelRatio =
+    groupModelRatio != null && Number.isFinite(groupModelRatio)
   const fields: Record<FieldName, LogField> = {
     model: {
       label: t('Model'),
@@ -289,11 +292,17 @@ export function CommonLogMobileCard<TData>(props: {
             )
           })}
           {groupRatio != null &&
-            groupRatio !== 1 &&
+            (groupRatio !== 1 || hasGroupModelRatio) &&
             Number.isFinite(groupRatio) &&
             props.cells.has('token_name') && (
               <div className='text-muted-foreground col-span-2 [overflow-wrap:anywhere]'>
-                {t('Group Ratio')}: {groupRatio}×
+                {t('Group Ratio')}:{' '}
+                {hasGroupModelRatio
+                  ? t('{{total}} (incl. model rule {{rule}})', {
+                      total: `${groupRatio}×`,
+                      rule: `${groupModelRatio}×`,
+                    })
+                  : `${groupRatio}×`}
               </div>
             )}
         </div>

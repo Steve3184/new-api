@@ -465,6 +465,7 @@ export type BillingSettings = {
   MaxTokenAutoGroups: number
   DefaultUseAutoGroup: boolean
   'group_ratio_setting.group_special_usable_group': string
+  'group_ratio_setting.group_model_ratio': string
   GroupDefaultModel: string
   GroupRetryTimes: string
   'console_setting.model_square_visible_groups': string

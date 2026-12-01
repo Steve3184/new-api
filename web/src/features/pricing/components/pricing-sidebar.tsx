@@ -75,6 +75,8 @@ export interface PricingSidebarProps {
   vendors: PricingVendor[]
   groups: string[]
   groupRatios?: Record<string, number>
+  /** Groups spent from subscription plans; tagged instead of a ratio. */
+  subscriptionGroups?: readonly string[]
   groupCategories?: Record<string, string>
   tags: string[]
   models: PricingModel[]
@@ -244,7 +246,9 @@ export const PricingSidebar = memo(function PricingSidebar(
     const option = {
       value: group,
       label: group,
-      suffix: formatGroupRatio(props.groupRatios?.[group]),
+      suffix: props.subscriptionGroups?.includes(group)
+        ? t('Subscription')
+        : formatGroupRatio(props.groupRatios?.[group]),
     }
     const category = props.groupCategories?.[group]
     if (!category) {

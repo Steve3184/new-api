@@ -52,6 +52,7 @@ type GroupFormValues = {
   TopupGroupRatio: string
   UserUsableGroups: string
   GroupGroupRatio: string
+  GroupModelRatio: string
   AutoGroups: string
   AutoGroupDescription: string
   MaxTokenAutoGroups: number
@@ -68,6 +69,7 @@ const values: GroupFormValues = {
   TopupGroupRatio: '{}',
   UserUsableGroups: '{}',
   GroupGroupRatio: '{}',
+  GroupModelRatio: '{}',
   AutoGroups: '[]',
   AutoGroupDescription: '',
   MaxTokenAutoGroups: 5,
