@@ -139,6 +139,7 @@ func testChannelWithKey(ctx context.Context, channel *model.Channel, testUserID 
 		constant.ChannelTypeUnrealSpeech,
 		constant.ChannelTypeAgnes,
 		constant.ChannelTypeTaskPlugin,
+		constant.ChannelTypeGroupReference,
 	}
 	// A task plugin channel whose plugin has relay routes tests like an
 	// Advanced Custom channel.
@@ -1325,7 +1326,7 @@ func runChannelTestTask(ctx context.Context, mode string, notify bool, report fu
 func selectChannelsForAutomaticTest(channels []*model.Channel, mode string) []*model.Channel {
 	selected := make([]*model.Channel, 0, len(channels))
 	for _, channel := range channels {
-		if channel.Status == common.ChannelStatusManuallyDisabled {
+		if channel.Status == common.ChannelStatusManuallyDisabled || channel.IsGroupReference() {
 			continue
 		}
 		if mode == operation_setting.ChannelTestModeAutoBanOnly && !channel.GetAutoBan() {

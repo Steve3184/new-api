@@ -1,6 +1,7 @@
 package model
 
 import (
+	"slices"
 	"sort"
 
 	"github.com/QuantumNous/new-api/common"
@@ -25,13 +26,6 @@ type TokenAutoRouteModelStatus struct {
 	LastReason      string                      `json:"last_reason,omitempty"`
 	LastChangedAt   int64                       `json:"last_changed_at,omitempty"`
 	Groups          []TokenAutoRouteGroupStatus `json:"groups"`
-}
-
-type tokenAutoRouteAbility struct {
-	Group     string
-	Model     string
-	ChannelId int
-	Enabled   bool
 }
 
 func tokenAutoRouteState(total, enabled, autoDisabled, manualDisabled int) string {
@@ -60,12 +54,28 @@ func GetTokenAutoRouteModelStatuses(groups []string, models []string) ([]TokenAu
 	if len(groups) == 0 || len(models) == 0 {
 		return []TokenAutoRouteModelStatus{}, nil
 	}
-	var abilities []tokenAutoRouteAbility
+	var abilities []Ability
 	if err := DB.Model(&Ability{}).
 		Select(commonGroupCol+", model, channel_id, enabled").
 		Where(commonGroupCol+" IN ? AND model IN ?", groups, models).
 		Find(&abilities).Error; err != nil {
 		return nil, err
+	}
+	// A group also counts the channels its group reference channels reuse.
+	referenced, err := groupReferenceModels(groups, false)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range referenced {
+		if !slices.Contains(models, row.Model) {
+			continue
+		}
+		duplicate := slices.ContainsFunc(abilities, func(ability Ability) bool {
+			return ability.Group == row.Group && ability.Model == row.Model && ability.ChannelId == row.ChannelId
+		})
+		if !duplicate {
+			abilities = append(abilities, row)
+		}
 	}
 	channelIDs := make([]int, 0, len(abilities))
 	seenChannelIDs := make(map[int]struct{}, len(abilities))

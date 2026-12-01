@@ -16,7 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-
 export const CHANNEL_PRIORITY_GUIDE_KEYS = {
   card: 'channels:priority-drag-guide:card:v1',
   table: 'channels:priority-drag-guide:v1',
@@ -45,6 +44,9 @@ export const CHANNEL_TYPE_SGLANG = 66
 export const CHANNEL_TYPE_TYPESAFE = 67
 
 export const CHANNEL_TYPE_NOVELAI = 68
+
+// Never relays: its groups reuse the channels of the groups it references.
+export const CHANNEL_TYPE_GROUP_REFERENCE = 69
 
 export const CHANNEL_TYPES = {
   0: 'Unknown',
@@ -112,6 +114,7 @@ export const CHANNEL_TYPES = {
   66: 'SGLang',
   [CHANNEL_TYPE_TYPESAFE]: 'TypeSafe',
   [CHANNEL_TYPE_NOVELAI]: 'NovelAI',
+  [CHANNEL_TYPE_GROUP_REFERENCE]: 'Group Reference',
 } as const
 
 export type ChannelProviderPresentation = {
@@ -208,6 +211,10 @@ export const CHANNEL_PROVIDER_PRESENTATION: Partial<
   [CHANNEL_TYPE_NOVELAI]: {
     descriptionKey: 'Connect to NovelAI image generation services',
   },
+  [CHANNEL_TYPE_GROUP_REFERENCE]: {
+    descriptionKey:
+      'Reuse the channels of other groups without copying them into this group',
+  },
 } satisfies Record<
   Exclude<keyof typeof CHANNEL_TYPES, 0 | typeof CHANNEL_TYPE_TASK_PLUGIN>,
   ChannelProviderPresentation
@@ -271,6 +278,7 @@ const CHANNEL_TYPE_DISPLAY_ORDER: number[] = [
   CHANNEL_TYPE_TYPESAFE,
   CHANNEL_TYPE_SGLANG,
   CHANNEL_TYPE_NOVELAI,
+  CHANNEL_TYPE_GROUP_REFERENCE,
 ]
 
 export const CHANNEL_TYPE_OPTIONS: { value: number; label: string }[] = (() => {

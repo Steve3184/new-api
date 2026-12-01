@@ -20,6 +20,7 @@ import type { FieldErrors, FieldPath } from 'react-hook-form'
 
 import type { TaskPluginOption } from '../api'
 import {
+  CHANNEL_TYPE_GROUP_REFERENCE,
   CHANNEL_TYPE_OLLAMA,
   CHANNEL_TYPE_TASK_PLUGIN,
   CLAUDE_FIELD_PASSTHROUGH_TYPES,
@@ -269,12 +270,15 @@ export function getChannelConfigurationState(
       (issue) =>
         getChannelConfigurationSection(String(issue.path[0])) === 'connection'
     )
+  // A group reference channel has no key, and an empty model list reuses
+  // every model of its referenced groups.
+  const connectsUpstream = values.type !== CHANNEL_TYPE_GROUP_REFERENCE
   if (
     !connectionInvalid &&
     values.name.trim() &&
     values.type > 0 &&
-    values.models.trim() &&
-    (keyOptional || values.key?.trim())
+    (!connectsUpstream ||
+      (values.models.trim() && (keyOptional || values.key?.trim())))
   ) {
     sections.connection = 'ready'
   }

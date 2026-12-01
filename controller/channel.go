@@ -679,6 +679,30 @@ func validateChannel(channel *model.Channel, isAdd bool) error {
 		}
 	}
 
+	if channel.Type == constant.ChannelTypeGroupReference {
+		// It serves through the channels of the groups it references, so it
+		// keeps no key of its own.
+		otherSettings := channel.GetOtherSettings()
+		referenced := make([]string, 0, len(otherSettings.ReferenceGroups))
+		for _, group := range otherSettings.ReferenceGroups {
+			group = strings.TrimSpace(group)
+			if group != "" && !slices.Contains(referenced, group) {
+				referenced = append(referenced, group)
+			}
+		}
+		if len(referenced) == 0 {
+			return common.NewMessage("Select at least one group to reference")
+		}
+		for _, group := range channel.GetGroups() {
+			if slices.Contains(referenced, group) {
+				return common.NewMessage("A group reference channel cannot reference its own group {{group}}", map[string]any{"group": group})
+			}
+		}
+		otherSettings.ReferenceGroups = referenced
+		channel.SetOtherSettings(otherSettings)
+		channel.Key = ""
+	}
+
 	if channel.Type == constant.ChannelTypeNewAPI && strings.TrimSpace(channel.GetBaseURL()) == "" {
 		return fmt.Errorf("New API channel base URL cannot be empty")
 	}
@@ -692,7 +716,7 @@ func validateChannel(channel *model.Channel, isAdd bool) error {
 	// 如果是添加操作，检查 channel 和 key 是否为空
 	if isAdd {
 		// A channel of a plugin that logs in may start without a key.
-		if channel.Key == "" && !service.ChannelSupportsPluginLogin(channel) {
+		if channel.Key == "" && !service.ChannelSupportsPluginLogin(channel) && channel.Type != constant.ChannelTypeGroupReference {
 			return fmt.Errorf("channel cannot be empty")
 		}
 		if err := service.CheckSubmittedPluginCredentials(channel.Type, channel.GetSetting().TaskPluginKey, channel.Key, ""); err != nil {
@@ -866,6 +890,9 @@ func AddChannel(c *gin.Context) {
 		return
 	}
 
+	if addChannelRequest.Channel.Type == constant.ChannelTypeGroupReference {
+		addChannelRequest.Mode = "single"
+	}
 	addChannelRequest.Channel.CreatedTime = common.GetTimestamp()
 	keys := make([]string, 0)
 	inputIndices := make([]int, 0)
@@ -943,6 +970,11 @@ func AddChannel(c *gin.Context) {
 	if keyless && len(channels) == 0 {
 		addChannelRequest.Channel.Key = ""
 		service.PluginLoginNeededStatus(addChannelRequest.Channel)
+		channels = append(channels, *addChannelRequest.Channel)
+		channelInputIndices = append(channelInputIndices, nil)
+	}
+	if addChannelRequest.Channel.Type == constant.ChannelTypeGroupReference && len(channels) == 0 {
+		// A group reference channel has no key to split into channels.
 		channels = append(channels, *addChannelRequest.Channel)
 		channelInputIndices = append(channelInputIndices, nil)
 	}

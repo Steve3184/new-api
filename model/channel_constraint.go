@@ -48,6 +48,21 @@ func filterCandidateIDs(ids []int, modelName string, filters []dto.ChannelFilter
 		return ids, ""
 	}
 	kept = ids
+	// A group reference channel stands for the channels it reuses: it stays a
+	// candidate while one of them passes every filter. The cache may have
+	// dropped them since it last listed the reference, so this runs without
+	// filters too.
+	if slices.ContainsFunc(ids, func(id int) bool { return channelsIDM[id].IsGroupReference() }) {
+		kept = slices.DeleteFunc(slices.Clone(ids), func(id int) bool {
+			reference := channelsIDM[id]
+			if !reference.IsGroupReference() {
+				return false
+			}
+			upstream, candidates := newGroupReference(reference).cachedCandidates(modelName)
+			passing, _ := filterCandidateIDs(candidates, upstream, filters)
+			return len(passing) == 0
+		})
+	}
 	for _, kind := range filterEvalOrder {
 		kindFilters := filtersByKind(filters, kind)
 		if len(kindFilters) == 0 {
@@ -115,6 +130,10 @@ func candidatePassesKindFilters(ch *Channel, exists bool, modelName string, kind
 	}
 	if !exists || ch == nil {
 		return false
+	}
+	if ch.IsGroupReference() {
+		// Checked against the channels it reuses beforehand.
+		return true
 	}
 	for _, filter := range filters {
 		if !channelMatchesFilter(ch, modelName, filter) {

@@ -27,7 +27,11 @@ import { requireServerSuccess } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { getTaskPluginOptions } from '../api'
-import { CHANNEL_TYPE_TASK_PLUGIN, MODEL_FETCHABLE_TYPES } from '../constants'
+import {
+  CHANNEL_TYPE_GROUP_REFERENCE,
+  CHANNEL_TYPE_TASK_PLUGIN,
+  MODEL_FETCHABLE_TYPES,
+} from '../constants'
 import { parseChannelSettings } from '../lib/channel-utils'
 import type { Channel } from '../types'
 
@@ -91,6 +95,7 @@ export function useChannelBalanceQueryable(
       ? parseChannelSettings(channel.setting)?.task_plugin_key
       : undefined
   const plugin = useTaskPluginOption(pluginKey)
+  if (channel.type === CHANNEL_TYPE_GROUP_REFERENCE) return false
   return (
     channel.type !== CHANNEL_TYPE_TASK_PLUGIN ||
     !canBind ||

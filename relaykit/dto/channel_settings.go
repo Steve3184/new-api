@@ -168,6 +168,9 @@ type ChannelOtherSettings struct {
 	// off, keyed by route (see pluginkit.RelayRouteKey). Only entries that
 	// differ from the route's default are kept.
 	PluginRoutes map[string]bool `json:"plugin_routes,omitempty"`
+	// ReferenceGroups are the groups whose enabled channels a group reference
+	// channel (type 69) adds to its own groups.
+	ReferenceGroups []string `json:"reference_groups,omitempty"`
 }
 
 func (s *ChannelOtherSettings) IsOpenRouterEnterprise() bool {

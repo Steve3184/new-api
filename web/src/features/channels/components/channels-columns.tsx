@@ -63,6 +63,7 @@ import { truncateText } from '@/lib/utils'
 import { getCodexUsage, updateChannelBalance } from '../api'
 import {
   CHANNEL_STATUS_CONFIG,
+  CHANNEL_TYPE_GROUP_REFERENCE,
   CHANNEL_TYPE_TASK_PLUGIN,
   CHANNEL_TYPE_VLLM,
   CHANNEL_TYPE_SGLANG,
@@ -82,6 +83,7 @@ import {
   parseModelsList,
   parseGroupsList,
   parseChannelSettings,
+  parseChannelOtherSettings,
   channelsQueryKeys,
   handleUpdateChannelField,
   handleUpdateTagField,
@@ -97,7 +99,7 @@ import { parseUpstreamUpdateMeta } from '../lib/upstream-update-utils'
 import type { Channel } from '../types'
 import { ChannelBalanceDetails } from './channel-balance-details'
 import { ChannelRowActionsLayoutContext } from './channel-row-actions-context'
-import { TaskPluginChannelBadge } from './channel-type-badge'
+import { ChannelTypeLogo, TaskPluginChannelBadge } from './channel-type-badge'
 import { useChannels } from './channels-provider'
 import { DataTableRowActions } from './data-table-row-actions'
 import { DataTableTagRowActions } from './data-table-tag-row-actions'
@@ -920,6 +922,11 @@ export function useChannelsColumns(
                     >
                       <ProviderBadge
                         iconKey={`${iconName}.Color`}
+                        iconNode={
+                          type === CHANNEL_TYPE_GROUP_REFERENCE ? (
+                            <ChannelTypeLogo type={type} size={18} />
+                          ) : undefined
+                        }
                         iconSize={18}
                         label={typeName}
                         colorText={false}
@@ -1127,6 +1134,27 @@ export function useChannelsColumns(
         header: t('Models'),
         meta: { mobileHidden: true },
         cell: ({ row }) => {
+          const channel = row.original as Channel
+          if (
+            channel.type === CHANNEL_TYPE_GROUP_REFERENCE &&
+            !channel.models?.trim()
+          ) {
+            // It reuses every model of these groups.
+            const referenced =
+              parseChannelOtherSettings(channel.settings).reference_groups ?? []
+            return (
+              <BadgeListCell
+                items={referenced.map((group) => (
+                  <GroupBadge
+                    key={group}
+                    group={group}
+                    label={sensitiveVisible ? undefined : SENSITIVE_MASK}
+                    size='sm'
+                  />
+                ))}
+              />
+            )
+          }
           const models = row.getValue('models') as string
           const modelArray = parseModelsList(models)
           return (

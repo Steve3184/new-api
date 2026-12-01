@@ -366,6 +366,9 @@ func (channel *Channel) GetNextEnabledKey() (string, int, *types.NewAPIError) {
 			if getStatus(idx) == common.ChannelStatusEnabled {
 				// update polling index for next call (point to the next position)
 				channel.ChannelInfo.MultiKeyPollingIndex = (idx + 1) % len(keys)
+				// The channel may be a copy laid over by a group reference
+				// channel; the cached channel keeps the index for the next call.
+				channelInfo.MultiKeyPollingIndex = channel.ChannelInfo.MultiKeyPollingIndex
 				return keys[idx], idx, nil
 			}
 		}
@@ -576,14 +579,21 @@ func GetAllChannels(startIdx int, num int, selectAll bool, idSort bool, sortOpti
 // databases sort NULL priorities differently. Flexible status probes never
 // revive or disable channels.
 func GetEnabledChannelsForStatusCheckProbe(group string) ([]*Channel, error) {
+	// A group also probes the channels it reuses through group reference
+	// channels, which are never probed themselves.
 	var channels []*Channel
-	err := ApplyChannelGroupFilter(DB, group).
-		Where("status = ?", common.ChannelStatusEnabled).
-		Order("id asc").
-		Find(&channels).Error
-	if err != nil {
-		return nil, err
+	for _, probedGroup := range ExpandReferencedGroups([]string{group}) {
+		var groupChannels []*Channel
+		err := ApplyChannelGroupFilter(DB, probedGroup).
+			Where("status = ? AND type <> ?", common.ChannelStatusEnabled, constant.ChannelTypeGroupReference).
+			Find(&groupChannels).Error
+		if err != nil {
+			return nil, err
+		}
+		channels = append(channels, groupChannels...)
 	}
+	slices.SortFunc(channels, func(a, b *Channel) int { return cmp.Compare(a.Id, b.Id) })
+	channels = slices.CompactFunc(channels, func(a, b *Channel) bool { return a.Id == b.Id })
 	slices.SortStableFunc(channels, func(a, b *Channel) int {
 		return cmp.Compare(b.GetPriority(), a.GetPriority())
 	})
@@ -825,6 +835,13 @@ func (channel *Channel) Update() error {
 	err = DB.Model(channel).Omit("key").Updates(channel).Error
 	if err != nil {
 		return err
+	}
+	if channel.IsGroupReference() && channel.Models == "" {
+		// An empty list serves every model of the referenced groups, and
+		// Updates skips empty fields.
+		if err := DB.Model(channel).Update("models", "").Error; err != nil {
+			return err
+		}
 	}
 	defer BumpSyncTopic(SyncTopicChannels)
 	DB.Model(channel).First(channel, "id = ?", channel.Id)

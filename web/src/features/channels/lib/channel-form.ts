@@ -22,6 +22,7 @@ import {
   CLAUDE_CODE_CLIENT_TYPES,
   CLAUDE_FIELD_PASSTHROUGH_TYPES,
   CHANNEL_TYPE_AGNES,
+  CHANNEL_TYPE_GROUP_REFERENCE,
   CHANNEL_TYPE_NEW_API,
   CHANNEL_TYPE_NOVELAI,
   CHANNEL_TYPE_OLLAMA,
@@ -239,8 +240,11 @@ export const channelFormSchema = z
     request_plugins: z.array(z.string()).optional(),
     key: z.string(),
     openai_organization: z.string().optional(),
-    models: z.string().min(1, ERROR_MESSAGES.REQUIRED_MODELS),
+    // Required for every type but a group reference (checked below).
+    models: z.string(),
     group: z.array(z.string()).min(1, ERROR_MESSAGES.REQUIRED_GROUP),
+    // Groups whose channels a group reference channel reuses (settings JSON)
+    reference_groups: z.array(z.string()).optional(),
     model_mapping: z
       .string()
       .optional()
@@ -372,6 +376,26 @@ export const channelFormSchema = z
       .optional(),
   })
   .superRefine((data, ctx) => {
+    if (data.type === CHANNEL_TYPE_GROUP_REFERENCE) {
+      const referenced = data.reference_groups ?? []
+      if (referenced.length === 0) {
+        addRequiredIssue(
+          ctx,
+          'reference_groups',
+          'Select at least one group to reference'
+        )
+      } else if (referenced.some((group) => data.group.includes(group))) {
+        addRequiredIssue(
+          ctx,
+          'reference_groups',
+          'A group cannot reference itself'
+        )
+      }
+      return
+    }
+    if (!data.models.trim()) {
+      addRequiredIssue(ctx, 'models', ERROR_MESSAGES.REQUIRED_MODELS)
+    }
     if (
       [
         3,
@@ -515,6 +539,7 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   openai_organization: '',
   models: '',
   group: ['default'],
+  reference_groups: [],
   model_mapping: '',
   priority: 0,
   weight: 0,
@@ -698,6 +723,7 @@ export function transformChannelToFormDefaults(
   let advancedCustom = ''
   let pluginConfig: Record<string, unknown> = {}
   let pluginRoutes: Record<string, boolean> = {}
+  let referenceGroups: string[] = []
 
   if (channel.settings) {
     try {
@@ -739,6 +765,11 @@ export function transformChannelToFormDefaults(
       if (isJsonObjectValue(parsed.plugin_config)) {
         pluginConfig = parsed.plugin_config
       }
+      if (Array.isArray(parsed.reference_groups)) {
+        referenceGroups = parsed.reference_groups.filter(
+          (group: unknown): group is string => typeof group === 'string'
+        )
+      }
       if (isJsonObjectValue(parsed.plugin_routes)) {
         pluginRoutes = Object.fromEntries(
           Object.entries(parsed.plugin_routes).filter(
@@ -760,6 +791,7 @@ export function transformChannelToFormDefaults(
     openai_organization: channel.openai_organization || '',
     models: channel.models || '',
     group: parseGroups(channel.group || 'default'),
+    reference_groups: referenceGroups,
     model_mapping: channel.model_mapping || '',
     priority: channel.priority || 0,
     weight: channel.weight || 0,
@@ -1094,6 +1126,11 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
     settingsObj.plugin_routes = formData.plugin_routes
   } else {
     delete settingsObj.plugin_routes
+  }
+  if (formData.type === CHANNEL_TYPE_GROUP_REFERENCE) {
+    settingsObj.reference_groups = formData.reference_groups ?? []
+  } else {
+    delete settingsObj.reference_groups
   }
 
   return JSON.stringify(settingsObj)
