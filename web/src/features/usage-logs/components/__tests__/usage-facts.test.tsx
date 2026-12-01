@@ -346,3 +346,24 @@ describe('usage facts billing details', () => {
     expect(screen.getByText('Total Cost')).toBeInTheDocument()
   })
 })
+
+test('shows a matched model rule as an included part of the group ratio', () => {
+  const queryClient = renderDetails({
+    model_ratio: 1,
+    group_ratio: 0.4,
+    group_model_ratio: 0.8,
+  })
+  expect(rowValue('Group Ratio')).toBe('0.4000x')
+  expect(rowValue('Including model rule')).toBe('0.8000x')
+  expect(
+    screen.getByText('Group Ratio').parentElement?.nextElementSibling
+  ).toHaveTextContent('Including model rule')
+  queryClient.clear()
+})
+
+test('keeps only the group ratio row when no model rule matched', () => {
+  const queryClient = renderDetails({ model_ratio: 1, group_ratio: 0.5 })
+  expect(rowValue('Group Ratio')).toBe('0.5000x')
+  expect(screen.queryByText('Including model rule')).toBeNull()
+  queryClient.clear()
+})

@@ -8,6 +8,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
 )
 
@@ -278,4 +279,40 @@ func GetUserGroupRatio(userGroup, group string) (float64, bool, error) {
 		return ratio, true, nil
 	}
 	return ratio_setting.GetGroupRatio(group), false, nil
+}
+
+// GetGroupModelRatio returns the group model ratio rule of the group that
+// matches billingModel. The vendor rule looks up billingModel's vendor and
+// falls back to originModel's when billingModel has none.
+func GetGroupModelRatio(group, billingModel, originModel string) (float64, bool) {
+	if !ratio_setting.HasGroupModelRatio(group) {
+		return 1, false
+	}
+	vendor := model.GetModelVendorName(billingModel)
+	if vendor == "" && originModel != "" && originModel != billingModel {
+		vendor = model.GetModelVendorName(originModel)
+	}
+	return ratio_setting.GetGroupModelRatio(group, billingModel, vendor)
+}
+
+// GetUserGroupModelRatio returns the effective group ratio of a request for a
+// model: the GetUserGroupRatio base multiplied by the matching group model
+// ratio rule. Subscription groups use base 1, so the rule alone applies.
+func GetUserGroupModelRatio(userGroup, group, billingModel, originModel string) (types.GroupRatioInfo, error) {
+	info := types.GroupRatioInfo{GroupRatio: 1, GroupSpecialRatio: -1}
+	ratio, special, err := GetUserGroupRatio(userGroup, group)
+	if err != nil {
+		return info, err
+	}
+	if ruleRatio, ok := GetGroupModelRatio(group, billingModel, originModel); ok {
+		ratio *= ruleRatio
+		info.GroupModelRatio = ruleRatio
+		info.HasGroupModelRatio = true
+	}
+	info.GroupRatio = ratio
+	if special {
+		info.GroupSpecialRatio = ratio
+		info.HasSpecialRatio = true
+	}
+	return info, nil
 }

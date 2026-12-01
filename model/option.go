@@ -363,6 +363,9 @@ func validateOptionValue(key string, value string) error {
 		_, err := console_setting.NormalizeGroupAccessRules(value)
 		return err
 	}
+	if key == "group_ratio_setting.group_model_ratio" {
+		return ratio_setting.CheckGroupModelRatio(value)
+	}
 	if key == legacyAccessTokenRetireAtKey {
 		return errLegacyRetireAtReadOnly
 	}

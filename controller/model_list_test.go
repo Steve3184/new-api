@@ -362,6 +362,72 @@ func decodeUserModelsResponse(t *testing.T, recorder *httptest.ResponseRecorder)
 	return payload.Data
 }
 
+func TestSubscriptionGroupPlansFollowPlanWrites(t *testing.T) {
+	db := setupModelListControllerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.SystemTask{}))
+	payment := operation_setting.GetPaymentSetting()
+	confirmed, terms := payment.ComplianceConfirmed, payment.ComplianceTermsVersion
+	t.Cleanup(func() {
+		payment.ComplianceConfirmed, payment.ComplianceTermsVersion = confirmed, terms
+		model.InvalidateSubscriptionPlanCache(1)
+	})
+	payment.ComplianceConfirmed, payment.ComplianceTermsVersion = true, operation_setting.CurrentComplianceTermsVersion
+
+	plans := []model.SubscriptionPlan{
+		{Title: "Pro low", PriceAmount: 10, Currency: "USD", TotalAmount: 100, QuotaResetPeriod: "monthly", SortOrder: 1, Enabled: true, SubscriptionGroup: "pro", UsageTiers: `[{"multiplier":2,"price_amount":18}]`},
+		{Title: "Pro high", PriceAmount: 20, Currency: "USD", TotalAmount: 200, QuotaResetPeriod: "never", SortOrder: 5, Enabled: true, SubscriptionGroup: "pro"},
+		{Title: "Pro disabled", PriceAmount: 30, Currency: "USD", SortOrder: 9, Enabled: true, SubscriptionGroup: "pro"},
+		{Title: "Case variant", PriceAmount: 40, Currency: "USD", Enabled: true, SubscriptionGroup: "PRO"},
+		{Title: "Team", PriceAmount: 50, Currency: "USD", Enabled: true, SubscriptionGroup: "team"},
+		{Title: "Legacy", PriceAmount: 60, Currency: "USD", Enabled: true},
+	}
+	require.NoError(t, db.Create(&plans).Error)
+	// GORM skips the zero value on create, so the plan is disabled afterwards.
+	require.NoError(t, db.Model(&plans[2]).UpdateColumn("enabled", false).Error)
+	model.InvalidateSubscriptionPlanCache(plans[2].Id)
+
+	got, err := buildSubscriptionGroupPlans([]string{"pro"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string][]subscriptionGroupPlan{
+		"pro": {
+			{Id: plans[1].Id, Title: "Pro high", PriceAmount: 20, Currency: "USD", TotalAmount: 200, QuotaResetPeriod: "never", Tiers: []subscriptionGroupPlanTier{{Multiplier: 1, PriceAmount: 20}}},
+			{Id: plans[0].Id, Title: "Pro low", PriceAmount: 10, Currency: "USD", TotalAmount: 100, QuotaResetPeriod: "monthly", Tiers: []subscriptionGroupPlanTier{{Multiplier: 1, PriceAmount: 10}, {Multiplier: 2, PriceAmount: 18}}},
+		},
+	}, got, "disabled plans, case variants and other groups are not listed")
+
+	cached, err := model.EnabledSubscriptionGroupPlans()
+	require.NoError(t, err)
+	require.NotEmpty(t, cached)
+	cached[0].Title = "mutated"
+	*cached[0].AllowBalancePay = false
+	again, err := model.EnabledSubscriptionGroupPlans()
+	require.NoError(t, err)
+	assert.NotEqual(t, "mutated", again[0].Title)
+	assert.True(t, *again[0].AllowBalancePay, "callers cannot change the cached plans")
+
+	// A write on this node invalidates the plan; another node purges on the sync topic.
+	require.NoError(t, db.Model(&plans[1]).UpdateColumn("price_amount", 25).Error)
+	model.InvalidateSubscriptionPlanCache(plans[1].Id)
+	got, err = buildSubscriptionGroupPlans([]string{"pro", "team"})
+	require.NoError(t, err)
+	require.Len(t, got["pro"], 2)
+	assert.Equal(t, 25.0, got["pro"][0].PriceAmount)
+	require.Len(t, got["team"], 1)
+	assert.Equal(t, plans[4].Id, got["team"][0].Id)
+
+	require.NoError(t, db.Model(&plans[0]).UpdateColumn("enabled", false).Error)
+	require.NoError(t, model.PurgeSubscriptionPlanCache())
+	got, err = buildSubscriptionGroupPlans([]string{"pro"})
+	require.NoError(t, err)
+	require.Len(t, got["pro"], 1)
+	assert.Equal(t, plans[1].Id, got["pro"][0].Id)
+
+	payment.ComplianceConfirmed = false
+	got, err = buildSubscriptionGroupPlans([]string{"pro"})
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}
+
 func TestGetUserModelsFiltersByRequestedGroup(t *testing.T) {
 	db := setupModelListControllerTestDB(t)
 	require.NoError(t, db.Create(&model.User{

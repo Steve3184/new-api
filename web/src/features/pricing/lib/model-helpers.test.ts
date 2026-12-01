@@ -1,7 +1,12 @@
 /* Copyright (C) 2023-2026 QuantumNous */
 import { describe, expect, test } from 'vitest'
 
-import { getAvailableGroups, getDisplayGroupRatio } from './model-helpers'
+import {
+  getAvailableGroups,
+  getDisplayGroupPricing,
+  getDisplayGroupRatio,
+  getEffectiveGroupRatio,
+} from './model-helpers'
 
 const model = {
   id: 1,
@@ -47,5 +52,59 @@ describe('model square group visibility', () => {
         'vip',
       ])
     ).toEqual(['default', 'vip'])
+  })
+})
+
+describe('model square subscription group pricing', () => {
+  const subscriptionModel = {
+    ...model,
+    enable_groups: ['default', 'go-plan'],
+    group_ratio: { default: 1, 'go-plan': 0.6 },
+    subscription_groups: ['go-plan'],
+  }
+
+  test('excludes subscription groups from the summary price', () => {
+    expect(getDisplayGroupPricing(subscriptionModel)).toEqual({
+      ratio: 1,
+      subscription: false,
+    })
+  })
+
+  test('falls back to subscription groups when the model has no other group', () => {
+    expect(
+      getDisplayGroupPricing({
+        ...subscriptionModel,
+        enable_groups: ['go-plan'],
+      })
+    ).toEqual({ ratio: 0.6, subscription: true })
+  })
+
+  test('marks a selected subscription group as a subscription price', () => {
+    expect(getDisplayGroupPricing(subscriptionModel, 'go-plan')).toEqual({
+      ratio: 0.6,
+      subscription: true,
+    })
+  })
+})
+
+describe('effective group ratio', () => {
+  test('multiplies the group ratio by the matched model rule', () => {
+    expect(
+      getEffectiveGroupRatio(
+        { ...model, group_model_ratio: { vip: 0.6 } },
+        { default: 1, vip: 1.2 },
+        'vip'
+      )
+    ).toBe(0.72)
+  })
+
+  test('keeps the group ratio for groups without a model rule', () => {
+    expect(
+      getEffectiveGroupRatio(
+        { ...model, group_model_ratio: { vip: 0.6 } },
+        { default: 0.8, vip: 1.2 },
+        'default'
+      )
+    ).toBe(0.8)
   })
 })

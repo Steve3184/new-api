@@ -23,6 +23,11 @@ import { useStatus } from '@/hooks/use-status'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { getPricing } from '../api'
+import { getEffectiveGroupRatios } from '../lib/model-helpers'
+import type { SubscriptionGroupPlan } from '../types'
+
+const EMPTY_GROUPS: string[] = []
+const EMPTY_PLANS: Record<string, SubscriptionGroupPlan[]> = {}
 
 export function usePricingData(enabled = true) {
   const { status } = useStatus()
@@ -48,6 +53,7 @@ export function usePricingData(enabled = true) {
     if (!data?.data || !data?.vendors) return []
 
     const vendorMap = new Map(data.vendors.map((v) => [v.id, v]))
+    const subscriptionGroups = data.subscription_groups ?? []
 
     return data.data.map((model) => {
       const vendor = model.vendor_id
@@ -59,7 +65,10 @@ export function usePricingData(enabled = true) {
         vendor_name: vendor?.name,
         vendor_icon: vendor?.icon,
         vendor_description: vendor?.description,
-        group_ratio: data.group_ratio,
+        // Per-model effective ratios, so every price of the model includes
+        // its group model ratio rule.
+        group_ratio: getEffectiveGroupRatios(model, data.group_ratio ?? {}),
+        subscription_groups: subscriptionGroups,
       }
     })
   }, [data])
@@ -68,6 +77,8 @@ export function usePricingData(enabled = true) {
     models,
     vendors: data?.vendors ?? [],
     groupRatio: data?.group_ratio ?? {},
+    subscriptionGroups: data?.subscription_groups ?? EMPTY_GROUPS,
+    subscriptionGroupPlans: data?.subscription_group_plans ?? EMPTY_PLANS,
     modelSquareGroupDescriptions: data?.model_square_group_descriptions ?? {},
     usableGroup: Object.fromEntries(
       Object.entries(data?.usable_group ?? {}).map(([group, value]) => [

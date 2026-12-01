@@ -42,7 +42,11 @@ import {
   getTierCachePricingMode,
   type CachePricingMode,
 } from './cache-pricing'
-import { getDisplayGroupRatio, getConfiguredGroupRatio } from './model-helpers'
+import {
+  getConfiguredGroupRatio,
+  getDisplayGroupRatio,
+  getSummaryPriceGroups,
+} from './model-helpers'
 import { withPluginPricing } from './plugin-pricing'
 import { FREE_REQUEST_PRICE_THRESHOLD_USD } from './price'
 import {
@@ -450,8 +454,9 @@ export function getDynamicPricingSummary(
         options
       )
     }
-    const groups = (model.enable_groups ?? []).filter(
-      (group) => group !== 'all'
+    const groups = getSummaryPriceGroups(
+      model,
+      (model.enable_groups ?? []).filter((group) => group !== 'all')
     )
     const candidates = (groups.length ? groups : ['default']).flatMap(
       (group) => {

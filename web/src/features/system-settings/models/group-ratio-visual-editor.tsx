@@ -80,6 +80,7 @@ type GroupRatioVisualEditorProps = {
   modelSquareVisibleGroups: string
   modelSquareGroupCategories: string
   groupGroupRatio: string
+  groupModelRatio: string
   autoGroups: string
   maxTokenAutoGroupsField: ReactNode
   groupSpecialUsableGroup: string
@@ -407,6 +408,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
   modelSquareVisibleGroups,
   modelSquareGroupCategories,
   groupGroupRatio,
+  groupModelRatio,
   autoGroups,
   maxTokenAutoGroupsField,
   groupSpecialUsableGroup,
@@ -497,8 +499,16 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
       />
 
       <GroupOverrideRules
+        kind='group'
         registry={registry}
-        groupGroupRatio={groupGroupRatio}
+        value={groupGroupRatio}
+        onChange={onChange}
+      />
+
+      <GroupOverrideRules
+        kind='model'
+        registry={registry}
+        value={groupModelRatio}
         onChange={onChange}
       />
 
@@ -1095,18 +1105,51 @@ type GroupOverride = {
   ratio: number
 }
 
+/**
+ * Rules keyed by group then by an inner key with a ratio. `group` edits the
+ * special ratio rules (user group → billing group); `model` edits the group
+ * model ratios (group → model rule).
+ */
+type GroupOverrideKind = 'group' | 'model'
+
 type GroupOverrideRulesProps = {
+  kind: GroupOverrideKind
   registry: RegistryEntry[]
-  groupGroupRatio: string
+  value: string
   onChange: (field: string, value: string) => void
 }
 
 function GroupOverrideRules({
+  kind,
   registry,
-  groupGroupRatio,
+  value,
   onChange,
 }: GroupOverrideRulesProps) {
   const { t } = useTranslation()
+  const isModelRules = kind === 'model'
+  const copy = isModelRules
+    ? {
+        title: t('Group model ratios'),
+        description: t(
+          'Multiply the price of matching models in a group. Rules: vendor:<Vendor name>, <prefix>*, an exact model name, or * for all models. The most specific match wins: exact name > longest prefix > vendor > *. The rule ratio multiplies the group ratio; in subscription groups it sets how fast plan credits are used.'
+        ),
+        addOuter: t('Add group rules'),
+        addOuterDescription: t('Choose a group to configure model rules for.'),
+        outerLabel: t('Group name'),
+        innerHeader: t('Model rule'),
+      }
+    : {
+        title: t('Special ratio rules'),
+        description: t(
+          'Each rule reads as a sentence: users of one group pay a special ratio when billed as another group. Without a rule, the billing group base ratio applies.'
+        ),
+        addOuter: t('Add user group'),
+        addOuterDescription: t(
+          'Create a new user group to configure ratio overrides for.'
+        ),
+        outerLabel: t('User group name'),
+        innerHeader: t('Billing group'),
+      }
   const [userGroupDialogOpen, setUserGroupDialogOpen] = useState(false)
   const [userGroupInput, setUserGroupInput] = useState<string | null>(null)
   const [overrideDialogOpen, setOverrideDialogOpen] = useState(false)
@@ -1127,8 +1170,8 @@ function GroupOverrideRules({
     return map
   }, [registry])
 
-  const groupGroupRatioList = useMemo(() => {
-    const map = parseNestedRatioMap(groupGroupRatio)
+  const ruleGroups = useMemo(() => {
+    const map = parseNestedRatioMap(value)
     return Object.entries(map).map(([userGroup, overrides]) => ({
       userGroup,
       overrides: Object.entries(overrides).map(([targetGroup, ratio]) => ({
@@ -1136,33 +1179,36 @@ function GroupOverrideRules({
         ratio,
       })),
     }))
-  }, [groupGroupRatio])
+  }, [value])
 
   const emitMap = useCallback(
     (map: Record<string, Record<string, number>>) => {
-      onChange('GroupGroupRatio', JSON.stringify(map, null, 2))
+      onChange(
+        isModelRules ? 'GroupModelRatio' : 'GroupGroupRatio',
+        JSON.stringify(map, null, 2)
+      )
     },
-    [onChange]
+    [isModelRules, onChange]
   )
 
   const handleUserGroupSave = useCallback(() => {
     if (!userGroupInput) return
-    const map = parseNestedRatioMap(groupGroupRatio)
+    const map = parseNestedRatioMap(value)
     if (!map[userGroupInput]) {
       map[userGroupInput] = {}
     }
     emitMap(map)
     setUserGroupDialogOpen(false)
     setUserGroupInput(null)
-  }, [userGroupInput, groupGroupRatio, emitMap])
+  }, [userGroupInput, value, emitMap])
 
   const handleUserGroupDelete = useCallback(
     (userGroup: string) => {
-      const map = parseNestedRatioMap(groupGroupRatio)
+      const map = parseNestedRatioMap(value)
       delete map[userGroup]
       emitMap(map)
     },
-    [groupGroupRatio, emitMap]
+    [value, emitMap]
   )
 
   const handleOverrideAdd = useCallback((userGroup: string) => {
@@ -1183,7 +1229,7 @@ function GroupOverrideRules({
   const handleOverrideSave = useCallback(
     (targetGroup: string, ratio: number, oldTargetGroup?: string) => {
       if (!overrideUserGroup) return
-      const map = parseNestedRatioMap(groupGroupRatio)
+      const map = parseNestedRatioMap(value)
       if (!map[overrideUserGroup]) {
         map[overrideUserGroup] = {}
       }
@@ -1194,12 +1240,12 @@ function GroupOverrideRules({
       emitMap(map)
       setOverrideDialogOpen(false)
     },
-    [overrideUserGroup, groupGroupRatio, emitMap]
+    [overrideUserGroup, value, emitMap]
   )
 
   const handleOverrideDelete = useCallback(
     (userGroup: string, targetGroup: string) => {
-      const map = parseNestedRatioMap(groupGroupRatio)
+      const map = parseNestedRatioMap(value)
       if (map[userGroup]) {
         delete map[userGroup][targetGroup]
         if (Object.keys(map[userGroup]).length === 0) {
@@ -1208,18 +1254,14 @@ function GroupOverrideRules({
       }
       emitMap(map)
     },
-    [groupGroupRatio, emitMap]
+    [value, emitMap]
   )
 
   return (
     <Card className={sectionCardClassName}>
       <CardHeader className={sectionHeaderClassName}>
-        <CardTitle>{t('Special ratio rules')}</CardTitle>
-        <CardDescription>
-          {t(
-            'Each rule reads as a sentence: users of one group pay a special ratio when billed as another group. Without a rule, the billing group base ratio applies.'
-          )}
-        </CardDescription>
+        <CardTitle>{copy.title}</CardTitle>
+        <CardDescription>{copy.description}</CardDescription>
       </CardHeader>
       <CardContent>
         <div className='space-y-4'>
@@ -1231,17 +1273,20 @@ function GroupOverrideRules({
             size='sm'
           >
             <Plus className='mr-2 h-4 w-4' />
-            {t('Add user group')}
+            {copy.addOuter}
           </Button>
-          {groupGroupRatioList.length > 0 && (
+          {ruleGroups.length > 0 && (
             <div className='space-y-3'>
-              {groupGroupRatioList.map((userGroupData) => (
+              {ruleGroups.map((userGroupData) => (
                 <Collapsible key={userGroupData.userGroup}>
                   <div className='rounded-lg border'>
                     <div className='flex items-center justify-between p-4'>
                       <div className='flex items-center gap-2'>
                         <CollapsibleTrigger
                           render={<Button variant='ghost' size='sm' />}
+                          aria-label={t('Show rules for {{group}}', {
+                            group: userGroupData.userGroup,
+                          })}
                         >
                           <ChevronDown className='h-4 w-4' />
                         </CollapsibleTrigger>
@@ -1255,15 +1300,22 @@ function GroupOverrideRules({
                           />
                         )}
                         <span className='text-muted-foreground text-sm'>
-                          {t('{{count}} override', {
-                            count: userGroupData.overrides.length,
-                          })}
+                          {isModelRules
+                            ? t('{{count}} rule', {
+                                count: userGroupData.overrides.length,
+                              })
+                            : t('{{count}} override', {
+                                count: userGroupData.overrides.length,
+                              })}
                         </span>
                       </div>
                       <div className='flex gap-2'>
                         <Button
                           variant='ghost'
                           size='sm'
+                          aria-label={t('Add rule for {{group}}', {
+                            group: userGroupData.userGroup,
+                          })}
                           onClick={() =>
                             handleOverrideAdd(userGroupData.userGroup)
                           }
@@ -1273,6 +1325,9 @@ function GroupOverrideRules({
                         <Button
                           variant='ghost'
                           size='sm'
+                          aria-label={t('Delete rules for {{group}}', {
+                            group: userGroupData.userGroup,
+                          })}
                           onClick={() =>
                             handleUserGroupDelete(userGroupData.userGroup)
                           }
@@ -1291,19 +1346,20 @@ function GroupOverrideRules({
                             columns={[
                               {
                                 id: 'target-group',
-                                header: t('Billing group'),
+                                header: copy.innerHeader,
                                 cellClassName: 'font-medium',
                                 cell: (override) => (
                                   <span className='inline-flex items-center gap-1.5'>
                                     {override.targetGroup}
-                                    {!registryNames.includes(
-                                      override.targetGroup
-                                    ) && (
-                                      <AlertTriangle
-                                        className='text-destructive h-3.5 w-3.5'
-                                        aria-label={t('Not in pricing table')}
-                                      />
-                                    )}
+                                    {!isModelRules &&
+                                      !registryNames.includes(
+                                        override.targetGroup
+                                      ) && (
+                                        <AlertTriangle
+                                          className='text-destructive h-3.5 w-3.5'
+                                          aria-label={t('Not in pricing table')}
+                                        />
+                                      )}
                                   </span>
                                 ),
                               },
@@ -1311,9 +1367,9 @@ function GroupOverrideRules({
                                 id: 'ratio',
                                 header: t('Ratio'),
                                 cell: (override) => {
-                                  const baseRatio = baseRatioByName.get(
-                                    override.targetGroup
-                                  )
+                                  const baseRatio = isModelRules
+                                    ? undefined
+                                    : baseRatioByName.get(override.targetGroup)
                                   return (
                                     <span className='inline-flex items-center gap-1.5'>
                                       {override.ratio}
@@ -1371,10 +1427,8 @@ function GroupOverrideRules({
       <Dialog
         open={userGroupDialogOpen}
         onOpenChange={setUserGroupDialogOpen}
-        title={t('Add user group')}
-        description={t(
-          'Create a new user group to configure ratio overrides for.'
-        )}
+        title={copy.addOuter}
+        description={copy.addOuterDescription}
         contentHeight='auto'
         bodyClassName='space-y-4'
         footer={
@@ -1393,7 +1447,7 @@ function GroupOverrideRules({
       >
         <div className='space-y-4 py-4'>
           <div className='space-y-2'>
-            <Label>{t('User group name')}</Label>
+            <Label>{copy.outerLabel}</Label>
             <GroupNameSelect
               className='w-full'
               options={registryNames}
@@ -1406,6 +1460,7 @@ function GroupOverrideRules({
       </Dialog>
 
       <GroupOverrideDialog
+        kind={kind}
         open={overrideDialogOpen}
         onOpenChange={setOverrideDialogOpen}
         onSave={handleOverrideSave}
@@ -1419,6 +1474,7 @@ function GroupOverrideRules({
 }
 
 type GroupOverrideDialogProps = {
+  kind: GroupOverrideKind
   open: boolean
   onOpenChange: (open: boolean) => void
   onSave: (targetGroup: string, ratio: number, oldTargetGroup?: string) => void
@@ -1429,6 +1485,7 @@ type GroupOverrideDialogProps = {
 }
 
 function GroupOverrideDialog({
+  kind,
   open,
   onOpenChange,
   onSave,
@@ -1452,33 +1509,54 @@ function GroupOverrideDialog({
     setRatio(editData ? String(editData.ratio) : '')
   }, [editData, open])
 
-  const baseRatio = targetGroup ? baseRatioByName.get(targetGroup) : undefined
+  const isModelRules = kind === 'model'
+  const baseRatio =
+    targetGroup && !isModelRules ? baseRatioByName.get(targetGroup) : undefined
 
   const handleSave = () => {
-    if (!targetGroup || !ratio.trim()) return
+    const key = targetGroup?.trim()
+    if (!key || !ratio.trim()) return
     const parsedRatio = Number.parseFloat(ratio)
-    if (Number.isNaN(parsedRatio)) return
+    if (Number.isNaN(parsedRatio) || parsedRatio < 0) return
 
-    onSave(targetGroup, parsedRatio, editData?.targetGroup)
+    onSave(key, parsedRatio, editData?.targetGroup)
     setTargetGroup(null)
     setRatio('')
+  }
+
+  let dialogTitle = editData
+    ? t('Edit ratio override')
+    : t('Add ratio override')
+  let dialogDescription = userGroup
+    ? t(
+        'Configure a custom ratio for "{{userGroup}}" users when using a specific token group.',
+        { userGroup }
+      )
+    : t('Configure a custom ratio for when users use a specific token group.')
+  let ratioHint =
+    baseRatio === undefined
+      ? t('Multiplier applied when {{userGroup}} uses {{targetGroup}}', {
+          userGroup: userGroup || t('this user group'),
+          targetGroup: targetGroup || t('this token group'),
+        })
+      : t('(instead of {{ratio}})', { ratio: baseRatio })
+  if (isModelRules) {
+    dialogTitle = editData ? t('Edit model rule') : t('Add model rule')
+    dialogDescription = t(
+      'Models in "{{group}}" that match the rule are billed at the group ratio times this ratio.',
+      { group: userGroup ?? '' }
+    )
+    ratioHint = t(
+      'Multiplies the group ratio. In a subscription group it sets how fast plan credits are used.'
+    )
   }
 
   return (
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title={editData ? t('Edit ratio override') : t('Add ratio override')}
-      description={
-        userGroup
-          ? t(
-              'Configure a custom ratio for "{{userGroup}}" users when using a specific token group.',
-              { userGroup }
-            )
-          : t(
-              'Configure a custom ratio for when users use a specific token group.'
-            )
-      }
+      title={dialogTitle}
+      description={dialogDescription}
       contentHeight='auto'
       bodyClassName='space-y-4'
       footer={
@@ -1493,22 +1571,40 @@ function GroupOverrideDialog({
       }
     >
       <div className='space-y-4 py-4'>
+        {isModelRules ? (
+          <div className='space-y-2'>
+            <Label htmlFor='group-model-rule'>{t('Model rule')}</Label>
+            <Input
+              id='group-model-rule'
+              value={targetGroup ?? ''}
+              onChange={(e) => setTargetGroup(e.target.value)}
+              placeholder='vendor:OpenAI, gpt-4o*, gpt-4o, *'
+            />
+            <p className='text-muted-foreground text-xs'>
+              {t(
+                'vendor:<Vendor name> matches a vendor, <prefix>* matches a name prefix, an exact name matches one model, and * matches every model.'
+              )}
+            </p>
+          </div>
+        ) : (
+          <div className='space-y-2'>
+            <Label>{t('Billing group')}</Label>
+            <GroupNameSelect
+              className='w-full'
+              options={groupOptions}
+              value={targetGroup}
+              placeholder={t('Select a group')}
+              onValueChange={setTargetGroup}
+            />
+            <p className='text-muted-foreground text-xs'>
+              {t('The token group that will have a custom ratio')}
+            </p>
+          </div>
+        )}
         <div className='space-y-2'>
-          <Label>{t('Billing group')}</Label>
-          <GroupNameSelect
-            className='w-full'
-            options={groupOptions}
-            value={targetGroup}
-            placeholder={t('Select a group')}
-            onValueChange={setTargetGroup}
-          />
-          <p className='text-muted-foreground text-xs'>
-            {t('The token group that will have a custom ratio')}
-          </p>
-        </div>
-        <div className='space-y-2'>
-          <Label>{t('Ratio')}</Label>
+          <Label htmlFor={`${kind}-override-ratio`}>{t('Ratio')}</Label>
           <Input
+            id={`${kind}-override-ratio`}
             value={ratio}
             onChange={(e) => {
               const val = e.target.value
@@ -1518,17 +1614,7 @@ function GroupOverrideDialog({
             }}
             placeholder={baseRatio === undefined ? '0.9' : String(baseRatio)}
           />
-          <p className='text-muted-foreground text-xs'>
-            {baseRatio !== undefined
-              ? t('(instead of {{ratio}})', { ratio: baseRatio })
-              : t(
-                  'Multiplier applied when {{userGroup}} uses {{targetGroup}}',
-                  {
-                    userGroup: userGroup || t('this user group'),
-                    targetGroup: targetGroup || t('this token group'),
-                  }
-                )}
-          </p>
+          <p className='text-muted-foreground text-xs'>{ratioHint}</p>
         </div>
       </div>
     </Dialog>

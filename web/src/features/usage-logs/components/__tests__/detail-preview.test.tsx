@@ -37,6 +37,7 @@ import {
 import type { UsageLog } from '../../data/schema'
 import type { LogOtherData } from '../../types'
 import { useCommonLogsColumns } from '../columns/common-logs-columns'
+import { UsageLogsProvider } from '../usage-logs-provider'
 
 vi.mock('@lobehub/icons', () => ({}))
 vi.hoisted(() => {
@@ -81,6 +82,7 @@ function DetailPreview(props: {
   isAdmin: boolean
   type?: number
   userAgent?: string
+  columnId?: string
 }) {
   const table = useReactTable({
     data: [
@@ -92,8 +94,8 @@ function DetailPreview(props: {
   const cell = table
     .getRowModel()
     .rows[0].getAllCells()
-    .find((item) => item.column.id === 'content')
-  if (!cell) throw new Error('The log must have a content column')
+    .find((item) => item.column.id === (props.columnId ?? 'content'))
+  if (!cell) throw new Error('The log must have the requested column')
   return flexRender(cell.column.columnDef.cell, cell.getContext())
 }
 const plugin = {
@@ -535,3 +537,55 @@ test.each([false, true])(
     expect(dialog.querySelector('script')).toBeNull()
   }
 )
+
+test.each([
+  {
+    name: 'without a model rule',
+    other: { model_price: 0, group_ratio: 0.5 },
+    expected: 'Group Ratio 0.5x',
+  },
+  {
+    name: 'with a model rule',
+    other: { model_price: 0, group_ratio: 0.4, group_model_ratio: 0.8 },
+    expected: 'Group Ratio 0.4x (incl. model rule 0.8x)',
+  },
+])(
+  'detail preview shows the logged group ratio $name',
+  ({ other, expected }) => {
+    expect(renderPreview(other).textContent).toBe(expected)
+  }
+)
+
+test('detail preview labels the model rule as included in Chinese', async () => {
+  i18n.addResourceBundle('zh', 'translation', zh.translation)
+  await i18n.changeLanguage('zh')
+  const preview = renderPreview({
+    model_price: 0,
+    group_ratio: 0.6,
+    group_model_ratio: 0.6,
+  })
+  expect(preview.textContent).toBe('分组倍率 0.6x（含模型规则 0.6x）')
+})
+
+function renderTokenCell(other: LogOtherData) {
+  render(
+    <I18nextProvider i18n={i18n}>
+      <QueryClientProvider client={client}>
+        <UsageLogsProvider>
+          <DetailPreview other={other} isAdmin columnId='token_name' />
+        </UsageLogsProvider>
+      </QueryClientProvider>
+    </I18nextProvider>
+  )
+}
+
+test('token cell keeps the plain group ratio when no model rule matched', () => {
+  renderTokenCell({ group_ratio: 0.5 })
+  expect(screen.getByText('0.5x')).toBeVisible()
+  expect(screen.queryByText(/model rule/)).not.toBeInTheDocument()
+})
+
+test('token cell shows a matched model rule as part of the group ratio', () => {
+  renderTokenCell({ group_ratio: 1, group_model_ratio: 1 })
+  expect(screen.getByText('1x (incl. model rule 1x)')).toBeVisible()
+})

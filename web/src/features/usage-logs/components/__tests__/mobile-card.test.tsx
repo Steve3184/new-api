@@ -345,3 +345,25 @@ it('shows loading placeholders without displaying stale log fields', () => {
     screen.queryByRole('button', { name: /^Model:/ })
   ).not.toBeInTheDocument()
 })
+
+it('shows only the group ratio on the mobile card when no model rule matched', () => {
+  renderLogs({
+    logs: [{ ...log, other: JSON.stringify({ group_ratio: 0.5 }) }],
+  })
+  expect(screen.getByText('Group Ratio: 0.5×')).toBeVisible()
+  expect(screen.queryByText(/model rule/)).not.toBeInTheDocument()
+})
+
+it('shows a matched model rule as part of the mobile group ratio', () => {
+  renderLogs({
+    logs: [
+      {
+        ...log,
+        other: JSON.stringify({ group_ratio: 0.4, group_model_ratio: 0.8 }),
+      },
+    ],
+  })
+  expect(
+    screen.getByText('Group Ratio: 0.4× (incl. model rule 0.8×)')
+  ).toBeVisible()
+})

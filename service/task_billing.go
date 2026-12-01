@@ -63,6 +63,9 @@ func LogTaskConsumption(c *gin.Context, info *relaycommon.RelayInfo, task *model
 	if info.PriceData.GroupRatioInfo.HasSpecialRatio {
 		other.SetPublic("user_group_ratio", info.PriceData.GroupRatioInfo.GroupSpecialRatio)
 	}
+	if info.PriceData.GroupRatioInfo.HasGroupModelRatio {
+		other.SetPublic("group_model_ratio", info.PriceData.GroupRatioInfo.GroupModelRatio)
+	}
 	if info.IsModelMapped {
 		other.SetPublic("is_model_mapped", true)
 		other.SetPublic("upstream_model_name", info.UpstreamModelName)
@@ -213,6 +216,9 @@ func taskBillingOther(task *model.Task) *model.LogOther {
 			other.SetPublic("model_ratio", bc.ModelRatio)
 		}
 		other.SetPublic("group_ratio", bc.GroupRatio)
+		if bc.HasGroupModelRatio {
+			other.SetPublic("group_model_ratio", bc.GroupModelRatio)
+		}
 		if priceData := taskBillingContextPriceData(bc); priceData != nil {
 			for k, v := range priceData.OtherRatios() {
 				if !other.SetPublic(k, v) {
@@ -536,7 +542,8 @@ func taskTokenRatios(task *model.Task) (float64, float64, error) {
 	if bc := task.PrivateData.BillingContext; task.PrivateData.SubscriptionRequestID != "" && bc != nil {
 		return bc.ModelRatio, bc.GroupRatio, nil
 	}
-	ratio, ok, _ := ratio_setting.GetModelRatio(taskModelName(task))
+	modelName := taskModelName(task)
+	ratio, ok, _ := ratio_setting.GetModelRatio(modelName)
 	if !ok || ratio <= 0 {
 		return 0, 0, nil
 	}
@@ -549,8 +556,8 @@ func taskTokenRatios(task *model.Task) (float64, float64, error) {
 	if group == "" {
 		return 0, 0, fmt.Errorf("task billing group is missing")
 	}
-	groupRatio, _, err := GetUserGroupRatio(group, group)
-	return ratio, groupRatio, err
+	groupRatioInfo, err := GetUserGroupModelRatio(group, group, modelName, modelName)
+	return ratio, groupRatioInfo.GroupRatio, err
 }
 
 // StoreTaskSettlementFacts records only the bounded inputs needed after a

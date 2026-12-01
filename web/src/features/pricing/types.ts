@@ -80,7 +80,12 @@ export type PricingModel = {
   tags?: string
   supported_endpoint_types?: string[]
   key?: string
+  /** Effective ratio per group for this model, filled in by usePricingData. */
   group_ratio?: Record<string, number>
+  /** Group model ratio rule matched per group (absent = 1). */
+  group_model_ratio?: Record<string, number>
+  /** Subscription groups of the site, filled in by usePricingData. */
+  subscription_groups?: string[]
   /** Billing mode (e.g. "tiered_expr") used to flag dynamic pricing */
   billing_mode?: string
   /** Raw expression describing dynamic / tiered billing */
@@ -139,6 +144,23 @@ export type PricingData = {
   model_square_groups?: string[]
   model_square_group_categories?: Record<string, string>
   model_order?: ModelOrder
+  /** Groups whose spending comes from a subscription plan. */
+  subscription_groups?: string[]
+  /** Plans on sale per subscription group. */
+  subscription_group_plans?: Record<string, SubscriptionGroupPlan[]>
+}
+
+/** A subscription plan on sale, as listed in the model square. */
+export type SubscriptionGroupPlan = {
+  id: number
+  title: string
+  price_amount: number
+  currency: string
+  /** Credits of the 1x tier in quota units. */
+  total_amount: number
+  quota_reset_period: string
+  /** Every purchasable tier, including the 1x plan itself. */
+  tiers: Array<{ multiplier: number; price_amount: number }>
 }
 
 export type TokenUnit = 'M' | 'K'

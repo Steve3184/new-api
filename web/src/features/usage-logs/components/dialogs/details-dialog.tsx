@@ -250,6 +250,13 @@ function BillingBreakdown(props: {
       label: isUserGR ? t('User Exclusive Ratio') : t('Group Ratio'),
       value: `${formatRatio(effectiveGR)}x`,
     })
+    const ruleRatio = other.group_model_ratio
+    if (ruleRatio != null && Number.isFinite(ruleRatio)) {
+      rows.push({
+        label: t('Including model rule'),
+        value: `${formatRatio(ruleRatio)}x`,
+      })
+    }
   }
 
   if (

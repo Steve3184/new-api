@@ -29,3 +29,13 @@ func GetModelQuotaTypes(modelName string) []int {
 	}
 	return []int{quota}
 }
+
+// GetModelVendorName returns the vendor name of the model metadata from the
+// pricing cache, or "" when the model has no vendor.
+func GetModelVendorName(modelName string) string {
+	GetPricing()
+
+	modelEnableGroupsLock.RLock()
+	defer modelEnableGroupsLock.RUnlock()
+	return modelVendorNames[modelName]
+}

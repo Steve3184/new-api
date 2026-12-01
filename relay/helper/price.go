@@ -74,11 +74,6 @@ func resolveAutoRoutePricingModel(c *gin.Context, modelName string) string {
 
 // HandleGroupRatio checks for "auto_group" in the context and updates the group ratio and relayInfo.UsingGroup if present
 func HandleGroupRatio(ctx *gin.Context, relayInfo *relaycommon.RelayInfo) (hosttypes.GroupRatioInfo, error) {
-	groupRatioInfo := hosttypes.GroupRatioInfo{
-		GroupRatio:        1.0, // default ratio
-		GroupSpecialRatio: -1,
-	}
-
 	// check auto group
 	autoGroup, exists := ctx.Get("auto_group")
 	if exists {
@@ -86,18 +81,8 @@ func HandleGroupRatio(ctx *gin.Context, relayInfo *relaycommon.RelayInfo) (hostt
 		relayInfo.UsingGroup = autoGroup.(string)
 	}
 
-	// check user group special ratio
-	ratio, special, err := service.GetUserGroupRatio(relayInfo.UserGroup, relayInfo.UsingGroup)
-	if err != nil {
-		return groupRatioInfo, err
-	}
-	groupRatioInfo.GroupRatio = ratio
-	if special {
-		groupRatioInfo.GroupSpecialRatio = ratio
-		groupRatioInfo.HasSpecialRatio = true
-	}
-
-	return groupRatioInfo, nil
+	// user group special ratio or group ratio, times the group model ratio rule
+	return service.GetUserGroupModelRatio(relayInfo.UserGroup, relayInfo.UsingGroup, relayInfo.GetBillingModelName(), relayInfo.OriginModelName)
 }
 
 func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens int, meta *types.TokenCountMeta) (hosttypes.PriceData, error) {

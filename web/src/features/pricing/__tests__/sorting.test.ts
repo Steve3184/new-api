@@ -137,6 +137,32 @@ describe('price sorting', () => {
   )
 })
 
+test('sorts by the group price that includes each model rule ratio', () => {
+  const ruled = [
+    pricingModel('base-cheap', {
+      model_ratio: 1,
+      group_ratio: { default: 1 },
+    }),
+    pricingModel('ruled-expensive', {
+      model_ratio: 4,
+      group_ratio: { default: 0.1 },
+      group_model_ratio: { default: 0.1 },
+    }),
+    pricingModel('ruled-expression', {
+      billing_mode: 'tiered_expr',
+      billing_expr: 'tier("base", p * 3 + c * 3)',
+      group_ratio: { default: 0.2 },
+      group_model_ratio: { default: 0.2 },
+    }),
+  ]
+
+  expect(
+    sortModels(ruled, SORT_OPTIONS.INPUT_PRICE_LOW, 'default').map(
+      (m) => m.model_name
+    )
+  ).toEqual(['ruled-expression', 'ruled-expensive', 'base-cheap'])
+})
+
 test('sorts a plugin model by the token price its ordinary requests pay', () => {
   // Ratio 0.25 is $0.5 / 1M input tokens; the plugin has no price.
   const dualUse = pricingModel('dual-use', {

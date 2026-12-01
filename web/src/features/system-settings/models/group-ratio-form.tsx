@@ -72,6 +72,7 @@ type GroupFormValues = {
   TopupGroupRatio: string
   UserUsableGroups: string
   GroupGroupRatio: string
+  GroupModelRatio: string
   AutoGroups: string
   AutoGroupDescription: string
   MaxTokenAutoGroups: number
@@ -198,6 +199,7 @@ export const GroupRatioForm = memo(function GroupRatioForm({
                 'ModelSquareGroupCategories'
               )}
               groupGroupRatio={form.watch('GroupGroupRatio')}
+              groupModelRatio={form.watch('GroupModelRatio')}
               autoGroups={form.watch('AutoGroups')}
               maxTokenAutoGroupsField={
                 <FormField
@@ -436,6 +438,33 @@ export const GroupRatioForm = memo(function GroupRatioForm({
                     {`{ targetGroup: ratio }`}{' '}
                     {t(
                       'to override billing when a user in one group uses a token of another group.'
+                    )}
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name='GroupModelRatio'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Group model ratios')}</FormLabel>
+                  <FormControl>
+                    <JsonCodeEditor
+                      value={field.value}
+                      onChange={field.onChange}
+                      name={field.name}
+                      onBlur={field.onBlur}
+                      textareaRef={field.ref}
+                    />
+                  </FormControl>
+                  <FormDescription>
+                    {t('Nested JSON: group →')} {`{ rule: ratio }`}
+                    {'. '}
+                    {t(
+                      'Rules: vendor:<Vendor name>, <prefix>*, an exact model name, or * for all models. The most specific match wins: exact name > longest prefix > vendor > *. The rule ratio multiplies the group ratio; in subscription groups it sets how fast plan credits are used.'
                     )}
                   </FormDescription>
                   <FormMessage />

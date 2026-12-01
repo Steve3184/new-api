@@ -123,6 +123,39 @@ func GetPricing(c *gin.Context) {
 		groupRatio[name] = 1
 	}
 
+	ruleGroups := make([]string, 0)
+	for group := range groups.shown {
+		if ratio_setting.HasGroupModelRatio(group) {
+			ruleGroups = append(ruleGroups, group)
+		}
+	}
+	if len(ruleGroups) > 0 {
+		vendorNames := make(map[int]string)
+		for _, vendor := range model.GetVendors() {
+			vendorNames[vendor.ID] = vendor.Name
+		}
+		// pricing holds copies of the shared cache entries; the map is new.
+		for i := range pricing {
+			item := &pricing[i]
+			for _, group := range ruleGroups {
+				ratio, ok := ratio_setting.GetGroupModelRatio(group, item.ModelName, vendorNames[item.VendorID])
+				if !ok {
+					continue
+				}
+				if item.GroupModelRatio == nil {
+					item.GroupModelRatio = make(map[string]float64, len(ruleGroups))
+				}
+				item.GroupModelRatio[group] = ratio
+			}
+		}
+	}
+
+	subscriptionGroupPlans, err := buildSubscriptionGroupPlans(groups.subscription)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+
 	c.JSON(200, gin.H{
 		"success":                         true,
 		"data":                            pricing,
@@ -131,6 +164,7 @@ func GetPricing(c *gin.Context) {
 		"usable_group":                    groups.usable,
 		"model_square_groups":             groups.visible,
 		"subscription_groups":             groups.subscription,
+		"subscription_group_plans":        subscriptionGroupPlans,
 		"model_square_group_descriptions": groups.descriptions,
 		"model_square_group_categories":   groupCategories,
 		"supported_endpoint":              model.GetSupportedEndpointMap(),
@@ -138,6 +172,57 @@ func GetPricing(c *gin.Context) {
 		"model_order":                     service.BuildModelSquareOrder(pricing),
 		"pricing_version":                 "a42d372ccf0b5dd13ecf71203521f9d2",
 	})
+}
+
+type subscriptionGroupPlanTier struct {
+	Multiplier  int     `json:"multiplier"`
+	PriceAmount float64 `json:"price_amount"`
+}
+
+type subscriptionGroupPlan struct {
+	Id               int                         `json:"id"`
+	Title            string                      `json:"title"`
+	PriceAmount      float64                     `json:"price_amount"`
+	Currency         string                      `json:"currency"`
+	TotalAmount      int64                       `json:"total_amount"`
+	QuotaResetPeriod string                      `json:"quota_reset_period"`
+	Tiers            []subscriptionGroupPlanTier `json:"tiers"`
+}
+
+// buildSubscriptionGroupPlans lists the enabled plans bound to each shown
+// subscription group, with the 1x tier first and no payment gateway ids.
+// Like GetSubscriptionPlans, nothing is listed before payment compliance is
+// confirmed.
+func buildSubscriptionGroupPlans(subscriptionGroups []string) (map[string][]subscriptionGroupPlan, error) {
+	result := make(map[string][]subscriptionGroupPlan)
+	if len(subscriptionGroups) == 0 || !operation_setting.IsPaymentComplianceConfirmed() {
+		return result, nil
+	}
+	plans, err := model.EnabledSubscriptionGroupPlans()
+	if err != nil {
+		return nil, err
+	}
+	for _, plan := range plans {
+		// Only the exact name is bound, whatever the database collation.
+		if !slices.Contains(subscriptionGroups, plan.SubscriptionGroup) {
+			continue
+		}
+		options := plan.UsageTierOptions()
+		tiers := make([]subscriptionGroupPlanTier, 0, len(options))
+		for _, option := range options {
+			tiers = append(tiers, subscriptionGroupPlanTier{Multiplier: option.Multiplier, PriceAmount: option.PriceAmount})
+		}
+		result[plan.SubscriptionGroup] = append(result[plan.SubscriptionGroup], subscriptionGroupPlan{
+			Id:               plan.Id,
+			Title:            plan.Title,
+			PriceAmount:      plan.PriceAmount,
+			Currency:         plan.Currency,
+			TotalAmount:      plan.TotalAmount,
+			QuotaResetPeriod: plan.QuotaResetPeriod,
+			Tiers:            tiers,
+		})
+	}
+	return result, nil
 }
 
 type modelSquareUsage struct {
