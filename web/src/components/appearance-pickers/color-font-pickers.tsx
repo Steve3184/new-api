@@ -87,9 +87,9 @@ export function FontPicker(props: PickerProps & { preset: ThemePreset }) {
         <SwatchTile
           key={option.value}
           value={option.value}
-          label={option.label}
+          label={t(option.label)}
           ariaLabel={
-            option.value === 'default' ? t('System default') : option.label
+            option.value === 'default' ? t('System default') : t(option.label)
           }
         >
           <span

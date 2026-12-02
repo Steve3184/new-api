@@ -493,7 +493,10 @@ function RateLimitWindow(props: RateLimitWindowProps) {
         {hasData ? (
           <Progress
             value={percent}
-            aria-label={`${props.title} usage: ${percent}%`}
+            aria-label={t('{{title}} usage: {{percent}}%', {
+              title: props.title,
+              percent,
+            })}
             className='mt-1'
           />
         ) : (
@@ -1169,7 +1172,7 @@ export function CodexUsageDialog({
                 copyable={false}
               />
               <InfoField
-                label='User ID'
+                label={t('User ID')}
                 value={payload?.user_id}
                 mono
                 className='md:col-span-2'

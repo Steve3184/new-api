@@ -292,7 +292,7 @@ export function SpeechPlayground(props: SpeechPlaygroundProps) {
                   onValueChange={setVoice}
                   allowCustomValue={modelType !== 'azure'}
                   placeholder={t('Select voice')}
-                  emptyText='No voices found'
+                  emptyText={t('No voices found')}
                   disabled={isGenerating}
                 />
               </Field>

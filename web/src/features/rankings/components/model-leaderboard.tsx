@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useTranslation } from 'react-i18next'
+import { Trans, useTranslation } from 'react-i18next'
 
 import { getLobeIcon } from '@/lib/lobe-icon'
 
@@ -103,10 +103,12 @@ function ModelList(props: {
                   : 'text-muted-foreground/80 truncate text-xs italic'
               }
             >
-              by{' '}
-              <VendorLink vendor={row.vendor}>
-                {row.vendor.toLowerCase()}
-              </VendorLink>
+              <Trans
+                t={t}
+                i18nKey='by <vendor>{{vendor}}</vendor>'
+                values={{ vendor: row.vendor.toLowerCase() }}
+                components={{ vendor: <VendorLink vendor={row.vendor} /> }}
+              />
             </p>
           </div>
           <div className='shrink-0 text-right'>

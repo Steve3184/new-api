@@ -159,7 +159,7 @@ function ChatRouteComponent() {
       key={iframeSrc}
       className='h-full w-full border-0'
       allow='camera; microphone'
-      title={`Chat preset: ${preset.name}`}
+      title={t('Chat preset: {{name}}', { name: preset.name })}
     />
   )
 }
