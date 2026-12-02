@@ -174,7 +174,7 @@ func finishTaskSubscriptionFunding(ctx context.Context, task *model.Task) {
 func taskAdjustFunding(task *model.Task, delta int) error {
 	if taskIsSubscription(task) {
 		if task.PrivateData.SubscriptionRequestID == "" {
-			return model.PostConsumeUserSubscriptionDelta(task.PrivateData.SubscriptionId, int64(delta))
+			return model.SettleUserSubscriptionDelta(task.PrivateData.SubscriptionId, int64(delta))
 		}
 		return adjustSubscriptionFunding(task.PrivateData.SubscriptionId, task.PrivateData.SubscriptionRequestID, int64(delta), true)
 	}

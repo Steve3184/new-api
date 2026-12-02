@@ -1336,6 +1336,54 @@ func TestRecalculate_Subscription_NegativeDelta(t *testing.T) {
 	assert.Equal(t, model.LogTypeRefund, log.Type)
 }
 
+// A historical task without a request receipt that settles above the plan's
+// headroom fills the binding window instead of leaving the plan open.
+func TestRecalculate_Subscription_OverrunCapsPlan(t *testing.T) {
+	truncate(t)
+	ctx := context.Background()
+
+	const userID, tokenID, channelID, subID = 15, 15, 15, 3
+	const preConsumed = 50
+	const actualQuota = 200 // the plan admits only 50 more
+	const tokenRemain = 500
+
+	seedUser(t, userID, 0)
+	seedToken(t, tokenID, userID, "sk-sub-overrun", tokenRemain)
+	seedChannel(t, channelID)
+	seedSubscription(t, subID, userID, 1000, 950)
+	require.NoError(t, model.DB.Model(&model.UserSubscription{}).Where("id = ?", subID).Updates(map[string]any{
+		"five_hour_limit":           2000,
+		"five_hour_used":            950,
+		"five_hour_last_reset_time": time.Now().Unix(),
+		"five_hour_next_reset_time": time.Now().Add(time.Hour).Unix(),
+	}).Error)
+	seedChargedAccounting(t, userID, channelID, tokenID, preConsumed, 1)
+
+	task := makeTask(userID, channelID, preConsumed, tokenID, BillingSourceSubscription, subID)
+	require.NoError(t, model.DB.Create(task).Error)
+
+	RecalculateTaskQuota(ctx, task, actualQuota, common.NewMessage("subscription overrun"))
+
+	var sub model.UserSubscription
+	require.NoError(t, model.DB.First(&sub, subID).Error)
+	assert.EqualValues(t, 1000, sub.AmountUsed, "the overrun fills the billing period")
+	assert.EqualValues(t, 1000, sub.FiveHourUsed, "usage windows move with the capped charge")
+
+	// Everything except the subscription still accounts for the full cost.
+	assert.Equal(t, actualQuota, task.Quota)
+	assert.Equal(t, actualQuota, getTaskQuota(t, task.ID))
+	assert.Equal(t, tokenRemain-(actualQuota-preConsumed), getTokenRemainQuota(t, tokenID))
+	usedQuota, requestCount := getUserUsageAccounting(t, userID)
+	assert.Equal(t, actualQuota, usedQuota)
+	assert.Equal(t, 1, requestCount)
+	assert.Equal(t, int64(actualQuota), getChannelUsedQuota(t, channelID))
+
+	log := getLastLog(t)
+	require.NotNil(t, log)
+	assert.Equal(t, model.LogTypeConsume, log.Type)
+	assert.Equal(t, actualQuota-preConsumed, log.Quota)
+}
+
 // ===========================================================================
 // CAS + Billing integration tests
 // Simulates the flow in updateVideoSingleTask (service/task_polling.go)

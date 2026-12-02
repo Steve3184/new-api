@@ -212,19 +212,22 @@ func TestSubscriptionExtraCreditsTaskReceipts(t *testing.T) {
 	var rolledBack model.UserSubscription
 	require.NoError(t, model.DB.First(&rolledBack, sub.Id).Error)
 	require.EqualValues(t, 10, rolledBack.ExtraCreditsUsed, "failed task quota write rolls back the extra debit")
+	_, err = model.AdminDeleteUserSubscription(sub.Id)
+	require.Error(t, err, "in-flight extras protected")
 	require.NoError(t, model.DB.Exec("DROP TRIGGER reject_extra_task_quota").Error)
 	require.NoError(t, model.DB.Model(&sub).UpdateColumn("extra_credits_total", 10).Error)
 	RecalculateTaskQuota(context.Background(), &task, 11, common.NewMessage("test settlement"))
+	require.Equal(t, 15, task.Quota, "settlement uses the first persisted amount even when caller supplies a different one")
 	var record model.SubscriptionPreConsumeRecord
 	require.NoError(t, model.DB.Where("request_id = ?", id).First(&record).Error)
-	require.True(t, record.Durable, "failed final charge keeps receipt")
-	_, err = model.AdminDeleteUserSubscription(sub.Id)
-	require.Error(t, err, "in-flight extras protected")
-	require.NoError(t, model.DB.Model(&sub).UpdateColumn("extra_credits_total", 15).Error)
+	require.False(t, record.Durable, "a final charge the credits cannot cover still completes the receipt")
+	require.EqualValues(t, 10, record.ReservedTotal)
+	require.EqualValues(t, 5, record.Uncovered, "the uncovered part of the final charge is recorded, not retried")
+	var drained model.UserSubscription
+	require.NoError(t, model.DB.First(&drained, sub.Id).Error)
+	require.EqualValues(t, 10, drained.ExtraCreditsUsed)
 	RecalculateTaskQuota(context.Background(), &task, 10, common.NewMessage("test settlement"))
-	require.Equal(t, 15, task.Quota, "retry settles the first persisted amount even when caller supplies a different one")
-	require.NoError(t, model.DB.Where("request_id = ?", id).First(&record).Error)
-	require.False(t, record.Durable, "successful settlement completes receipt")
+	require.Equal(t, 15, task.Quota, "replaying a capped settlement keeps the persisted amount")
 	require.Error(t, model.RefundSubscriptionPreConsume(id), "a completed request cannot be refunded by an older session")
 	require.Error(t, model.AdjustSubscriptionRequestQuota(id, -1), "completed allocations are immutable")
 	_, err = model.AdminDeleteUserSubscription(sub.Id)
@@ -361,8 +364,53 @@ func TestSubscriptionOnlyBillingDatabaseMatrix(t *testing.T) {
 				})
 			}
 			t.Run("scoped_and_legacy_subscriptions_coexist", verifyCoexistingSubscriptions)
+			t.Run("settlement_overrun_fills_subscription", verifySettlementOverrunFillsSubscription)
 		})
 	}
+}
+
+// A request that settles above its plan's remaining quota fills the plan, logs
+// only the covered part as subscription usage, and the next request moves on to
+// the next plan instead of reserving more from the exhausted one.
+func verifySettlementOverrunFillsSubscription(t *testing.T) {
+	user := &model.User{Username: "settlement-overrun", AffCode: "settlement-overrun", Password: "password", Status: common.UserStatusEnabled, Group: "default", Quota: 100}
+	require.NoError(t, model.DB.Create(user).Error)
+	plan := &model.SubscriptionPlan{Title: "Settlement overrun", TotalAmount: 20, AllowWalletOverflow: common.GetPointer(false)}
+	require.NoError(t, model.DB.Create(plan).Error)
+	model.InvalidateSubscriptionPlanCache(plan.Id)
+	now := common.GetTimestamp()
+	first := model.UserSubscription{UserId: user.Id, PlanId: plan.Id, Status: "active", StartTime: now - 60, EndTime: now + 120, AmountTotal: 20}
+	second := model.UserSubscription{UserId: user.Id, PlanId: plan.Id, Status: "active", StartTime: now - 60, EndTime: now + 240, AmountTotal: 20}
+	require.NoError(t, model.DB.Create(&first).Error)
+	require.NoError(t, model.DB.Create(&second).Error)
+	newSession := func(requestID string) (*relaycommon.RelayInfo, *BillingSession) {
+		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		ctx.Request = httptest.NewRequest("POST", "/v1/chat/completions", nil)
+		info := &relaycommon.RelayInfo{RequestId: requestID, UserId: user.Id, UserGroup: user.Group, UsingGroup: "default", IsPlayground: true, UserSetting: dto.UserSetting{BillingPreference: "subscription_only"}}
+		session, apiErr := NewBillingSession(ctx, info, 10)
+		require.Nil(t, apiErr)
+		return info, session
+	}
+
+	info, session := newSession("settlement-overrun-1")
+	assert.Equal(t, first.Id, info.SubscriptionId)
+	require.NoError(t, session.Settle(26))
+	require.NoError(t, session.Settle(26), "a repeated settle is idempotent")
+	assert.EqualValues(t, 20, info.SubscriptionPreConsumed+info.SubscriptionPostDelta, "the log counts only what the plan covered")
+	other := model.NewLogOther()
+	appendBillingInfo(info, other)
+	logged := other.Snapshot()
+	assert.EqualValues(t, 20, logged["subscription_consumed"])
+	assert.EqualValues(t, 20, logged["subscription_used"])
+	assert.EqualValues(t, 0, logged["subscription_remain"])
+	require.NoError(t, model.DB.First(&first, first.Id).Error)
+	assert.EqualValues(t, 20, first.AmountUsed)
+	var reloaded model.User
+	require.NoError(t, model.DB.First(&reloaded, user.Id).Error)
+	assert.Equal(t, 100, reloaded.Quota, "the uncovered part is not charged to the wallet")
+
+	next, _ := newSession("settlement-overrun-2")
+	assert.Equal(t, second.Id, next.SubscriptionId)
 }
 
 func verifyCoexistingSubscriptions(t *testing.T) {

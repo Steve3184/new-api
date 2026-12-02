@@ -513,7 +513,7 @@ func preConsumeSubscriptionCredits(requestID string, userID int, amount int64, g
 			return err
 		}
 		r = SubscriptionPreConsumeRecord{RequestId: requestID, UserId: userID, RequestGroup: group, Status: "consumed", Allocations: "[]", PreConsumed: amount, FundingMode: "credits", Durable: true}
-		if err := adjustSubscriptionCreditsTx(tx, &r, amount); err != nil {
+		if err := adjustSubscriptionCreditsTx(tx, &r, amount, false); err != nil {
 			return err
 		}
 		if err := tx.Create(&r).Error; err != nil {
@@ -692,6 +692,7 @@ func PrepareSubscriptionTaskQuota(task *Task, actual int, logs ...RecordTaskBill
 
 func settleSubscriptionTaskQuota(task *Task, actual int, final bool, logs ...RecordTaskBillingLogParams) (int, error) {
 	var delta int
+	var uncovered int64
 	var committed Task
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		var stored Task
@@ -736,13 +737,15 @@ func settleSubscriptionTaskQuota(task *Task, actual int, final bool, logs ...Rec
 			if stored.Quota != actual {
 				return errors.New("completed subscription task quota conflicts")
 			}
-			if subscriptionReservedTotal(&r) != int64(actual) {
+			if subscriptionReservedTotal(&r)+r.Uncovered != int64(actual) {
 				return errors.New("subscription final quota conflicts")
 			}
 		} else {
-			if err := adjustSubscriptionCreditsTx(tx, &r, int64(actual)-subscriptionReservedTotal(&r)); err != nil {
+			uncoveredBefore := r.Uncovered
+			if err := adjustSubscriptionCreditsTx(tx, &r, int64(actual)-subscriptionReservedTotal(&r), final); err != nil {
 				return err
 			}
+			uncovered = r.Uncovered - uncoveredBefore
 			if final {
 				if err := releaseSubscriptionFundingTx(tx, &r); err != nil {
 					return err
@@ -861,6 +864,9 @@ func settleSubscriptionTaskQuota(task *Task, actual int, final bool, logs ...Rec
 		task.SubscriptionBillingPending = committed.SubscriptionBillingPending
 		task.SubscriptionReportPending = committed.SubscriptionReportPending
 		task.PrivateData = committed.PrivateData
+		if uncovered > 0 {
+			common.SysLog(common.LogText("subscription request %s exhausted at settlement, %d quota of the final amount uncovered", task.PrivateData.SubscriptionRequestID, uncovered))
+		}
 	}
 	return delta, err
 }
@@ -1112,10 +1118,20 @@ func FlushSubscriptionTaskBillingLogs() error {
 // SettleSubscriptionRequestQuota applies an absolute final amount once.
 // Retrying after a task write-back failure observes the same settled receipt.
 func SettleSubscriptionRequestQuota(requestID string, actual int64, expected ...SubscriptionPreConsumeRecord) error {
+	_, err := SettleSubscriptionRequestQuotaWithResult(requestID, actual, expected...)
+	return err
+}
+
+// SettleSubscriptionRequestQuotaWithResult also returns the part of the final
+// amount the subscription funding could not cover, which the receipt keeps
+// uncovered instead of failing the settlement.
+func SettleSubscriptionRequestQuotaWithResult(requestID string, actual int64, expected ...SubscriptionPreConsumeRecord) (int64, error) {
 	if actual < 0 {
-		return errors.New("invalid subscription final quota")
+		return 0, errors.New("invalid subscription final quota")
 	}
-	return DB.Transaction(func(tx *gorm.DB) error {
+	var uncovered int64
+	settledNow := false
+	err := DB.Transaction(func(tx *gorm.DB) error {
 		var r SubscriptionPreConsumeRecord
 		if err := lockForUpdate(tx).Where("request_id = ?", requestID).First(&r).Error; err != nil {
 			return err
@@ -1127,12 +1143,13 @@ func SettleSubscriptionRequestQuota(requestID string, actual int64, expected ...
 			return err
 		}
 		if r.Status == "settled" || r.Status == "refunded" {
-			if subscriptionReservedTotal(&r) == actual {
+			if subscriptionReservedTotal(&r)+r.Uncovered == actual {
+				uncovered = r.Uncovered
 				return nil
 			}
 			return errors.New("subscription final quota conflicts")
 		}
-		if err := adjustSubscriptionCreditsTx(tx, &r, actual-subscriptionReservedTotal(&r)); err != nil {
+		if err := adjustSubscriptionCreditsTx(tx, &r, actual-subscriptionReservedTotal(&r), true); err != nil {
 			return err
 		}
 		if err := releaseSubscriptionFundingTx(tx, &r); err != nil {
@@ -1143,8 +1160,17 @@ func SettleSubscriptionRequestQuota(requestID string, actual int64, expected ...
 			r.Status = "refunded"
 		}
 		r.Durable = false
+		uncovered = r.Uncovered
+		settledNow = true
 		return tx.Save(&r).Error
 	})
+	if err != nil {
+		return 0, err
+	}
+	if settledNow && uncovered > 0 {
+		common.SysLog(common.LogText("subscription request %s exhausted at settlement, %d quota of the final amount uncovered", requestID, uncovered))
+	}
+	return uncovered, nil
 }
 
 func AdjustSubscriptionRequestQuota(requestID string, delta int64) error {
@@ -1173,7 +1199,7 @@ func AdjustSubscriptionRequestQuotaWithResult(requestID string, delta int64, exp
 		if r.Status == "refunded" || r.Status == "settled" {
 			return errors.New("subscription pre-consume already completed")
 		}
-		if err := adjustSubscriptionCreditsTx(tx, &r, delta); err != nil {
+		if err := adjustSubscriptionCreditsTx(tx, &r, delta, false); err != nil {
 			return err
 		}
 		if err := tx.Save(&r).Error; err != nil {
@@ -1205,7 +1231,10 @@ func validateSubscriptionReceiptSnapshot(r *SubscriptionPreConsumeRecord, expect
 
 // All callers hold the request row; all funding rows lock in stable ID order.
 // Extra refunds are taken from this request's allocation, never another one.
-func adjustSubscriptionCreditsTx(tx *gorm.DB, r *SubscriptionPreConsumeRecord, delta int64) error {
+// capOverrun is set only by a settlement that closes the receipt: an addition
+// the funding cannot cover then takes what its ordinary source still admits,
+// and the rest is recorded in r.Uncovered instead of failing the settlement.
+func adjustSubscriptionCreditsTx(tx *gorm.DB, r *SubscriptionPreConsumeRecord, delta int64, capOverrun bool) error {
 	if delta == 0 {
 		return nil
 	}
@@ -1349,7 +1378,16 @@ func adjustSubscriptionCreditsTx(tx *gorm.DB, r *SubscriptionPreConsumeRecord, d
 		for i := range subs {
 			byID[subs[i].Id] = &subs[i]
 		}
-		for _, extra := range []bool{false, true} {
+		// Without spendable extras an ordinary source must cover the whole
+		// addition. A closing settlement that no source covers gets one more
+		// ordinary pass in which the source gives what it still admits.
+		type allocationPass struct{ extra, partial bool }
+		passes := []allocationPass{{extra: false}, {extra: true}}
+		if capOverrun {
+			passes = append(passes, allocationPass{extra: false, partial: true})
+		}
+		for _, pass := range passes {
+			extra := pass.extra
 			for i := range subs {
 				sub := &subs[i]
 				if remaining == 0 {
@@ -1421,22 +1459,13 @@ func adjustSubscriptionCreditsTx(tx *gorm.DB, r *SubscriptionPreConsumeRecord, d
 					if sub.AmountUsed < 0 {
 						continue
 					}
-					available = min(remaining, math.MaxInt64-sub.AmountUsed)
-					for _, cap := range [][2]int64{{sub.AmountTotal, sub.AmountUsed}, {sub.FiveHourLimit, sub.FiveHourUsed}, {sub.WeeklyLimit, sub.WeeklyUsed}, {sub.MonthlyLimit, sub.MonthlyUsed}} {
-						if cap[0] > 0 {
-							if cap[1] < 0 {
-								available = 0
-								break
-							}
-							available = min(available, max(cap[0]-cap[1], 0))
-						}
-					}
+					available = min(remaining, sub.usageHeadroom())
 				}
 				if sub.FundingReserved < 0 {
 					return errors.New("invalid subscription reservation")
 				}
 				available = min(available, math.MaxInt64-sub.FundingReserved)
-				if !extra && !hasGroupExtras && available < remaining {
+				if !extra && !hasGroupExtras && !pass.partial && available < remaining {
 					continue
 				}
 				n := min(remaining, available)
@@ -1479,7 +1508,12 @@ func adjustSubscriptionCreditsTx(tx *gorm.DB, r *SubscriptionPreConsumeRecord, d
 			}
 		}
 		if remaining > 0 {
-			return fmt.Errorf("subscription quota insufficient, need=%d", delta)
+			if !capOverrun {
+				return fmt.Errorf("subscription quota insufficient, need=%d", delta)
+			}
+			// Only the covered part joins the reserved total.
+			r.Uncovered += remaining
+			delta -= remaining
 		}
 	}
 	for _, a := range allocations {
