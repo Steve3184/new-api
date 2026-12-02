@@ -36,3 +36,13 @@ export const MAX_LINES = LINE_CLASSES.length
 /** A vertical stretch of a line in its slot; the caller sets top and bottom. */
 export const TRACK_CLASS =
   'absolute left-[calc(var(--p3-x)_-_var(--slot)_*_var(--p3-pitch))] w-(--p3-track) bg-(--line)'
+
+/** The ring a line wears at each of its stops. */
+export const STOP_CLASS =
+  'bg-background relative block size-[calc(var(--p3-track)_+_8px)] rounded-full border-[length:var(--p3-track)] border-[color:var(--line)]'
+
+/**
+ * How long the entrance takes to bring the request down to the endpoint. No
+ * line is drawn leaving the endpoint before that.
+ */
+export const ARRIVAL_MS = 850

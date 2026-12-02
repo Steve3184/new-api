@@ -34,10 +34,7 @@ import { Datasheet } from './datasheet'
 import { PresetThreeHero } from './hero'
 import { Integration } from './integration'
 import { CatalogHeading, LineCatalog } from './line-catalog'
-import { MAX_LINES } from './lines'
-
-// How long the entrance takes to bring the request down to the endpoint.
-const ARRIVAL_MS = 850
+import { ARRIVAL_MS, MAX_LINES } from './lines'
 
 /**
  * Homepage built to stay smooth on slow devices: it follows the site theme

@@ -29,11 +29,11 @@ import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 
 import type { CatalogVendor, PlatformStats } from '../../hooks'
-import { LINE_CLASSES, TRACK_CLASS } from './lines'
+import { LineTurn } from './line-turn'
+import { LINE_CLASSES, STOP_CLASS } from './lines'
 
 // Stops a row can show before the rest is left to the pricing page.
 const MAX_STOPS = 8
-const SLOT_LEFT = 'left-[calc(var(--p3-x)_-_var(--slot)_*_var(--p3-pitch))]'
 
 /** Heading of the catalog, with what is known about the deployment. */
 export function CatalogHeading(props: { platform: PlatformStats }) {
@@ -120,30 +120,10 @@ function LineRow(props: LineRowProps) {
         LINE_CLASSES[props.index]
       )}
     >
-      {LINE_CLASSES.slice(props.index + 1, props.lineCount).map((line) => (
-        <span
-          key={line}
-          aria-hidden='true'
-          className={cn(TRACK_CLASS, line, 'p3-pass inset-y-0')}
-        />
-      ))}
-      <span
-        aria-hidden='true'
-        onAnimationEnd={() => setReached(true)}
-        className={cn(
-          'p3-bend absolute top-0 h-[calc(var(--p3-rail)_+_var(--p3-track))] w-(--p3-turn) overflow-hidden',
-          SLOT_LEFT
-        )}
-      >
-        <span className='p3-bend-line absolute inset-0 rounded-bl-[var(--p3-turn)] border-b-[length:var(--p3-track)] border-l-[length:var(--p3-track)] border-[color:var(--line)]' />
-      </span>
-      <span
-        aria-hidden='true'
-        className='p3-rail absolute top-(--p3-rail) right-0 left-[calc(var(--p3-x)_-_var(--slot)_*_var(--p3-pitch)_+_var(--p3-turn))] h-(--p3-track) bg-(--line)'
-      />
-      <span
-        aria-hidden='true'
-        className='p3-end absolute top-[calc(var(--p3-rail)_-_4px)] right-0 h-[calc(var(--p3-track)_+_8px)] w-(--p3-track) bg-(--line)'
+      <LineTurn
+        index={props.index}
+        lineCount={props.lineCount}
+        onReached={() => setReached(true)}
       />
 
       <div className='p3-title flex h-9 items-center gap-2.5'>
@@ -180,7 +160,10 @@ function LineRow(props: LineRowProps) {
             <li key={model} className='p3-stop min-w-0 overflow-hidden'>
               <span
                 aria-hidden='true'
-                className='bg-background relative block size-[calc(var(--p3-track)_+_8px)] rounded-full border-[length:var(--p3-track)] border-[color:var(--line)] transition-colors duration-300 group-hover/line:bg-(--line)'
+                className={cn(
+                  STOP_CLASS,
+                  'transition-colors duration-300 group-hover/line:bg-(--line)'
+                )}
               />
               <span
                 title={model}

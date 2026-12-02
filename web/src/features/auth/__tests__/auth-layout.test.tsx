@@ -93,7 +93,7 @@ describe('auth layout', () => {
 
   test('renders the split layout with a branded panel and legal links', () => {
     // Without a configured illustration or background, the panel falls back to
-    // the animated particle field.
+    // the built-in line diagram.
     appearance = {
       ...appearance,
       authPageStyle: 'split',
@@ -117,11 +117,13 @@ describe('auth layout', () => {
     })) {
       expect(link).toHaveAttribute('data-router-link')
     }
-    // The particle field stands in for the illustration panel.
-    expect(container.querySelector('canvas')).not.toBeNull()
+    // The line diagram stands in for the illustration, as decoration only.
+    expect(
+      container.querySelector('[data-auth-illustration=lines]')
+    ).toHaveAttribute('aria-hidden', 'true')
   })
 
-  test('uses the configured illustration instead of the particle field', () => {
+  test('uses the configured illustration instead of the line diagram', () => {
     appearance = {
       ...appearance,
       authPageStyle: 'split',
@@ -134,6 +136,6 @@ describe('auth layout', () => {
     )
     expect(illustration).not.toBeNull()
     expect(illustration).toHaveAttribute('aria-hidden', 'true')
-    expect(container.querySelector('canvas')).toBeNull()
+    expect(container.querySelector('[data-auth-illustration=lines]')).toBeNull()
   })
 })
