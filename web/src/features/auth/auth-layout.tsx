@@ -24,7 +24,7 @@ import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { cn } from '@/lib/utils'
 
-import { AuthParticleField } from './components/auth-particle-field'
+import { AuthLineDiagram } from './components/auth-line-diagram'
 
 type AuthLayoutProps = {
   children: React.ReactNode
@@ -150,7 +150,7 @@ function SplitAuthLayout({ children }: AuthLayoutProps) {
       ? appearance.backgroundImage
       : ''
   // A configured illustration wins; otherwise the background image, then the
-  // built-in particle field.
+  // built-in line diagram.
   const panelImage = illustration || backgroundImage
 
   return (
@@ -167,7 +167,7 @@ function SplitAuthLayout({ children }: AuthLayoutProps) {
             className='absolute inset-0 h-full w-full object-cover'
           />
         ) : (
-          <BuiltInIllustration />
+          <AuthLineDiagram className='absolute inset-0 border-r' />
         )}
         <div className='relative z-10 flex flex-1 flex-col justify-between p-8 xl:p-12'>
           <Link to='/' className='w-fit transition-opacity hover:opacity-80'>
@@ -192,24 +192,6 @@ function SplitAuthLayout({ children }: AuthLayoutProps) {
           <LegalLinks className='text-muted-foreground text-center' />
         </div>
       </div>
-    </div>
-  )
-}
-
-/**
- * Animated particle field drawn from the active theme colors. The glows sit
- * where the field's strands gather: at its waist and at both of its ends.
- */
-function BuiltInIllustration() {
-  return (
-    <div
-      aria-hidden='true'
-      className='from-muted via-background to-secondary absolute inset-0 overflow-hidden bg-gradient-to-br'
-    >
-      <div className='bg-chart-3/15 absolute -top-[8%] -left-[10%] size-[44%] rounded-full blur-3xl' />
-      <div className='bg-chart-1/15 absolute top-[28%] left-[34%] size-[44%] rounded-full blur-3xl' />
-      <div className='bg-chart-2/15 absolute -right-[10%] -bottom-[8%] size-[48%] rounded-full blur-3xl' />
-      <AuthParticleField className='absolute inset-0' />
     </div>
   )
 }
