@@ -2041,6 +2041,10 @@ type SubscriptionPreConsumeRecord struct {
 	Status             string `json:"status" gorm:"type:varchar(32);index"` // consumed/refunded
 	CreatedAt          int64  `json:"created_at" gorm:"bigint"`
 	UpdatedAt          int64  `json:"updated_at" gorm:"bigint;index"`
+	// Uncovered is the part of a final amount that the subscription funding could
+	// not cover when the receipt closed. It is forgiven, not charged, and
+	// ReservedTotal plus Uncovered is the final amount a settlement retry matches.
+	Uncovered int64 `json:"-" gorm:"type:bigint;not null;default:0"`
 }
 
 func (r *SubscriptionPreConsumeRecord) BeforeCreate(tx *gorm.DB) error {
@@ -2190,6 +2194,26 @@ func canIncreaseSubscriptionUsage(used int64, limit int64, delta int64) bool {
 		return false
 	}
 	return limit <= 0 || used <= limit-delta
+}
+
+// usageHeadroom is the largest usage increase that the billing period and every
+// configured usage window still admit, which applyUsageDelta accepts as is.
+func (sub *UserSubscription) usageHeadroom() int64 {
+	if sub.AmountUsed < 0 {
+		return 0
+	}
+	headroom := math.MaxInt64 - sub.AmountUsed
+	for _, window := range [][2]int64{{sub.AmountTotal, sub.AmountUsed}, {sub.FiveHourLimit, sub.FiveHourUsed}, {sub.WeeklyLimit, sub.WeeklyUsed}, {sub.MonthlyLimit, sub.MonthlyUsed}} {
+		limit, used := window[0], window[1]
+		if limit <= 0 {
+			continue
+		}
+		if used < 0 {
+			return 0
+		}
+		headroom = min(headroom, max(limit-used, 0))
+	}
+	return headroom
 }
 
 func decreaseSubscriptionUsage(used int64, delta int64) int64 {
@@ -2467,7 +2491,7 @@ func RefundSubscriptionPreConsume(requestId string) error {
 		if record.Status == "settled" {
 			return errors.New("subscription pre-consume already completed")
 		}
-		if err := adjustSubscriptionCreditsTx(tx, &record, -subscriptionReservedTotal(&record)); err != nil {
+		if err := adjustSubscriptionCreditsTx(tx, &record, -subscriptionReservedTotal(&record), false); err != nil {
 			return err
 		}
 		record.Status = "refunded"
@@ -2609,25 +2633,56 @@ func GetSubscriptionPlanInfoByUserSubscriptionId(userSubscriptionId int) (*Subsc
 // All configured usage windows move together so settlement and refunds preserve
 // the same caps enforced during pre-consume.
 func PostConsumeUserSubscriptionDelta(userSubscriptionId int, delta int64) error {
+	_, err := consumeUserSubscriptionDelta(userSubscriptionId, delta, false)
+	return err
+}
+
+// SettleUserSubscriptionDelta settles a historical task that has no request
+// receipt. Unlike PostConsumeUserSubscriptionDelta, which refuses an overrun, a
+// final charge that the billing period or a usage window cannot fully admit
+// fills the binding limit and logs the uncovered part, so the plan cannot keep
+// accepting small reservations after its usage was exceeded.
+func SettleUserSubscriptionDelta(userSubscriptionId int, delta int64) error {
+	charged, err := consumeUserSubscriptionDelta(userSubscriptionId, delta, true)
+	if err != nil {
+		return err
+	}
+	if delta > 0 && charged < delta {
+		common.SysLog(common.LogText("subscription %d exhausted at settlement, %d quota of the final delta uncovered", userSubscriptionId, delta-charged))
+	}
+	return nil
+}
+
+// consumeUserSubscriptionDelta moves every configured usage window by delta and
+// returns the delta applied. With capOverrun, a charge larger than the usage
+// headroom is reduced to that headroom instead of failing.
+func consumeUserSubscriptionDelta(userSubscriptionId int, delta int64, capOverrun bool) (int64, error) {
 	if userSubscriptionId <= 0 {
-		return errors.New("invalid userSubscriptionId")
+		return 0, errors.New("invalid userSubscriptionId")
 	}
 	if delta == 0 {
-		return nil
+		return 0, nil
 	}
 	now := GetDBTimestamp()
-	return DB.Transaction(func(tx *gorm.DB) error {
+	charge := delta
+	err := DB.Transaction(func(tx *gorm.DB) error {
 		var sub UserSubscription
 		if err := lockForUpdate(tx).
 			Where("id = ?", userSubscriptionId).
 			First(&sub).Error; err != nil {
 			return err
 		}
+		if capOverrun && charge > 0 {
+			charge = min(charge, sub.usageHeadroom())
+			if charge == 0 {
+				return nil
+			}
+		}
 		fiveHourUsedBefore := sub.FiveHourUsed
-		if err := sub.applyUsageDelta(delta); err != nil {
+		if err := sub.applyUsageDelta(charge); err != nil {
 			return err
 		}
-		if delta > 0 {
+		if charge > 0 {
 			initializeSubscriptionUsageWindow(
 				fiveHourUsedBefore,
 				sub.FiveHourUsed,
@@ -2641,4 +2696,8 @@ func PostConsumeUserSubscriptionDelta(userSubscriptionId int, delta int64) error
 		}
 		return tx.Save(&sub).Error
 	})
+	if err != nil {
+		return 0, err
+	}
+	return charge, nil
 }

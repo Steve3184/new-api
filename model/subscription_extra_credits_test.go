@@ -887,7 +887,7 @@ func TestSubscriptionExtraCreditsReplacedReceiptIdentity(t *testing.T) {
 func TestSubscriptionExtraCreditsReceiptIdentity(t *testing.T) {
 	truncateTables(t)
 	require.NoError(t, DB.Migrator().DropTable(&SubscriptionPreConsumeRecord{}))
-	require.NoError(t, DB.Exec(`CREATE TABLE subscription_pre_consume_records (id INTEGER PRIMARY KEY AUTOINCREMENT, request_id TEXT COLLATE NOCASE UNIQUE, user_id INTEGER, user_subscription_id INTEGER, pre_consumed BIGINT, status TEXT, allocations TEXT, reserved_total BIGINT, request_group TEXT, funding_mode TEXT, durable NUMERIC, billing_log TEXT, billing_log_pending NUMERIC, created_at BIGINT, updated_at BIGINT)`).Error)
+	require.NoError(t, DB.Exec(`CREATE TABLE subscription_pre_consume_records (id INTEGER PRIMARY KEY AUTOINCREMENT, request_id TEXT COLLATE NOCASE UNIQUE, user_id INTEGER, user_subscription_id INTEGER, pre_consumed BIGINT, status TEXT, allocations TEXT, reserved_total BIGINT, request_group TEXT, funding_mode TEXT, durable NUMERIC, billing_log TEXT, billing_log_pending NUMERIC, created_at BIGINT, updated_at BIGINT, uncovered BIGINT)`).Error)
 	t.Cleanup(func() {
 		require.NoError(t, DB.Migrator().DropTable(&SubscriptionPreConsumeRecord{}))
 		require.NoError(t, DB.AutoMigrate(&SubscriptionPreConsumeRecord{}))
@@ -988,6 +988,72 @@ func TestSubscriptionExtraCreditsAdjustmentWindows(t *testing.T) {
 				}
 				require.Error(t, AdjustSubscriptionRequestQuota(id, 3), "without spendable extras a single ordinary source must cover the addition")
 			}
+		})
+	}
+}
+
+// A closing settlement above the ordinary headroom fills the binding limit of
+// the receipt's own subscription, records the rest as uncovered, and stays
+// idempotent; the next reservation moves on to another subscription.
+func TestSubscriptionExtraCreditsSettlementOverrunCap(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		fiveHourLimit int64
+		wantUsed      int64
+		wantFiveHour  int64
+		wantUncovered int64
+	}{
+		{name: "billing period", wantUsed: 20, wantUncovered: 1},
+		{name: "five-hour window", fiveHourLimit: 15, wantUsed: 19, wantFiveHour: 15, wantUncovered: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			truncateTables(t)
+			require.NoError(t, DB.AutoMigrate(&SubscriptionPreConsumeRecord{}))
+			user := createReserveTestUser(t, 0)
+			plan := SubscriptionPlan{Title: tc.name, SubscriptionGroup: "vip", TotalAmount: 20}
+			require.NoError(t, DB.Create(&plan).Error)
+			now := GetDBTimestamp()
+			first := UserSubscription{UserId: user.Id, PlanId: plan.Id, Status: "active", StartTime: now - 20000, EndTime: now + 3600, AmountTotal: 20, AmountUsed: 12, LastResetTime: now - 20000}
+			if tc.fiveHourLimit > 0 {
+				first.FiveHourLimit = tc.fiveHourLimit
+				first.FiveHourUsed = 8
+				first.FiveHourLastResetTime = now - 100
+				first.FiveHourNextResetTime = now + 3600
+			}
+			second := UserSubscription{UserId: user.Id, PlanId: plan.Id, Status: "active", StartTime: now - 20000, EndTime: now + 7200, AmountTotal: 100, LastResetTime: now - 20000}
+			require.NoError(t, DB.Create(&first).Error)
+			require.NoError(t, DB.Create(&second).Error)
+			id := "overrun-" + tc.name
+			result, err := PreConsumeUserSubscriptionForGroup(id, user.Id, "model", 0, 5, "vip")
+			require.NoError(t, err)
+			require.Equal(t, first.Id, result.UserSubscriptionId)
+
+			uncovered, err := SettleSubscriptionRequestQuotaWithResult(id, 9)
+			require.NoError(t, err, "a closing settlement does not fail on an overrun")
+			require.Equal(t, tc.wantUncovered, uncovered)
+			require.NoError(t, DB.First(&first, first.Id).Error)
+			require.Equal(t, tc.wantUsed, first.AmountUsed)
+			require.Equal(t, tc.wantFiveHour, first.FiveHourUsed)
+			require.Zero(t, first.FundingReserved)
+			require.NoError(t, DB.First(&second, second.Id).Error)
+			require.Zero(t, second.AmountUsed, "without extras the overrun never spills to another subscription")
+			var receipt SubscriptionPreConsumeRecord
+			require.NoError(t, DB.Where("request_id = ?", id).First(&receipt).Error)
+			require.Equal(t, "settled", receipt.Status)
+			require.False(t, receipt.Durable)
+			require.Equal(t, 9-tc.wantUncovered, receipt.ReservedTotal)
+			require.Equal(t, tc.wantUncovered, receipt.Uncovered)
+
+			uncovered, err = SettleSubscriptionRequestQuotaWithResult(id, 9)
+			require.NoError(t, err, "retrying the same final amount is idempotent")
+			require.Equal(t, tc.wantUncovered, uncovered)
+			require.Error(t, SettleSubscriptionRequestQuota(id, 10), "a different final amount still conflicts")
+			require.NoError(t, DB.First(&first, first.Id).Error)
+			require.Equal(t, tc.wantUsed, first.AmountUsed)
+
+			next, err := PreConsumeUserSubscriptionForGroup(id+"-next", user.Id, "model", 0, 1, "vip")
+			require.NoError(t, err)
+			require.Equal(t, second.Id, next.UserSubscriptionId, "the exhausted subscription no longer admits reservations")
 		})
 	}
 }
