@@ -222,15 +222,33 @@ func OAuthRateLimit() func(c *gin.Context) {
 	return defNext
 }
 
+// AuthRefreshRateLimit keeps session renewal out of the critical bucket. Each
+// tab renews on load and whenever its access token expires, so sharing that
+// bucket made payments fail for users who simply kept the console open. The
+// bucket stays per IP because renewal runs before the user is known.
+func AuthRefreshRateLimit() func(c *gin.Context) {
+	if common.CriticalRateLimitEnable {
+		return rateLimitFactory(common.AuthRefreshRateLimitNum, common.AuthRefreshRateLimitDuration, "AR")
+	}
+	return defNext
+}
+
 func UserCriticalRateLimit(scope string) func(c *gin.Context) {
 	if !common.CriticalRateLimitEnable {
 		return defNext
 	}
 	maxRequestNum := common.CriticalRateLimitNum
 	duration := common.CriticalRateLimitDuration
-	if scope == "redemption" {
+	switch scope {
+	case "redemption":
 		maxRequestNum = common.RedemptionRateLimitNum
 		duration = common.RedemptionRateLimitDuration
+	case "payment-quote":
+		maxRequestNum = common.PaymentQuoteRateLimitNum
+		duration = common.PaymentQuoteRateLimitDuration
+	case "payment":
+		maxRequestNum = common.PaymentRateLimitNum
+		duration = common.PaymentRateLimitDuration
 	}
 	return userRateLimitFactory(
 		maxRequestNum,

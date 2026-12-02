@@ -347,6 +347,17 @@ var (
 	// operations cannot make valid codes fail due to a shared limit.
 	RedemptionRateLimitNum            = 60
 	RedemptionRateLimitDuration int64 = 20 * 60
+	// Session renewal runs on every page load and access-token expiry in each
+	// tab, so it gets its own per-IP bucket instead of the critical one.
+	AuthRefreshRateLimitNum            = 120
+	AuthRefreshRateLimitDuration int64 = 10 * 60
+	// Payment quotes and payment creation use separate per-user buckets: a
+	// purchase dialog quotes every enabled method, and those quotes must not
+	// use up the allowance for paying or for other critical operations.
+	PaymentQuoteRateLimitNum            = 120
+	PaymentQuoteRateLimitDuration int64 = 10 * 60
+	PaymentRateLimitNum                 = 30
+	PaymentRateLimitDuration      int64 = 20 * 60
 
 	UploadRateLimitNum            = 10
 	UploadRateLimitDuration int64 = 60

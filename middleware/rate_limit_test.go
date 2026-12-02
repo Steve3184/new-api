@@ -180,6 +180,73 @@ func TestOAuthRateLimitUsesIndependentBucket(t *testing.T) {
 	assert.True(t, redisServer.Exists(redisIPRateLimitKey("OA", "192.0.2.21")))
 }
 
+// A user who used up the critical bucket and then quoted every payment
+// method must still be able to renew the session and pay.
+func TestSessionRenewalAndPaymentRateLimitsUseIndependentBuckets(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	redisServer, _ := useRateLimitMiniRedis(t)
+
+	previousEnabled := common.CriticalRateLimitEnable
+	previousCriticalLimit := common.CriticalRateLimitNum
+	previousCriticalDuration := common.CriticalRateLimitDuration
+	previousRefreshLimit := common.AuthRefreshRateLimitNum
+	previousRefreshDuration := common.AuthRefreshRateLimitDuration
+	previousQuoteLimit := common.PaymentQuoteRateLimitNum
+	previousQuoteDuration := common.PaymentQuoteRateLimitDuration
+	previousPaymentLimit := common.PaymentRateLimitNum
+	previousPaymentDuration := common.PaymentRateLimitDuration
+	common.CriticalRateLimitEnable = true
+	common.CriticalRateLimitNum = 1
+	common.CriticalRateLimitDuration = 60
+	common.AuthRefreshRateLimitNum = 2
+	common.AuthRefreshRateLimitDuration = 60
+	common.PaymentQuoteRateLimitNum = 2
+	common.PaymentQuoteRateLimitDuration = 60
+	common.PaymentRateLimitNum = 1
+	common.PaymentRateLimitDuration = 60
+	t.Cleanup(func() {
+		common.CriticalRateLimitEnable = previousEnabled
+		common.CriticalRateLimitNum = previousCriticalLimit
+		common.CriticalRateLimitDuration = previousCriticalDuration
+		common.AuthRefreshRateLimitNum = previousRefreshLimit
+		common.AuthRefreshRateLimitDuration = previousRefreshDuration
+		common.PaymentQuoteRateLimitNum = previousQuoteLimit
+		common.PaymentQuoteRateLimitDuration = previousQuoteDuration
+		common.PaymentRateLimitNum = previousPaymentLimit
+		common.PaymentRateLimitDuration = previousPaymentDuration
+	})
+
+	router := gin.New()
+	require.NoError(t, router.SetTrustedProxies(nil))
+	authenticated := func(c *gin.Context) { c.Set("id", 7) }
+	ok := func(c *gin.Context) { c.Status(http.StatusNoContent) }
+	router.POST("/critical", CriticalRateLimit(), ok)
+	router.POST("/refresh", AuthRefreshRateLimit(), ok)
+	router.POST("/quote", authenticated, UserCriticalRateLimit("payment-quote"), ok)
+	router.POST("/pay", authenticated, UserCriticalRateLimit("payment"), ok)
+
+	remoteAddr := "192.0.2.22:12345"
+	otherAddr := "198.51.100.22:12345"
+	assert.Equal(t, http.StatusNoContent, performRateLimitMethodRequest(router, http.MethodPost, "/critical", remoteAddr).Code)
+	assert.Equal(t, http.StatusTooManyRequests, performRateLimitMethodRequest(router, http.MethodPost, "/critical", remoteAddr).Code)
+
+	assert.Equal(t, http.StatusNoContent, performRateLimitMethodRequest(router, http.MethodPost, "/refresh", remoteAddr).Code)
+	assert.Equal(t, http.StatusNoContent, performRateLimitMethodRequest(router, http.MethodPost, "/refresh", remoteAddr).Code)
+	assert.Equal(t, http.StatusTooManyRequests, performRateLimitMethodRequest(router, http.MethodPost, "/refresh", remoteAddr).Code)
+
+	// Quotes count per user, whichever address they come from.
+	assert.Equal(t, http.StatusNoContent, performRateLimitMethodRequest(router, http.MethodPost, "/quote", remoteAddr).Code)
+	assert.Equal(t, http.StatusNoContent, performRateLimitMethodRequest(router, http.MethodPost, "/quote", otherAddr).Code)
+	assert.Equal(t, http.StatusTooManyRequests, performRateLimitMethodRequest(router, http.MethodPost, "/quote", remoteAddr).Code)
+
+	assert.Equal(t, http.StatusNoContent, performRateLimitMethodRequest(router, http.MethodPost, "/pay", remoteAddr).Code)
+	assert.Equal(t, http.StatusTooManyRequests, performRateLimitMethodRequest(router, http.MethodPost, "/pay", otherAddr).Code)
+
+	assert.True(t, redisServer.Exists(redisIPRateLimitKey("AR", "192.0.2.22")))
+	assert.True(t, redisServer.Exists(redisUserRateLimitKey("UC:payment-quote", 7)))
+	assert.True(t, redisServer.Exists(redisUserRateLimitKey("UC:payment", 7)))
+}
+
 func TestRedisEmailVerificationRateLimiterPreservesResponseAndTTL(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	redisServer, _ := useRateLimitMiniRedis(t)
