@@ -271,7 +271,7 @@ export function ApiKeyUsageDialog({
           placeholder={
             modelsLoading ? t('Loading models...') : t('Search models...')
           }
-          emptyText='No model found.'
+          emptyText={t('No model found.')}
           allowCustomValue
           onValueChange={setSelectedModel}
         />

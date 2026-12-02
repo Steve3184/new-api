@@ -367,7 +367,12 @@ export function ApiInfoSection({ enabled, data }: ApiInfoSectionProps) {
                   <div
                     className={`h-4 w-4 rounded-full ${getColorClass(apiInfo.color)}`}
                   />
-                  <span className='text-sm capitalize'>{apiInfo.color}</span>
+                  <span className='text-sm capitalize'>
+                    {t(
+                      colorOptions.find((o) => o.value === apiInfo.color)
+                        ?.label ?? apiInfo.color
+                    )}
+                  </span>
                 </div>
               ),
             },
@@ -477,7 +482,7 @@ export function ApiInfoSection({ enabled, data }: ApiInfoSectionProps) {
                           <div
                             className={`h-4 w-4 rounded-full ${getBgColorClass(option.value)}`}
                           />
-                          {option.label}
+                          {t(option.label)}
                         </div>
                       ),
                     }))}
@@ -492,8 +497,11 @@ export function ApiInfoSection({ enabled, data }: ApiInfoSectionProps) {
                               <div
                                 className={`h-4 w-4 rounded-full ${getBgColorClass(field.value)}`}
                               />
-                              {colorOptions.find((o) => o.value === field.value)
-                                ?.label || field.value}
+                              {t(
+                                colorOptions.find(
+                                  (o) => o.value === field.value
+                                )?.label || field.value
+                              )}
                             </div>
                           ) : null}
                         </SelectValue>
@@ -507,7 +515,7 @@ export function ApiInfoSection({ enabled, data }: ApiInfoSectionProps) {
                               <div
                                 className={`h-4 w-4 rounded-full ${getBgColorClass(option.value)}`}
                               />
-                              {option.label}
+                              {t(option.label)}
                             </div>
                           </SelectItem>
                         ))}

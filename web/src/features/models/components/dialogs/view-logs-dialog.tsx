@@ -311,7 +311,7 @@ export function ViewLogsDialog({
               <SelectGroup>
                 <SelectItem value='stdout'>stdout</SelectItem>
                 <SelectItem value='stderr'>stderr</SelectItem>
-                <SelectItem value='all'>all</SelectItem>
+                <SelectItem value='all'>{t('All')}</SelectItem>
               </SelectGroup>
             </SelectContent>
           </Select>

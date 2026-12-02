@@ -46,7 +46,7 @@ export function RadiusPicker(props: PickerProps) {
         <SwatchTile
           key={option.value}
           value={option.value}
-          label={option.label}
+          label={option.value === 'default' ? t(option.label) : option.label}
           ariaLabel={
             option.value === 'default' ? t('System default') : option.label
           }

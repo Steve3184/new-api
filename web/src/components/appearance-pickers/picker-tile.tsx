@@ -20,6 +20,7 @@ import { Radio as RadioPrimitive } from '@base-ui/react/radio'
 import { RadioGroup } from '@base-ui/react/radio-group'
 import { CircleCheck } from 'lucide-react'
 import { useId, type ReactElement, type ReactNode, type SVGProps } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { cn } from '@/lib/utils'
 
@@ -116,13 +117,14 @@ export function IconTile(props: {
   /** Theme previews carry their own colors, so they are not tinted. */
   plain?: boolean
 }) {
+  const { t } = useTranslation()
   const Icon = props.icon
   const descriptionId = useId()
   return (
     <RadioPrimitive.Root
       value={props.value}
       className={cn('group outline-none', 'transition duration-200 ease-in')}
-      aria-label={`Select ${props.label.toLowerCase()}`}
+      aria-label={t('Select {{name}}', { name: props.label.toLowerCase() })}
       aria-describedby={descriptionId}
     >
       <div
@@ -133,7 +135,7 @@ export function IconTile(props: {
         )}
         role='img'
         aria-hidden='false'
-        aria-label={`${props.label} option preview`}
+        aria-label={t('{{label}} option preview', { label: props.label })}
       >
         <CheckMark className='size-6' />
         <Icon

@@ -99,7 +99,7 @@ export function CommandMenu() {
               </CommandGroup>
             ))}
             <CommandSeparator />
-            <CommandGroup heading='Theme'>
+            <CommandGroup heading={t('Theme')}>
               <CommandItem
                 disabled={isForced}
                 onSelect={() => runCommand(() => setTheme('light'))}

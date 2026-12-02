@@ -227,7 +227,7 @@ export function UserBindingDialog(props: Props) {
 
       items.push({
         key: field.key,
-        label: field.label,
+        label: t(field.label),
         icon: field.icon,
         value: isBound ? value : '',
         type: 'builtin',
@@ -272,7 +272,7 @@ export function UserBindingDialog(props: Props) {
     }
 
     return items
-  }, [user, oauthBindings, statusInfo])
+  }, [user, oauthBindings, statusInfo, t])
 
   const displayedBindings = showBoundOnly
     ? allBindings.filter((b) => b.isBound)

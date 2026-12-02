@@ -4959,9 +4959,9 @@ export function ChannelMutateDrawer({
                               key={label}
                               variant='outline'
                               className='max-w-[12rem]'
-                              title={label}
+                              title={t(label)}
                             >
-                              <span className='truncate'>{label}</span>
+                              <span className='truncate'>{t(label)}</span>
                             </Badge>
                           ))}
                           {hiddenAdvancedCustomRouteTypeCount > 0 && (

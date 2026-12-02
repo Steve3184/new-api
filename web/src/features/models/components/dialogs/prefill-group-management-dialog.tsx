@@ -199,7 +199,7 @@ export function PrefillGroupManagementDialog({
                 <CardTitle className='flex flex-wrap items-center gap-2'>
                   {group.name}
                   <StatusBadge variant={meta.badge} size='sm' copyable={false}>
-                    {meta.label}
+                    {t(meta.label)}
                     <span className='text-muted-foreground/30'>·</span>
                     <span className='text-muted-foreground font-mono'>
                       #{group.id}
@@ -212,7 +212,7 @@ export function PrefillGroupManagementDialog({
                   </CardDescription>
                 ) : (
                   <CardDescription className='text-muted-foreground italic'>
-                    No description provided
+                    {t('No description provided')}
                   </CardDescription>
                 )}
               </div>
@@ -239,9 +239,9 @@ export function PrefillGroupManagementDialog({
             </CardHeader>
             <CardContent className='space-y-3'>
               <div className='text-muted-foreground flex flex-wrap items-center gap-2 text-xs font-medium tracking-wide uppercase'>
-                <span>Items</span>
+                <span>{t('Items')}</span>
                 <StatusBadge
-                  label={`${parsedItems.length} item${parsedItems.length === 1 ? '' : 's'}`}
+                  label={t('{{count}} item(s)', { count: parsedItems.length })}
                   variant='neutral'
                   size='sm'
                   copyable={false}
@@ -259,7 +259,9 @@ export function PrefillGroupManagementDialog({
                   ))}
                   {parsedItems.length > 6 && (
                     <StatusBadge
-                      label={`+${parsedItems.length - 6} more`}
+                      label={t('+{{count}} more', {
+                        count: parsedItems.length - 6,
+                      })}
                       variant='neutral'
                       size='sm'
                       copyable={false}
@@ -269,8 +271,8 @@ export function PrefillGroupManagementDialog({
               ) : (
                 <p className='text-muted-foreground text-sm'>
                   {group.type === 'endpoint'
-                    ? 'No endpoint mappings configured.'
-                    : 'No items configured yet.'}
+                    ? t('No endpoint mappings configured.')
+                    : t('No items configured yet.')}
                 </p>
               )}
             </CardContent>
@@ -301,7 +303,7 @@ export function PrefillGroupManagementDialog({
                   </p>
                 ) : (
                   <p className='text-muted-foreground text-xs italic'>
-                    No description provided
+                    {t('No description provided')}
                   </p>
                 )}
               </div>
@@ -313,7 +315,7 @@ export function PrefillGroupManagementDialog({
             cellClassName: 'align-top',
             cell: ({ meta }) => (
               <StatusBadge
-                label={meta.label}
+                label={t(meta.label)}
                 variant={meta.badge}
                 size='sm'
                 copyable={false}
@@ -340,7 +342,9 @@ export function PrefillGroupManagementDialog({
                       ))}
                       {parsedItems.length > 6 && (
                         <StatusBadge
-                          label={`+${parsedItems.length - 6} more`}
+                          label={t('+{{count}} more', {
+                            count: parsedItems.length - 6,
+                          })}
                           variant='neutral'
                           size='sm'
                           copyable={false}
@@ -350,14 +354,13 @@ export function PrefillGroupManagementDialog({
                   ) : (
                     <p className='text-muted-foreground text-sm'>
                       {group.type === 'endpoint'
-                        ? 'No endpoint mappings configured.'
-                        : 'No items configured yet.'}
+                        ? t('No endpoint mappings configured.')
+                        : t('No items configured yet.')}
                     </p>
                   )}
                 </div>
                 <div className='text-muted-foreground mt-2 text-xs font-medium tracking-wide uppercase'>
-                  {parsedItems.length} item
-                  {parsedItems.length === 1 ? '' : 's'}
+                  {t('{{count}} item(s)', { count: parsedItems.length })}
                 </div>
               </>
             ),
@@ -429,7 +432,7 @@ export function PrefillGroupManagementDialog({
             </Button>
           </div>
           <StatusBadge
-            label={`${groups.length} group${groups.length === 1 ? '' : 's'}`}
+            label={t('{{count}} group(s)', { count: groups.length })}
             variant='neutral'
             copyable={false}
           />
@@ -441,7 +444,7 @@ export function PrefillGroupManagementDialog({
               <AlertTitle>{t('Unable to load groups')}</AlertTitle>
               <AlertDescription>
                 {(error as Error).message ||
-                  'Please retry or refresh the page.'}
+                  t('Please retry or refresh the page.')}
               </AlertDescription>
             </Alert>
           )}
