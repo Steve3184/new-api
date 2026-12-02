@@ -962,6 +962,14 @@ For commercial licensing, please contact support@quantumnous.com
    * row's heading, through the middle of the stops. Counted in the theme's
    * spacing unit so it holds at every theme scale. */
   --p3-rail: calc(var(--spacing) * 9 + 4px);
+  /* How long a line takes to run from the endpoint to the catalog, to set
+   * off after its nearer neighbor, to pass a row of the catalog and to come
+   * down a turn. A row takes about as long as the line needs to cover it at
+   * the speed it reaches the catalog with, so no line slows at the seam. */
+  --p3-depart: 0.8s;
+  --p3-stagger: 60ms;
+  --p3-row-time: 200ms;
+  --p3-bend-time: 80ms;
 }
 
 @media (min-width: 48rem) {
@@ -1022,11 +1030,59 @@ For commercial licensing, please contact support@quantumnous.com
     both;
 }
 
-/* Lines that share a moment leave one after another, nearest first. */
+/* The request on its way down to the endpoint. */
 .p3-draw-down {
   transform-origin: top;
-  animation: p3-draw-down 0.8s cubic-bezier(0.65, 0, 0.35, 1) both;
-  animation-delay: calc(var(--p3-delay, 0s) + var(--slot, 0) * 60ms);
+  animation: p3-draw-down 0.8s cubic-bezier(0.65, 0, 0.35, 1)
+    var(--p3-delay, 0s) both;
+}
+
+/* Lines leave the endpoint one after another, nearest first, and gather
+ * speed on the way down so they run on into the catalog without a pause. */
+.p3-depart {
+  transform-origin: top;
+  animation: p3-draw-down var(--p3-depart) cubic-bezier(0.4, 0, 1, 1)
+    calc(var(--slot, 0) * var(--p3-stagger)) both;
+}
+
+/* In the catalog a line keeps that speed, a row at a time, until it turns
+ * into its own row. */
+.p3-pass,
+.p3-bend,
+.p3-bend-line {
+  --p3-reach: calc(
+    var(--p3-depart) + var(--slot, 0) * var(--p3-stagger) + var(--p3-row, 0) *
+      var(--p3-row-time)
+  );
+}
+
+.p3-pass {
+  transform-origin: top;
+  animation: p3-draw-down var(--p3-row-time) linear var(--p3-reach) both;
+}
+
+/* A turn is uncovered from the top instead of stretched, so its curve keeps
+ * its shape: the window slides down over the turn while the turn holds. The
+ * extra pixel keeps a turn that sits between pixels from showing at the
+ * window's edge before it is reached. */
+.p3-bend {
+  animation: p3-bend var(--p3-bend-time) linear var(--p3-reach) both;
+}
+
+.p3-bend-line {
+  animation: p3-bend-line var(--p3-bend-time) linear var(--p3-reach) both;
+}
+
+@keyframes p3-bend {
+  from {
+    transform: translate3d(0, calc(-100% - 1px), 0);
+  }
+}
+
+@keyframes p3-bend-line {
+  from {
+    transform: translate3d(0, calc(100% + 1px), 0);
+  }
 }
 
 /* A request on its way to the endpoint. Held while the hero is off screen. */
@@ -1056,11 +1112,17 @@ For commercial licensing, please contact support@quantumnous.com
   animation-play-state: paused;
 }
 
-/* A line of the catalog draws itself out of its turn, then its stops follow
- * one after another. */
+/* A line of the catalog draws itself out of its turn, already moving as it
+ * leaves it, then its stops follow one after another. */
 .p3-rail {
   transform-origin: left;
-  transition: transform 0.9s cubic-bezier(0.65, 0, 0.35, 1);
+  transition: transform 0.9s cubic-bezier(0.4, 0.4, 0.6, 1);
+}
+
+.p3-title {
+  transition:
+    opacity 0.5s ease,
+    transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .p3-stop {
@@ -1095,7 +1157,8 @@ For commercial licensing, please contact support@quantumnous.com
   transform: scaleX(0);
 }
 
-[data-shown='false'] .p3-stop {
+[data-shown='false'] .p3-stop,
+[data-shown='false'] > .p3-title {
   opacity: 0;
   transform: translate3d(0, 6px, 0);
 }
@@ -1107,7 +1170,11 @@ For commercial licensing, please contact support@quantumnous.com
 @media (prefers-reduced-motion: reduce) {
   .p3-rise,
   .p3-pop,
-  .p3-draw-down {
+  .p3-draw-down,
+  .p3-depart,
+  .p3-pass,
+  .p3-bend,
+  .p3-bend-line {
     animation: none !important;
   }
   /* Without its line the tour never moves on, so nothing changes unasked. */
@@ -1118,6 +1185,7 @@ For commercial licensing, please contact support@quantumnous.com
   }
   .p3-rail,
   .p3-stop,
+  .p3-title,
   .p3-end {
     transition: none !important;
     opacity: 1 !important;

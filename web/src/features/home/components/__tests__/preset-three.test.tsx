@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -28,6 +28,7 @@ const state = vi.hoisted(() => ({
   user: null as { id: number } | null,
   slaEnabled: false,
   headerNavModules: undefined as string | undefined,
+  reducedMotion: true,
 }))
 
 // The network is the boundary: what the pricing and platform traffic
@@ -105,7 +106,7 @@ vi.mock('@/stores/auth-store', () => ({
 // jsdom has no IntersectionObserver; every part of the page counts as in view.
 vi.mock('motion/react', () => ({
   useInView: () => true,
-  useReducedMotion: () => true,
+  useReducedMotion: () => state.reducedMotion,
 }))
 
 function renderHome() {
@@ -156,9 +157,11 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   state.user = null
   state.slaEnabled = false
   state.headerNavModules = undefined
+  state.reducedMotion = true
 })
 
 describe('homepage preset three', () => {
@@ -304,6 +307,34 @@ describe('homepage preset three', () => {
     )
     // The pricing page cannot filter by a vendor it only knows by model name.
     expect(within(lineOf('xAI')).queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it('opens a row only once its own line has turned into it when motion is allowed', async () => {
+    state.reducedMotion = false
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    api.getPricing.mockResolvedValue(sevenVendorCatalog())
+
+    renderHome()
+    // The lines set off once the request has reached the endpoint.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000)
+    })
+
+    const first = lineOf('Zeta')
+    const second = lineOf('Eta')
+    expect(first).toHaveAttribute('data-shown', 'false')
+
+    // jsdom runs no CSS animations, so the turn the stylesheet draws last is
+    // told it has finished. Without an AnimationEvent in the environment
+    // React listens for the prefixed event instead.
+    const turn = first.querySelector('.p3-bend')
+    if (!turn) throw new Error('the row has no turn')
+    const arrival =
+      'AnimationEvent' in window ? 'animationend' : 'webkitAnimationEnd'
+    fireEvent(turn, new Event(arrival, { bubbles: true }))
+
+    expect(first).toHaveAttribute('data-shown', 'true')
+    expect(second).toHaveAttribute('data-shown', 'false')
   })
 
   it('draws at most six lines and sums up the vendors left over', async () => {

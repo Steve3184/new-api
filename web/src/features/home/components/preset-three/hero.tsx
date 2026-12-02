@@ -95,7 +95,7 @@ export function PresetThreeHero(props: PresetThreeHeroProps) {
           {LINE_CLASSES.slice(0, props.lineCount).map((line) => (
             <span
               key={line}
-              className={cn(TRACK_CLASS, line, 'p3-draw-down inset-y-0')}
+              className={cn(TRACK_CLASS, line, 'p3-depart inset-y-0')}
             />
           ))}
           <span className='p3-pop border-foreground bg-background absolute top-0 right-[calc(100%_-_var(--p3-x)_-_var(--p3-track)_-_5px)] h-[calc(var(--p3-track)_+_10px)] w-[calc((var(--lines)_-_1)_*_var(--p3-pitch)_+_var(--p3-track)_+_10px)] -translate-y-1/2 rounded-full border-2 transition-[width] duration-500 ease-out [--p3-delay:0.8s]' />
