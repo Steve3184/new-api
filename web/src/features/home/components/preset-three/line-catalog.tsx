@@ -18,8 +18,8 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
 import { ArrowRight } from 'lucide-react'
-import { useInView } from 'motion/react'
-import { useRef } from 'react'
+import { useInView, useReducedMotion } from 'motion/react'
+import { type CSSProperties, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Skeleton } from '@/components/ui/skeleton'
@@ -101,7 +101,12 @@ type LineRowProps = {
 function LineRow(props: LineRowProps) {
   const { t } = useTranslation()
   const ref = useRef<HTMLLIElement>(null)
-  const shown = useInView(ref, { once: true, amount: 0.5 })
+  const inView = useInView(ref, { once: true, amount: 0.5 })
+  const reducedMotion = useReducedMotion() ?? false
+  // The row fills in once its line has come down into it, so a row in view
+  // early waits for its line instead of running ahead of it.
+  const [reached, setReached] = useState(false)
+  const shown = inView && (reached || reducedMotion)
   const models = props.vendor.models
   const count = t('{{count}} models', { count: models.length })
 
@@ -109,6 +114,7 @@ function LineRow(props: LineRowProps) {
     <li
       ref={ref}
       data-shown={shown}
+      style={{ '--p3-row': props.index } as CSSProperties}
       className={cn(
         'group/line relative pb-7 pl-(--p3-gutter) md:pb-8',
         LINE_CLASSES[props.index]
@@ -118,16 +124,19 @@ function LineRow(props: LineRowProps) {
         <span
           key={line}
           aria-hidden='true'
-          className={cn(TRACK_CLASS, line, 'inset-y-0')}
+          className={cn(TRACK_CLASS, line, 'p3-pass inset-y-0')}
         />
       ))}
       <span
         aria-hidden='true'
+        onAnimationEnd={() => setReached(true)}
         className={cn(
-          'absolute top-0 h-[calc(var(--p3-rail)_+_var(--p3-track))] w-(--p3-turn) rounded-bl-[var(--p3-turn)] border-b-[length:var(--p3-track)] border-l-[length:var(--p3-track)] border-[color:var(--line)]',
+          'p3-bend absolute top-0 h-[calc(var(--p3-rail)_+_var(--p3-track))] w-(--p3-turn) overflow-hidden',
           SLOT_LEFT
         )}
-      />
+      >
+        <span className='p3-bend-line absolute inset-0 rounded-bl-[var(--p3-turn)] border-b-[length:var(--p3-track)] border-l-[length:var(--p3-track)] border-[color:var(--line)]' />
+      </span>
       <span
         aria-hidden='true'
         className='p3-rail absolute top-(--p3-rail) right-0 left-[calc(var(--p3-x)_-_var(--slot)_*_var(--p3-pitch)_+_var(--p3-turn))] h-(--p3-track) bg-(--line)'
@@ -137,7 +146,7 @@ function LineRow(props: LineRowProps) {
         className='p3-end absolute top-[calc(var(--p3-rail)_-_4px)] right-0 h-[calc(var(--p3-track)_+_8px)] w-(--p3-track) bg-(--line)'
       />
 
-      <div className='flex h-9 items-center gap-2.5'>
+      <div className='p3-title flex h-9 items-center gap-2.5'>
         <span
           aria-hidden='true'
           className='flex size-5 shrink-0 items-center justify-center'
@@ -216,8 +225,9 @@ export function LineCatalog(props: LineCatalogProps) {
           ))}
         </div>
       ) : (
-        // The rows come in as the lines drawn above reach them.
-        <ul className='p3-rise [--p3-delay:0.7s]'>
+        // The lines drawn above run on down through the rows, and each row
+        // comes in as its line turns into it.
+        <ul>
           {props.lines.map((vendor, index) => (
             <LineRow
               key={vendor.name}
