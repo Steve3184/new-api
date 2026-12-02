@@ -210,6 +210,27 @@ describe('subscription groups in the model square', () => {
     expect(await within(block).findByText('Your plan ≈0.27x')).toBeVisible()
   })
 
+  it('values a granted plan without a paid price at its tier list price', async () => {
+    useAuthStore.getState().auth.setUser({ id: 1, username: 'u', role: 1 })
+    // Admin, redemption and support grants record a paid price of 0.
+    selfSubscriptions = [
+      {
+        subscription: {
+          plan_id: 7,
+          multiplier: 3,
+          price_amount: 0,
+          amount_total: 180 * QUOTA_PER_UNIT,
+        },
+      },
+    ]
+    renderDetails()
+
+    const block = screen.getByRole('region', {
+      name: 'Subscription plan groups',
+    })
+    expect(await within(block).findByText('Your plan ≈0.25x')).toBeVisible()
+  })
+
   it('shows credit usage only when no plan tier is computable', () => {
     renderDetails([{ ...goPlan, quota_reset_period: 'monthly' }])
 

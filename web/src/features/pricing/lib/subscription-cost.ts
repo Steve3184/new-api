@@ -61,7 +61,7 @@ export type SubscriptionGroupCost = {
 export type OwnSubscriptionInput = {
   plan_id: number
   multiplier?: number
-  /** Price actually paid; null or absent when unknown. */
+  /** Price actually paid; null, absent or 0 when unknown or granted. */
   price_amount?: number | null
   /** Credits of the subscription in quota units. */
   amount_total: number
@@ -146,9 +146,12 @@ export function getSubscriptionGroupCost(params: {
       subscription.amount_total > 0
         ? subscription.amount_total
         : plan.total_amount * multiplier
+    // Admin, redemption and support grants record a paid price of 0, so a
+    // missing or zero price falls back to the list price of the tier.
     const priceAmount =
       typeof subscription.price_amount === 'number' &&
-      Number.isFinite(subscription.price_amount)
+      Number.isFinite(subscription.price_amount) &&
+      subscription.price_amount > 0
         ? subscription.price_amount
         : getPlanTiers(plan).find((tier) => tier.multiplier === multiplier)
             ?.price_amount
