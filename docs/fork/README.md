@@ -1841,6 +1841,21 @@ bucket. The default allows 60 requests per 20 minutes, avoiding failures caused
 by a busy shared IP or unrelated critical-operation traffic. Override it with
 `REDEMPTION_RATE_LIMIT` and `REDEMPTION_RATE_LIMIT_DURATION`.
 
+Session renewal (`/api/user/auth/refresh`) uses the independent per-IP `AR`
+bucket. Every console tab renews on load and whenever its 15-minute access
+token expires, so sharing `CT` let an open console use up the allowance a
+payment needed. Renewal stays keyed by IP because it runs before the user is
+known; refresh tokens are 64 random characters and rotate on every renewal.
+
+Payments use two per-user buckets. `UC:payment-quote` covers subscription
+payment and upgrade quotes and the redemption-code purchase amount; the
+purchase dialog quotes every enabled payment method each time it opens.
+`UC:payment` covers creating top-up, subscription, extra-credit, upgrade, and
+redemption-code payments, balance pay, and the auto-renew switch. Keying them
+to the user means a shared office or carrier IP no longer limits everyone
+behind it, and quoting can no longer block paying. The purchase dialog also
+keeps a quote for five minutes, so reopening a plan does not quote again.
+
 The default deployment values are intentionally modestly more permissive while
 preserving IP-based brute-force protection and the existing captcha checks:
 
@@ -1854,10 +1869,16 @@ preserving IP-based brute-force protection and the existing captcha checks:
 | `OAUTH_RATE_LIMIT_DURATION` | `600` | OAuth window in seconds |
 | `REDEMPTION_RATE_LIMIT` | `60` | Redemption requests per authenticated user |
 | `REDEMPTION_RATE_LIMIT_DURATION` | `1200` | Redemption window in seconds |
+| `AUTH_REFRESH_RATE_LIMIT` | `120` | Session renewals per client IP |
+| `AUTH_REFRESH_RATE_LIMIT_DURATION` | `600` | Session renewal window in seconds |
+| `PAYMENT_QUOTE_RATE_LIMIT` | `120` | Payment quotes per authenticated user |
+| `PAYMENT_QUOTE_RATE_LIMIT_DURATION` | `600` | Payment quote window in seconds |
+| `PAYMENT_RATE_LIMIT` | `30` | Payment requests per authenticated user |
+| `PAYMENT_RATE_LIMIT_DURATION` | `1200` | Payment window in seconds |
 
 `CRITICAL_RATE_LIMIT_ENABLE=false` still disables all dedicated buckets and
 the existing `CT` bucket. Keep it enabled for public deployments. Docker
-Compose operators can override the six values through the service `environment`
+Compose operators can override these values through the service `environment`
 section; the example entries are included in `docker-compose.yml`. The global
 API limit and the two-per-30-second email-verification limit remain unchanged.
 
@@ -1869,6 +1890,8 @@ Files:
 - `middleware/rate_limit_test.go`
 - `router/api-router.go`
 - `docker-compose.yml`
+- `web/src/features/subscriptions/components/dialogs/subscription-purchase-dialog.tsx`
+- `web/src/features/subscriptions/components/dialogs/__tests__/purchase-payment.test.tsx`
 
 ## Global upstream error rewriting
 

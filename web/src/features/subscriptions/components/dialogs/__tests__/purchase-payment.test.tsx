@@ -274,6 +274,45 @@ describe('subscription payment selection', () => {
     )
   })
 
+  test('reopening the dialog for the same plan reuses its quotes instead of quoting every method again', async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const dialog = (open: boolean) => (
+      <QueryClientProvider client={client}>
+        <SubscriptionPurchaseDialog
+          open={open}
+          onOpenChange={vi.fn()}
+          plan={{ plan }}
+          userQuota={999999999}
+          enableOnlineTopUp
+          enableStripe
+          epayMethods={[
+            { type: 'alipay', name: 'Alipay', gateway: 'custom', fee: 1 },
+          ]}
+        />
+      </QueryClientProvider>
+    )
+    const view = render(dialog(true))
+    await waitFor(() =>
+      expect(quoteSubscriptionPayment).toHaveBeenCalledTimes(2)
+    )
+    await waitFor(() =>
+      expect(
+        client.isFetching({ queryKey: ['subscription-payment-quote'] })
+      ).toBe(0)
+    )
+
+    view.rerender(dialog(false))
+    view.rerender(dialog(true))
+
+    expect(await screen.findByRole('button', { name: 'Stripe' })).toBeEnabled()
+    expect(
+      client.isFetching({ queryKey: ['subscription-payment-quote'] })
+    ).toBe(0)
+    expect(quoteSubscriptionPayment).toHaveBeenCalledTimes(2)
+  })
+
   test('offers balance auto-renewal only when the plan allows it and sends the choice', async () => {
     const view = renderPurchase()
     await screen.findByRole('dialog')

@@ -192,6 +192,11 @@ export function SubscriptionPurchaseDialog(props: Props) {
         },
         enabled: props.open && !!props.plan,
         retry: false,
+        // Every enabled method is quoted each time the dialog opens, and the
+        // server counts quotes against a per-user limit. A visitor comparing
+        // plans reopens the same one, so keep its quotes for a while; the
+        // amount charged is still worked out by the server when paying.
+        staleTime: 5 * 60 * 1000,
       }
     }),
   })

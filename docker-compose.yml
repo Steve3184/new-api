@@ -52,6 +52,12 @@ services:
 #      - OAUTH_RATE_LIMIT_DURATION=600  # OAuth 限流窗口，单位秒 (OAuth rate-limit window in seconds)
 #      - REDEMPTION_RATE_LIMIT=60  # 单用户兑换请求次数 (per-user redemption request limit)
 #      - REDEMPTION_RATE_LIMIT_DURATION=1200  # 兑换限流窗口，单位秒 (redemption rate-limit window in seconds)
+#      - AUTH_REFRESH_RATE_LIMIT=120  # 单 IP 的登录续期次数 (per-IP session renewal requests)
+#      - AUTH_REFRESH_RATE_LIMIT_DURATION=600  # 登录续期限流窗口，单位秒 (session renewal rate-limit window in seconds)
+#      - PAYMENT_QUOTE_RATE_LIMIT=120  # 单用户的套餐、升级和兑换码购买报价次数 (per-user subscription, upgrade and code purchase quotes)
+#      - PAYMENT_QUOTE_RATE_LIMIT_DURATION=600  # 报价限流窗口，单位秒 (quote rate-limit window in seconds)
+#      - PAYMENT_RATE_LIMIT=30  # 单用户的付款、套餐升级、续费设置和加购请求次数 (per-user payment, upgrade, renewal setting and extra-credit requests)
+#      - PAYMENT_RATE_LIMIT_DURATION=1200  # 付款限流窗口，单位秒 (payment rate-limit window in seconds)
 #      - USER_SESSION_ACTIVE_LIMIT=50
 #      - USER_SESSION_ISSUANCE_LIMIT=100
 #      - USER_SESSION_ISSUANCE_WINDOW_SECONDS=86400  # 不得大于 revoked 保留期 (must not exceed revoked retention)
