@@ -39,10 +39,11 @@ func Distribute() func(c *gin.Context) {
 				service.RecordRequestPolicyTermination(c, types.NewErrorWithStatusCode(errors.New("request rejected"), types.ErrorCodeInvalidRequest, c.Writer.Status(), types.ErrOptionWithSkipRetry()))
 			}
 		}()
+		requestPath := common.NormalizeRelayPath(c.Request.URL.Path)
 		constraints := service.GetChannelConstraints(c)
 		constraints.AddFilter(taskdto.ChannelFilter{
 			Kind:        taskdto.FilterRequestPath,
-			RequestPath: canonicalRelayPath(c.Request.URL.Path),
+			RequestPath: requestPath,
 		})
 		service.AppendTaskPluginIdentityFilter(c, c.GetString("expected_task_plugin_key"))
 		modelRequest, shouldSelectChannel, err := getModelRequest(c)
@@ -112,7 +113,7 @@ func Distribute() func(c *gin.Context) {
 					Ctx:         c,
 					ModelName:   modelRequest.Model,
 					TokenGroup:  usingGroup,
-					RequestPath: canonicalRelayPath(c.Request.URL.Path),
+					RequestPath: requestPath,
 					Retry:       common.GetPointer(0),
 				}
 				channel, _, selectErr = service.SelectChannelForRequest(c, modelRequest.Model, retryParam)
@@ -268,13 +269,6 @@ func pinnedEndpointCandidateForChannel(c *gin.Context, channel *model.Channel, e
 		}
 	}
 	return selected, expectedOwned && selected >= 0
-}
-
-func canonicalRelayPath(path string) string {
-	if strings.HasPrefix(path, "/pg/") {
-		return "/v1/" + strings.TrimPrefix(path, "/pg/")
-	}
-	return path
 }
 
 // getModelFromRequest 从请求中读取模型信息
@@ -441,7 +435,7 @@ func getModelRequest(c *gin.Context) (*ModelRequest, bool, error) {
 	var modelRequest ModelRequest
 	shouldSelectChannel := true
 	var err error
-	relayPath := canonicalRelayPath(c.Request.URL.Path)
+	relayPath := common.NormalizeRelayPath(c.Request.URL.Path)
 	if modelName := c.GetString("resolved_task_model"); modelName != "" {
 		modelRequest.Model = modelName
 	} else if strings.HasPrefix(relayPath, "/v1/ai/") {
