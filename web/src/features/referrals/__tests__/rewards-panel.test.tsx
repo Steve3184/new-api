@@ -29,6 +29,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { api } from '@/lib/api'
 
 import type { ReferralData } from '../api'
+import { Referrals } from '../index'
 import { ReferralRewardsPanel } from '../rewards-panel'
 
 const data: ReferralData = {
@@ -119,10 +120,73 @@ test('admin reversal requires a reason and submits only after confirmation', asy
   view.client.clear()
 })
 
+test('referral management page puts page size and paging in the page footer outside the rewards section', async () => {
+  const get = vi.spyOn(api, 'get').mockResolvedValue({
+    data: { success: true, data: { ...data, total: 45 } },
+  })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const view = render(
+    <QueryClientProvider client={client}>
+      <Referrals />
+    </QueryClientProvider>
+  )
+  const section = await screen.findByRole('region', {
+    name: 'Referral rewards',
+  })
+  const pageSize = await screen.findByText('Rows per page')
+  expect(section).not.toContainElement(pageSize)
+  fireEvent.click(screen.getByRole('button', { name: 'Go to next page' }))
+  await waitFor(() =>
+    expect(get).toHaveBeenLastCalledWith(
+      '/api/user/referral-rewards',
+      expect.objectContaining({
+        params: expect.objectContaining({ p: 2, page_size: 20 }),
+      })
+    )
+  )
+  view.unmount()
+  client.clear()
+})
+
+test('admin ID search applies on Enter from the first page and reset clears it', async () => {
+  const get = vi
+    .spyOn(api, 'get')
+    .mockResolvedValue({ data: { success: true, data } })
+  const view = renderPanel(true)
+  const inviter = await screen.findByRole('spinbutton', { name: 'Inviter ID' })
+  fireEvent.change(inviter, { target: { value: '1203' } })
+  fireEvent.keyDown(inviter, { key: 'Enter' })
+  await waitFor(() =>
+    expect(get).toHaveBeenLastCalledWith(
+      '/api/user/referral-rewards',
+      expect.objectContaining({
+        params: expect.objectContaining({ p: 1, inviter_id: '1203' }),
+      })
+    )
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
+  expect(inviter).toHaveValue(null)
+  await waitFor(() =>
+    expect(get).toHaveBeenLastCalledWith(
+      '/api/user/referral-rewards',
+      expect.objectContaining({
+        params: expect.objectContaining({ inviter_id: '' }),
+      })
+    )
+  )
+  view.unmount()
+  view.client.clear()
+})
+
 test('empty rewards show an empty state and API failure exposes retry', async () => {
   vi.spyOn(api, 'get')
     .mockResolvedValueOnce({
-      data: { success: true, data: { ...data, items: [], total: 0, summary: null } },
+      data: {
+        success: true,
+        data: { ...data, items: [], total: 0, summary: null },
+      },
     })
     .mockRejectedValue(new Error('unavailable'))
   const view = renderPanel()
