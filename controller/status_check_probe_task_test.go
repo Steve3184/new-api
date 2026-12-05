@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/perf_metrics_setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -438,4 +439,171 @@ func TestStatusCheckFlexibleProbeGroupsSkipsDegradationGroups(t *testing.T) {
 
 	common.StatusCheckDegradationMode = `{"groups":{"default":{"enabled":false,"models":[{"model":"gpt-5","effort":"high"}]}}}`
 	assert.Len(t, statusCheckFlexibleProbeGroups(), 1)
+}
+
+func TestRunStatusCheckProbeTaskProbesBeforeTheIdleWindowLapsesUntilTheNextRun(t *testing.T) {
+	tests := []struct {
+		name        string
+		lastProbe   time.Duration
+		wantTested  int
+		wantSkipped int
+	}{
+		// The next run starts about 90 seconds later, past the 5-minute window.
+		{name: "window lapses before the next run", lastProbe: 4*time.Minute + 30*time.Second, wantTested: 1},
+		{name: "window still open at the next run", lastProbe: 3 * time.Minute, wantSkipped: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db := setupModelListControllerTestDB(t)
+			require.NoError(t, db.AutoMigrate(&model.StatusCheckProbeState{}))
+
+			previousGroups := common.StatusCheckGroups
+			previousFlexibleMode := common.StatusCheckFlexibleMode
+			previousProbeTest := runStatusCheckProbeChannelTest
+			common.StatusCheckGroups = `["default"]`
+			common.StatusCheckFlexibleMode = `{"groups":{"default":{"enabled":true,"idle_minutes":5,"max_consecutive_probes":0}}}`
+			runStatusCheckProbeChannelTest = func(context.Context, *model.Channel, int, string, string, bool) testResult {
+				return testResult{}
+			}
+			statusCheckProbeLastRunAt.Store(0)
+			t.Cleanup(func() {
+				common.StatusCheckGroups = previousGroups
+				common.StatusCheckFlexibleMode = previousFlexibleMode
+				runStatusCheckProbeChannelTest = previousProbeTest
+			})
+
+			require.NoError(t, db.Create(&model.User{
+				Username: "status-probe-window-root",
+				Password: "unused",
+				Role:     common.RoleRootUser,
+				Status:   common.UserStatusEnabled,
+				Group:    "default",
+			}).Error)
+			require.NoError(t, db.Create(&model.Channel{
+				Name:   "status-probe-window-channel",
+				Key:    "status-probe-window-key",
+				Group:  "default",
+				Status: common.ChannelStatusEnabled,
+			}).Error)
+			require.NoError(t, db.Create(&model.StatusCheckProbeState{
+				Group:       "default",
+				LastProbeAt: time.Now().Add(-tt.lastProbe).Unix(),
+			}).Error)
+
+			summary, err := runStatusCheckProbeTask(context.Background())
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantTested, summary.Tested)
+			assert.Equal(t, tt.wantSkipped, summary.SkippedRecent)
+		})
+	}
+}
+
+func TestRunStatusCheckProbeTaskDoesNotMakeGroupsWaitForASlowProbe(t *testing.T) {
+	db := setupModelListControllerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.StatusCheckProbeState{}))
+
+	previousGroups := common.StatusCheckGroups
+	previousFlexibleMode := common.StatusCheckFlexibleMode
+	previousProbeTest := runStatusCheckProbeChannelTest
+	common.StatusCheckGroups = `["vip","default"]`
+	common.StatusCheckFlexibleMode = `{"groups":{"vip":{"enabled":true,"idle_minutes":1,"max_consecutive_probes":0},"default":{"enabled":true,"idle_minutes":1,"max_consecutive_probes":0}}}`
+	fastProbed := make(chan struct{})
+	slowWaited := true
+	runStatusCheckProbeChannelTest = func(_ context.Context, channel *model.Channel, _ int, _ string, _ string, _ bool) testResult {
+		if channel.Group == "default" {
+			close(fastProbed)
+			return testResult{}
+		}
+		// The slow group's probe only returns once the fast group was probed.
+		select {
+		case <-fastProbed:
+		case <-time.After(5 * time.Second):
+			slowWaited = false
+		}
+		return testResult{}
+	}
+	statusCheckProbeLastRunAt.Store(0)
+	t.Cleanup(func() {
+		common.StatusCheckGroups = previousGroups
+		common.StatusCheckFlexibleMode = previousFlexibleMode
+		runStatusCheckProbeChannelTest = previousProbeTest
+	})
+
+	require.NoError(t, db.Create(&model.User{
+		Username: "status-probe-parallel-root",
+		Password: "unused",
+		Role:     common.RoleRootUser,
+		Status:   common.UserStatusEnabled,
+		Group:    "default",
+	}).Error)
+	// "vip" is listed first, so a run that probed one group at a time would
+	// reach "default" only after the slow probe.
+	for _, group := range []string{"vip", "default"} {
+		require.NoError(t, db.Create(&model.Channel{
+			Name:   group + "-channel",
+			Key:    group + "-key",
+			Group:  group,
+			Status: common.ChannelStatusEnabled,
+		}).Error)
+		require.NoError(t, db.Create(&model.StatusCheckProbeState{
+			Group:       group,
+			LastProbeAt: time.Now().Add(-2 * time.Minute).Unix(),
+		}).Error)
+	}
+
+	summary, err := runStatusCheckProbeTask(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 2, summary.Succeeded)
+	assert.True(t, slowWaited, "the fast group was not probed while the slow probe was in flight")
+}
+
+func TestRunStatusCheckProbeTaskRecordsAGroupWithoutChannelsAsDown(t *testing.T) {
+	db := setupModelListControllerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.StatusCheckProbeState{}, &model.PerfMetric{}))
+
+	previousGroups := common.StatusCheckGroups
+	previousFlexibleMode := common.StatusCheckFlexibleMode
+	previousMemoryCache := common.MemoryCacheEnabled
+	previousRatios := ratio_setting.GroupRatio2JSONString()
+	common.StatusCheckGroups = `["status-no-channel"]`
+	common.StatusCheckFlexibleMode = `{"groups":{"status-no-channel":{"enabled":true,"idle_minutes":1,"max_consecutive_probes":0,"model":"probe-model"}}}`
+	common.MemoryCacheEnabled = false
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"status-no-channel":1}`))
+	statusCheckProbeLastRunAt.Store(0)
+	t.Cleanup(func() {
+		common.StatusCheckGroups = previousGroups
+		common.StatusCheckFlexibleMode = previousFlexibleMode
+		common.MemoryCacheEnabled = previousMemoryCache
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousRatios))
+	})
+
+	require.NoError(t, db.Create(&model.User{
+		Username: "status-probe-no-channel-root",
+		Password: "unused",
+		Role:     common.RoleRootUser,
+		Status:   common.UserStatusEnabled,
+		Group:    "default",
+	}).Error)
+	lastProbeAt := time.Now().Add(-2 * time.Minute).Unix()
+	require.NoError(t, db.Create(&model.StatusCheckProbeState{
+		Group:       "status-no-channel",
+		LastProbeAt: lastProbeAt,
+	}).Error)
+
+	summary, err := runStatusCheckProbeTask(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 1, summary.NoChannel)
+	assert.Zero(t, summary.Tested)
+
+	result, err := perfmetrics.QueryStatus(24, []string{"status-no-channel"}, nil)
+	require.NoError(t, err)
+	require.Len(t, result.Groups, 1)
+	assert.Equal(t, int64(1), result.Groups[0].RequestCount)
+	assert.Zero(t, result.Groups[0].Availability)
+
+	// The miss counts as a probe, so the group waits out its idle window
+	// instead of being retried on every run.
+	var state model.StatusCheckProbeState
+	require.NoError(t, db.First(&state, "`group` = ?", "status-no-channel").Error)
+	assert.Greater(t, state.LastProbeAt, lastProbeAt)
 }
