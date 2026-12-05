@@ -2,35 +2,61 @@ package controller
 
 import (
 	"context"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/bytedance/gopkg/util/gopool"
 )
 
 type statusCheckProbeTaskSummary struct {
-	Initialized      int `json:"initialized"`
-	SkippedRecent    int `json:"skipped_recent"`
-	SkippedBackoff   int `json:"skipped_backoff"`
-	SkippedNoChannel int `json:"skipped_no_channel"`
-	Tested           int `json:"tested"`
-	Succeeded        int `json:"succeeded"`
-	Failed           int `json:"failed"`
+	Initialized    int `json:"initialized"`
+	SkippedRecent  int `json:"skipped_recent"`
+	SkippedBackoff int `json:"skipped_backoff"`
+	NoChannel      int `json:"no_channel"`
+	Tested         int `json:"tested"`
+	Succeeded      int `json:"succeeded"`
+	Failed         int `json:"failed"`
 }
 
+// statusCheckProbeOutcome is what one group's probe came to. tested is false
+// when no channel could serve the probe.
+type statusCheckProbeOutcome struct {
+	tested  bool
+	success bool
+	err     error
+}
+
+const (
+	// statusCheckProbeRunSpacing is the soonest one run follows another: the
+	// handler interval plus the scheduler and runner wake-ups.
+	statusCheckProbeRunSpacing = 90 * time.Second
+	// statusCheckProbeConcurrency bounds how many groups are probed at once.
+	statusCheckProbeConcurrency = 8
+)
+
 var runStatusCheckProbeChannelTest = testChannel
+
+// statusCheckProbeLastRunAt is when this instance last started a run.
+var statusCheckProbeLastRunAt atomic.Int64
 
 // runStatusCheckProbeTask performs at most one no-charge channel test for each
 // explicitly configured group. A real relay request resets that group's probe
 // streak; otherwise MaxConsecutiveProbes bounds the recurring spend, unless the
-// group runs continuous monitoring.
+// group runs continuous monitoring. Due groups are probed side by side, so a
+// slow or failing group never delays the others.
 func runStatusCheckProbeTask(ctx context.Context) (statusCheckProbeTaskSummary, error) {
 	summary := statusCheckProbeTaskSummary{}
 	groups := statusCheckFlexibleProbeGroups()
 	if len(groups) == 0 {
 		return summary, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 
 	groupNames := make([]string, 0, len(groups))
@@ -42,16 +68,30 @@ func runStatusCheckProbeTask(ctx context.Context) (statusCheckProbeTaskSummary, 
 		return summary, err
 	}
 	now := time.Now().Unix()
+	// A group gets one look per run. Waiting until its idle window has fully
+	// passed would therefore probe it a run late every time, and a status
+	// bucket as long as the window would regularly stay empty. So a group is
+	// probed as soon as the next run would come too late, judged by how long
+	// this run took to come around. After another instance's turn that
+	// estimate is too long and errs towards probing one run early.
+	runSpacing := int64(statusCheckProbeRunSpacing.Seconds())
+	if previousRunAt := statusCheckProbeLastRunAt.Swap(now); previousRunAt > 0 {
+		runSpacing = max(runSpacing, now-previousRunAt)
+	}
 
+	var probes sync.WaitGroup
+	outcomes := make(chan statusCheckProbeOutcome, len(groups))
+	slots := make(chan struct{}, statusCheckProbeConcurrency)
+	testUserID := 0
 	for _, probeGroup := range groups {
 		group := probeGroup.Group
-		if ctx != nil && ctx.Err() != nil {
-			return summary, ctx.Err()
+		if err = ctx.Err(); err != nil {
+			break
 		}
 		state, exists := states[group]
 		if !exists {
-			if err := model.InitializeStatusCheckProbeState(group, now); err != nil {
-				return summary, err
+			if err = model.InitializeStatusCheckProbeState(group, now); err != nil {
+				break
 			}
 			summary.Initialized++
 			continue
@@ -59,16 +99,13 @@ func runStatusCheckProbeTask(ctx context.Context) (statusCheckProbeTaskSummary, 
 
 		lastPassiveAt := perfmetrics.LatestStatusCheckPassiveActivity(group, state.LastPassiveAt)
 		if lastPassiveAt > state.LastPassiveAt {
-			if err := model.TouchStatusCheckProbePassiveActivity(group, lastPassiveAt); err != nil {
-				return summary, err
+			if err = model.TouchStatusCheckProbePassiveActivity(group, lastPassiveAt); err != nil {
+				break
 			}
 			state.LastPassiveAt = lastPassiveAt
 		}
-		lastActivityAt := state.LastProbeAt
-		if lastPassiveAt > lastActivityAt {
-			lastActivityAt = lastPassiveAt
-		}
-		if now-lastActivityAt < int64(probeGroup.Config.IdleMinutes)*60 {
+		lastActivityAt := max(state.LastProbeAt, lastPassiveAt)
+		if now-lastActivityAt+runSpacing < int64(probeGroup.Config.IdleMinutes)*60 {
 			summary.SkippedRecent++
 			continue
 		}
@@ -82,35 +119,70 @@ func runStatusCheckProbeTask(ctx context.Context) (statusCheckProbeTaskSummary, 
 			continue
 		}
 
-		testUserID, err := resolveChannelTestUserID(nil)
-		if err != nil {
-			return summary, err
+		if testUserID == 0 {
+			if testUserID, err = resolveChannelTestUserID(nil); err != nil {
+				break
+			}
 		}
-		startedAt := time.Now()
-		result, _, tested, err := runStatusCheckProbeChain(group, probeGroup.Config.Model, func(channel *model.Channel) testResult {
-			return runStatusCheckProbeChannelTest(ctx, channel, testUserID, probeGroup.Config.Model, "", shouldUseStreamForAutomaticChannelTest(channel))
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+		}
+		if err = ctx.Err(); err != nil {
+			break
+		}
+		probes.Add(1)
+		gopool.Go(func() {
+			defer probes.Done()
+			defer func() { <-slots }()
+			outcomes <- probeStatusCheckGroup(ctx, probeGroup, testUserID)
 		})
-		if err != nil {
-			return summary, err
-		}
-		if !tested {
-			summary.SkippedNoChannel++
+	}
+	probes.Wait()
+	close(outcomes)
+
+	for outcome := range outcomes {
+		if outcome.err != nil {
+			if err == nil {
+				err = outcome.err
+			}
 			continue
 		}
-		latencyMs := time.Since(startedAt).Milliseconds()
-		success := result.localErr == nil && result.newAPIError == nil
-		perfmetrics.RecordStatusCheckProbe(group, latencyMs, success)
-		if err := model.RecordStatusCheckProbeResult(group, time.Now().Unix()); err != nil {
-			return summary, err
-		}
-		summary.Tested++
-		if success {
+		switch {
+		case !outcome.tested:
+			summary.NoChannel++
+		case outcome.success:
+			summary.Tested++
 			summary.Succeeded++
-		} else {
+		default:
+			summary.Tested++
 			summary.Failed++
 		}
 	}
-	return summary, nil
+	return summary, err
+}
+
+// probeStatusCheckGroup runs one group's probe chain and records its outcome.
+// The idle window restarts when the probe starts, so a long probe does not
+// push back the next one. A group that no channel can serve is recorded as
+// down, because a request to it fails the same way; leaving its bucket empty
+// would show an outage as a group without requests.
+func probeStatusCheckGroup(ctx context.Context, probeGroup statusCheckFlexibleProbeGroup, testUserID int) statusCheckProbeOutcome {
+	startedAt := time.Now()
+	result, _, tested, err := runStatusCheckProbeChain(probeGroup.Group, probeGroup.Config.Model, func(channel *model.Channel) testResult {
+		return runStatusCheckProbeChannelTest(ctx, channel, testUserID, probeGroup.Config.Model, "", shouldUseStreamForAutomaticChannelTest(channel))
+	})
+	if err != nil {
+		return statusCheckProbeOutcome{err: err}
+	}
+	success := tested && result.localErr == nil && result.newAPIError == nil
+	latencyMs := int64(0)
+	if tested {
+		latencyMs = time.Since(startedAt).Milliseconds()
+	}
+	perfmetrics.RecordStatusCheckProbe(probeGroup.Group, latencyMs, success)
+	err = model.RecordStatusCheckProbeResult(probeGroup.Group, startedAt.Unix())
+	return statusCheckProbeOutcome{tested: tested, success: success, err: err}
 }
 
 // runStatusCheckProbeChain tests channels the way a relay request retries
