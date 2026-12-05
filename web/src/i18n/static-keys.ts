@@ -864,6 +864,8 @@ export const STATIC_I18N_KEYS = [
   'Channel priorities changed. Refresh and try again.',
   'Invalid channel priority move',
   'Channel priority is outside the sortable range',
+  'Daily token usage by model across the last 7 days',
+  'Token share by model author across the last 7 days',
   'Not degraded',
   'Model degraded',
   'Check failed',

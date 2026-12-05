@@ -21,70 +21,26 @@ import { PieChart } from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { toIntlLocale } from '@/i18n/languages'
 import { useChartTheme } from '@/lib/use-chart-theme'
+import { cn } from '@/lib/utils'
 import { VCHART_OPTION } from '@/lib/vchart'
 
-import { formatShare, formatTokens } from '../lib/format'
+import { RANKED_GRID_CLASS, RANKED_ROW_CLASS } from '../constants'
+import { formatBucketLabel, formatShare, formatTokens } from '../lib/format'
+import { OTHERS_SERIES } from '../lib/history'
+import { buildVendorColourMap } from '../lib/vendor-colours'
 import type { RankingPeriod, VendorRanking, VendorShareSeries } from '../types'
+import { ChartLegend } from './chart-legend'
 import { VendorLink } from './entity-links'
+import { GrowthText } from './growth-text'
+import { ShareBar } from './share-bar'
 
 const PERIOD_DESCRIPTIONS: Record<RankingPeriod, string> = {
   today: 'Token share by model author across the last 24 hours',
-  week: 'Token share by model author across the past few weeks',
+  week: 'Token share by model author across the last 7 days',
   month: 'Token share by model author across the past month',
   year: 'Token share by model author across the past year',
-}
-
-/** Stable colour palette for vendors, used in both the share chart and the
- * legend dots. Falls back to a neutral palette for unknown vendors so that
- * future additions still render. */
-const VENDOR_COLOURS: Record<string, string> = {
-  OpenAI: '#10a37f',
-  Anthropic: '#d97757',
-  Google: '#4285f4',
-  DeepSeek: '#7c5cff',
-  Alibaba: '#ff9900',
-  xAI: '#1f2937',
-  Meta: '#1877f2',
-  Moonshot: '#ec4899',
-  Zhipu: '#06b6d4',
-  Mistral: '#ff7000',
-  ByteDance: '#3b82f6',
-  Tencent: '#22c55e',
-  MiniMax: '#a855f7',
-  Cohere: '#fb923c',
-  Baidu: '#ef4444',
-  Others: '#94a3b8',
-}
-
-const FALLBACK_PALETTE = [
-  '#0ea5e9',
-  '#22c55e',
-  '#a855f7',
-  '#f97316',
-  '#14b8a6',
-  '#eab308',
-  '#ec4899',
-  '#84cc16',
-  '#6366f1',
-  '#10b981',
-  '#f43f5e',
-  '#0891b2',
-  '#94a3b8',
-]
-
-function buildVendorColourMap(names: string[]): Record<string, string> {
-  const result: Record<string, string> = {}
-  let fallbackIdx = 0
-  for (const name of names) {
-    if (VENDOR_COLOURS[name]) {
-      result[name] = VENDOR_COLOURS[name]
-    } else {
-      result[name] = FALLBACK_PALETTE[fallbackIdx % FALLBACK_PALETTE.length]
-      fallbackIdx += 1
-    }
-  }
-  return result
 }
 
 const MAX_VENDORS_IN_LIST = 12
@@ -97,11 +53,12 @@ type MarketShareSectionProps = {
 
 /**
  * Combined "Market Share" card: a 100%-stacked bar chart showing each
- * vendor's slice of total token volume, paired below with a two-column
- * vendor list.
+ * vendor's slice of total token volume, above the ranked vendor table. A
+ * vendor the chart sums into "Others" keeps a neutral bar in the table.
  */
 export function MarketShareSection(props: MarketShareSectionProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const { resolvedTheme, themeReady } = useChartTheme()
   const chartTextColor =
     resolvedTheme === 'dark'
@@ -113,9 +70,14 @@ export function MarketShareSection(props: MarketShareSectionProps) {
       : 'rgba(15, 23, 42, 0.12)'
 
   const colourMap = useMemo(
-    () => buildVendorColourMap(props.history.vendors.map((v) => v.name)),
-    [props.history]
+    () =>
+      buildVendorColourMap(
+        props.history.vendors.map((v) => v.name),
+        resolvedTheme === 'dark' ? 'dark' : 'light'
+      ),
+    [props.history, resolvedTheme]
   )
+  const othersLabel = t('Other')
 
   const orderedPoints = useMemo(() => {
     const order = new Map(
@@ -130,20 +92,39 @@ export function MarketShareSection(props: MarketShareSectionProps) {
 
   const spec = useMemo(() => {
     if (orderedPoints.length === 0) return null
+    const seriesName = (name: string) =>
+      name === OTHERS_SERIES ? othersLabel : name
     return {
       type: 'bar' as const,
-      data: [{ id: 'vendor-share', values: orderedPoints }],
-      xField: 'label',
+      data: [
+        {
+          id: 'vendor-share',
+          values: orderedPoints.map((point) => ({
+            ...point,
+            vendor: seriesName(point.vendor),
+          })),
+        },
+      ],
+      xField: 'ts',
       yField: 'share',
       seriesField: 'vendor',
       stack: true,
       paddingInner: 0.12,
       legends: { visible: false },
-      color: { specified: colourMap },
+      color: {
+        specified: Object.fromEntries(
+          Object.entries(colourMap).map(([name, colour]) => [
+            seriesName(name),
+            colour,
+          ])
+        ),
+      },
       axes: [
         {
           orient: 'bottom',
           label: {
+            formatMethod: (val: number | string) =>
+              formatBucketLabel(String(val), props.period, locale, String(val)),
             style: { fill: chartTextColor, fontSize: 10 },
             autoHide: true,
             autoLimit: true,
@@ -179,7 +160,12 @@ export function MarketShareSection(props: MarketShareSectionProps) {
         dimension: {
           title: {
             value: (datum: Record<string, unknown>) =>
-              String(datum?.label ?? ''),
+              formatBucketLabel(
+                String(datum?.ts ?? ''),
+                props.period,
+                locale,
+                String(datum?.label ?? '')
+              ),
           },
           content: [
             {
@@ -204,12 +190,17 @@ export function MarketShareSection(props: MarketShareSectionProps) {
       },
       animationAppear: { duration: 500 },
     }
-  }, [chartGridColor, chartTextColor, colourMap, orderedPoints])
+  }, [
+    chartGridColor,
+    chartTextColor,
+    colourMap,
+    locale,
+    orderedPoints,
+    othersLabel,
+    props.period,
+  ])
 
   const visible = props.rows.slice(0, MAX_VENDORS_IN_LIST)
-  const half = Math.ceil(visible.length / 2)
-  const left = visible.slice(0, half)
-  const right = visible.slice(half)
 
   return (
     <section className='bg-card overflow-hidden rounded-lg border'>
@@ -242,6 +233,12 @@ export function MarketShareSection(props: MarketShareSectionProps) {
             </div>
           )}
         </div>
+        <ChartLegend
+          items={props.history.vendors.map((vendor) => ({
+            name: vendor.name === OTHERS_SERIES ? othersLabel : vendor.name,
+            colour: colourMap[vendor.name],
+          }))}
+        />
       </div>
 
       {/* Vendor list block ----------------------------------------------- */}
@@ -259,11 +256,8 @@ export function MarketShareSection(props: MarketShareSectionProps) {
             {t('No vendor data available')}
           </div>
         ) : (
-          <div className='grid grid-cols-1 gap-x-8 px-5 pt-1 pb-4 md:grid-cols-2'>
-            <VendorList rows={left} colourMap={colourMap} />
-            {right.length > 0 && (
-              <VendorList rows={right} colourMap={colourMap} />
-            )}
+          <div className='px-5 pt-1 pb-4'>
+            <VendorList rows={visible} colourMap={colourMap} />
           </div>
         )}
       </div>
@@ -275,36 +269,78 @@ function VendorList(props: {
   rows: VendorRanking[]
   colourMap: Record<string, string>
 }) {
+  const { t } = useTranslation()
+  const leaderShare = props.rows[0].share
+
   return (
-    <ul>
-      {props.rows.map((vendor) => (
-        <li key={vendor.vendor} className='flex items-center gap-3 py-2.5'>
-          <span className='text-muted-foreground/80 w-6 shrink-0 text-right font-mono text-xs tabular-nums'>
-            {vendor.rank}.
-          </span>
-          <span
-            aria-hidden
-            className='size-2.5 shrink-0 rounded-full'
-            style={{
-              backgroundColor: props.colourMap[vendor.vendor] ?? '#94a3b8',
-            }}
-          />
-          <VendorLink
-            vendor={vendor.vendor}
-            className='text-foreground min-w-0 flex-1 truncate text-sm font-medium'
+    <div className={RANKED_GRID_CLASS}>
+      <div
+        aria-hidden='true'
+        className={cn(
+          RANKED_ROW_CLASS,
+          'text-muted-foreground hidden border-b pb-2 text-xs sm:grid'
+        )}
+      >
+        <span>#</span>
+        <span>{t('Vendor')}</span>
+        <span>{t('Share')}</span>
+        <span className='text-right'>{t('Tokens')}</span>
+        <span className='text-right'>{t('vs previous period')}</span>
+      </div>
+      <ol className='col-span-full grid grid-cols-subgrid'>
+        {props.rows.map((vendor) => (
+          <li
+            key={vendor.vendor}
+            className={cn(RANKED_ROW_CLASS, 'border-b py-2.5 last:border-b-0')}
           >
-            {vendor.vendor}
-          </VendorLink>
-          <div className='shrink-0 text-right'>
-            <div className='text-foreground font-mono text-sm font-semibold tabular-nums'>
+            <span
+              className={cn(
+                'row-span-2 w-6 text-right font-mono tabular-nums sm:row-span-1',
+                vendor.rank <= 3
+                  ? 'text-foreground text-base font-semibold'
+                  : 'text-muted-foreground text-xs'
+              )}
+            >
+              {vendor.rank}
+            </span>
+            <div className='row-span-2 min-w-0 sm:row-span-1'>
+              <VendorLink
+                vendor={vendor.vendor}
+                className='text-foreground block truncate text-sm font-medium'
+              />
+              <p className='text-muted-foreground truncate text-xs'>
+                {t('{{count}} models', { count: vendor.models_count })}
+              </p>
+              <ShareBar
+                value={vendor.share}
+                max={leaderShare}
+                colour={props.colourMap[vendor.vendor]}
+                className='mt-1.5 sm:hidden'
+              />
+            </div>
+            <div className='hidden items-center gap-2.5 sm:flex'>
+              <ShareBar
+                value={vendor.share}
+                max={leaderShare}
+                colour={props.colourMap[vendor.vendor]}
+                className='flex-1'
+              />
+              <span className='text-muted-foreground w-11 shrink-0 text-right font-mono text-xs tabular-nums'>
+                <span className='sr-only'>{t('Share')} </span>
+                {formatShare(vendor.share)}
+              </span>
+            </div>
+            <div className='text-foreground text-right font-mono text-sm font-semibold tabular-nums'>
+              <span className='sr-only'>{t('Tokens')} </span>
               {formatTokens(vendor.total_tokens)}
             </div>
-            <div className='text-muted-foreground/80 font-mono text-[11px] tabular-nums'>
-              {formatShare(vendor.share)}
+            <div className='col-start-3 text-right sm:col-start-5 sm:w-16'>
+              <span className='sr-only'>{t('vs previous period')} </span>
+              <GrowthText value={vendor.growth_pct} className='text-[11px]' />
             </div>
-          </div>
-        </li>
-      ))}
-    </ul>
+          </li>
+        ))}
+      </ol>
+    </div>
   )
 }

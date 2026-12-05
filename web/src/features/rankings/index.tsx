@@ -27,7 +27,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import {
   MarketShareSection,
   ModelsSection,
-  PulseSection,
   RankingsHero,
   UserLeaderboard,
 } from './components'
@@ -95,11 +94,6 @@ export function Rankings() {
             rows={snapshot.vendors}
             period={period}
           />
-
-          <PulseSection
-            movers={snapshot.top_movers}
-            droppers={snapshot.top_droppers}
-          />
         </>
       )
     }
@@ -148,18 +142,12 @@ function RankingsLoading() {
     <div className='space-y-6'>
       <Skeleton className='h-[420px] w-full rounded-xl' />
       <Skeleton className='h-[360px] w-full rounded-xl' />
-      <Skeleton className='h-[180px] w-full rounded-xl' />
     </div>
   )
 }
 
 function UserRankingsLoading() {
-  return (
-    <div className='grid gap-6 md:grid-cols-2'>
-      <Skeleton className='h-[420px] w-full rounded-xl' />
-      <Skeleton className='h-[420px] w-full rounded-xl' />
-    </div>
-  )
+  return <Skeleton className='h-[420px] w-full rounded-xl' />
 }
 
 function RankingsError(props: { message: string }) {

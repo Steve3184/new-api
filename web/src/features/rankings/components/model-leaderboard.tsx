@@ -16,126 +16,121 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Trans, useTranslation } from 'react-i18next'
+import { useTranslation } from 'react-i18next'
 
 import { getLobeIcon } from '@/lib/lobe-icon'
+import { cn } from '@/lib/utils'
 
-import { formatTokens } from '../lib/format'
+import { RANKED_GRID_CLASS, RANKED_ROW_CLASS } from '../constants'
+import { formatShare, formatTokens } from '../lib/format'
 import type { ModelRanking } from '../types'
 import { ModelLink, VendorLink } from './entity-links'
 import { GrowthText } from './growth-text'
+import { RankMovement } from './rank-movement'
+import { ShareBar } from './share-bar'
 
 type ModelLeaderboardProps = {
   rows: ModelRanking[]
-  /** Density variant. `compact` is used inside per-category sections; the
-   * default fits the larger overall "Top Models" section. */
-  variant?: 'default' | 'compact'
-  /** Optional cap (rows beyond this are dropped). */
-  limit?: number
+  /** Series colour of each model the chart above draws on its own. */
+  seriesColours?: Record<string, string>
 }
 
 /**
- * Two-column model leaderboard list: "rank · model
- * (with vendor below) · tokens (with growth below)" rendering. Splits
- * `rows` evenly between the two columns so the visual rhythm matches a
- * single ranked list rather than two independent lists.
- *
- * Both the model name and vendor name are clickable: model jumps to
- * `/pricing/{modelName}` and vendor jumps to `/pricing?vendor={vendor}`.
+ * Ranked model table. Every share bar is drawn against the leader's, so the
+ * spread between ranks shows without reading the figures, and a model the
+ * chart above draws on its own wears that series colour. Model and vendor
+ * names link to `/pricing/{modelName}` and `/pricing?vendor={vendor}`.
  */
 export function ModelLeaderboard(props: ModelLeaderboardProps) {
-  const limited = props.limit ? props.rows.slice(0, props.limit) : props.rows
-  const half = Math.ceil(limited.length / 2)
-  const left = limited.slice(0, half)
-  const right = limited.slice(half)
-  const variant = props.variant ?? 'default'
-
-  if (limited.length === 0) {
+  const { t } = useTranslation()
+  if (props.rows.length === 0) {
     return null
   }
+  const leaderShare = props.rows[0].share
 
   return (
-    <div className='grid grid-cols-1 gap-x-8 md:grid-cols-2'>
-      <ModelList rows={left} variant={variant} />
-      {right.length > 0 && <ModelList rows={right} variant={variant} />}
-    </div>
-  )
-}
-
-function ModelList(props: {
-  rows: ModelRanking[]
-  variant: 'default' | 'compact'
-}) {
-  const { t } = useTranslation()
-  const compact = props.variant === 'compact'
-  return (
-    <ul>
-      {props.rows.map((row) => (
-        <li
-          key={row.model_name}
-          className={
-            compact
-              ? 'flex items-center gap-3 py-2'
-              : 'flex items-center gap-3 py-2.5'
-          }
-        >
-          <span className='text-muted-foreground/80 w-6 shrink-0 text-right font-mono text-xs tabular-nums'>
-            {row.rank}.
-          </span>
-          <span className='shrink-0'>
-            {getLobeIcon(row.model_icon || row.vendor_icon, compact ? 20 : 22)}
-          </span>
-          <div className='min-w-0 flex-1'>
-            <ModelLink
-              modelName={row.model_name}
-              className={
-                compact
-                  ? 'text-foreground block truncate font-mono text-xs font-medium'
-                  : 'text-foreground block truncate font-mono text-sm font-medium'
-              }
-            >
-              {row.model_name}
-            </ModelLink>
-            <p
-              className={
-                compact
-                  ? 'text-muted-foreground/80 truncate text-[11px] italic'
-                  : 'text-muted-foreground/80 truncate text-xs italic'
-              }
-            >
-              <Trans
-                t={t}
-                i18nKey='by <vendor>{{vendor}}</vendor>'
-                values={{ vendor: row.vendor.toLowerCase() }}
-                components={{ vendor: <VendorLink vendor={row.vendor} /> }}
-              />
-            </p>
-          </div>
-          <div className='shrink-0 text-right'>
-            <div
-              className={
-                compact
-                  ? 'text-foreground font-mono text-xs font-semibold tabular-nums'
-                  : 'text-foreground font-mono text-sm font-semibold tabular-nums'
-              }
-            >
-              {formatTokens(row.total_tokens)}
-              {!compact && (
-                <>
-                  {' '}
-                  <span className='text-muted-foreground/80 font-normal'>
-                    {t('tokens')}
-                  </span>
-                </>
-              )}
+    <div className={RANKED_GRID_CLASS}>
+      <div
+        aria-hidden='true'
+        className={cn(
+          RANKED_ROW_CLASS,
+          'text-muted-foreground hidden border-b pb-2 text-xs sm:grid'
+        )}
+      >
+        <span>#</span>
+        <span>{t('Model')}</span>
+        <span>{t('Share')}</span>
+        <span className='text-right'>{t('Tokens')}</span>
+        <span className='text-right'>{t('vs previous period')}</span>
+      </div>
+      <ol className='col-span-full grid grid-cols-subgrid'>
+        {props.rows.map((row) => (
+          <li
+            key={row.model_name}
+            className={cn(RANKED_ROW_CLASS, 'border-b py-2.5 last:border-b-0')}
+          >
+            <div className='row-span-2 flex items-center gap-1.5 sm:row-span-1'>
+              <span
+                className={cn(
+                  'w-6 text-right font-mono tabular-nums',
+                  row.rank <= 3
+                    ? 'text-foreground text-base font-semibold'
+                    : 'text-muted-foreground text-xs'
+                )}
+              >
+                {row.rank}
+              </span>
+              <span className='flex min-w-8 justify-center'>
+                <RankMovement
+                  rank={row.rank}
+                  previousRank={row.previous_rank}
+                />
+              </span>
             </div>
-            <GrowthText
-              value={row.growth_pct}
-              className={compact ? 'text-[10px]' : 'text-[11px]'}
-            />
-          </div>
-        </li>
-      ))}
-    </ul>
+            <div className='row-span-2 flex min-w-0 items-center gap-3 sm:row-span-1'>
+              <span className='shrink-0'>
+                {getLobeIcon(row.model_icon || row.vendor_icon, 22)}
+              </span>
+              <div className='min-w-0 flex-1'>
+                <ModelLink
+                  modelName={row.model_name}
+                  className='text-foreground block truncate font-mono text-sm font-medium'
+                />
+                <VendorLink
+                  vendor={row.vendor}
+                  className='text-muted-foreground block truncate text-xs'
+                />
+                <ShareBar
+                  value={row.share}
+                  max={leaderShare}
+                  colour={props.seriesColours?.[row.model_name]}
+                  className='mt-1.5 sm:hidden'
+                />
+              </div>
+            </div>
+            <div className='hidden items-center gap-2.5 sm:flex'>
+              <ShareBar
+                value={row.share}
+                max={leaderShare}
+                colour={props.seriesColours?.[row.model_name]}
+                className='flex-1'
+              />
+              <span className='text-muted-foreground w-11 shrink-0 text-right font-mono text-xs tabular-nums'>
+                <span className='sr-only'>{t('Share')} </span>
+                {formatShare(row.share)}
+              </span>
+            </div>
+            <div className='text-foreground text-right font-mono text-sm font-semibold tabular-nums'>
+              <span className='sr-only'>{t('Tokens')} </span>
+              {formatTokens(row.total_tokens)}
+            </div>
+            <div className='col-start-3 text-right sm:col-start-5 sm:w-16'>
+              <span className='sr-only'>{t('vs previous period')} </span>
+              <GrowthText value={row.growth_pct} className='text-[11px]' />
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
   )
 }

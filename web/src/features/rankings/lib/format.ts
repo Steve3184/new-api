@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { RankingPeriod } from '../types'
+
 // ----------------------------------------------------------------------------
 // Rankings formatting helpers
 // ----------------------------------------------------------------------------
@@ -23,15 +25,58 @@ For commercial licensing, please contact support@quantumnous.com
 /** Format a token count as `1.2B`, `42M`, `980K`, or `512`. */
 export function formatTokens(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return '0'
-  if (value >= 1_000_000_000_000)
+  if (value >= 1_000_000_000_000) {
     return `${(value / 1_000_000_000_000).toFixed(2)}T`
-  if (value >= 1_000_000_000)
+  }
+  if (value >= 1_000_000_000) {
     return `${(value / 1_000_000_000).toFixed(value >= 10_000_000_000 ? 1 : 2)}B`
-  if (value >= 1_000_000)
+  }
+  if (value >= 1_000_000) {
     return `${(value / 1_000_000).toFixed(value >= 10_000_000 ? 1 : 2)}M`
-  if (value >= 1_000)
+  }
+  if (value >= 1_000) {
     return `${(value / 1_000).toFixed(value >= 10_000 ? 0 : 1)}K`
+  }
   return value.toLocaleString()
+}
+
+const TOKEN_UNITS: [number, string][] = [
+  [1_000_000_000_000, 'T'],
+  [1_000_000_000, 'B'],
+  [1_000_000, 'M'],
+  [1_000, 'K'],
+]
+
+/**
+ * Format an axis tick as `35B`, `3.5B` or `700M`: at most two decimals and no
+ * trailing zeros, so the ticks of one axis read alike.
+ */
+export function formatTokenAxisTick(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '0'
+  const unit = TOKEN_UNITS.find(([size]) => value >= size)
+  if (!unit) return String(Math.round(value))
+  return `${Number((value / unit[0]).toFixed(2))}${unit[1]}`
+}
+
+/**
+ * Label a history bucket in the viewer's language and time zone: the hour in
+ * the 24-hour view, otherwise month and day. Returns `fallback` when `ts` is
+ * not a date.
+ */
+export function formatBucketLabel(
+  ts: string,
+  period: RankingPeriod,
+  locale: Intl.LocalesArgument,
+  fallback: string
+): string {
+  const time = Date.parse(ts)
+  if (!Number.isFinite(time)) return fallback
+  return new Intl.DateTimeFormat(
+    locale,
+    period === 'today'
+      ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
+      : { month: 'short', day: 'numeric' }
+  ).format(time)
 }
 
 /** Format a 0..1 share as a percentage with two decimals. */

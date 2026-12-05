@@ -21,16 +21,28 @@ import { BarChart3, Trophy } from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { toIntlLocale } from '@/i18n/languages'
 import { useChartTheme } from '@/lib/use-chart-theme'
 import { VCHART_OPTION } from '@/lib/vchart'
 
-import { formatTokens } from '../lib/format'
+import {
+  CHARTED_MODEL_COUNT,
+  MODEL_SERIES_COLOURS,
+  OTHERS_SERIES_COLOUR,
+} from '../constants'
+import {
+  formatBucketLabel,
+  formatTokenAxisTick,
+  formatTokens,
+} from '../lib/format'
+import { foldModelHistory, OTHERS_SERIES } from '../lib/history'
 import type { ModelHistorySeries, ModelRanking, RankingPeriod } from '../types'
+import { ChartLegend } from './chart-legend'
 import { ModelLeaderboard } from './model-leaderboard'
 
 const PERIOD_DESCRIPTIONS: Record<RankingPeriod, string> = {
   today: 'Hourly token usage by model across the last 24 hours',
-  week: 'Weekly token usage by model across the past few weeks',
+  week: 'Daily token usage by model across the last 7 days',
   month: 'Daily token usage by model across the past month',
   year: 'Weekly token usage by model across the past year',
 }
@@ -44,12 +56,14 @@ type ModelsSectionProps = {
 }
 
 /**
- * Combined "Top Models" card: a stacked bar chart showing token usage by
- * model over time, paired below with a two-column LLM Leaderboard. The
- * chart anchors the eye while the leaderboard provides the detailed key.
+ * Combined "Top Models" card: a stacked bar chart of token usage over time
+ * for the leading models, with every other model summed into one series,
+ * above the ranked model table. The chart legend names each series, and the
+ * table's share bars repeat the series colours.
  */
 export function ModelsSection(props: ModelsSectionProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const { resolvedTheme, themeReady } = useChartTheme()
   const chartTextColor =
     resolvedTheme === 'dark'
@@ -60,17 +74,27 @@ export function ModelsSection(props: ModelsSectionProps) {
       ? 'rgba(255, 255, 255, 0.12)'
       : 'rgba(15, 23, 42, 0.12)'
 
-  // Order points so the largest model appears at the bottom of every stack.
-  const orderedPoints = useMemo(() => {
-    const order = new Map(
-      props.history.models.map((m, idx) => [m.name, idx] as const)
-    )
-    return [...props.history.points].sort((a, b) => {
-      const tsCmp = a.ts.localeCompare(b.ts)
-      if (tsCmp !== 0) return tsCmp
-      return (order.get(a.model) ?? 999) - (order.get(b.model) ?? 999)
+  const history = useMemo(
+    () => foldModelHistory(props.history, CHARTED_MODEL_COUNT),
+    [props.history]
+  )
+  // Colours follow the stack order, which is the order they are checked in.
+  const seriesColours = useMemo(() => {
+    const theme = resolvedTheme === 'dark' ? 'dark' : 'light'
+    const colours: Record<string, string> = {}
+    history.series.forEach((name, index) => {
+      colours[name] =
+        name === OTHERS_SERIES
+          ? OTHERS_SERIES_COLOUR[theme]
+          : MODEL_SERIES_COLOURS[theme][index]
     })
-  }, [props.history])
+    return colours
+  }, [history, resolvedTheme])
+  const othersLabel = t('Other')
+  const legendItems = history.series.map((name) => ({
+    name: name === OTHERS_SERIES ? othersLabel : name,
+    colour: seriesColours[name],
+  }))
 
   const totalTokens = useMemo(
     () => props.rows.reduce((s, r) => s + r.total_tokens, 0),
@@ -78,19 +102,35 @@ export function ModelsSection(props: ModelsSectionProps) {
   )
 
   const spec = useMemo(() => {
-    if (orderedPoints.length === 0) return null
+    if (history.points.length === 0) return null
     return {
       type: 'bar' as const,
-      data: [{ id: 'models-history', values: orderedPoints }],
-      xField: 'label',
+      data: [
+        {
+          id: 'models-history',
+          values: history.points.map((point) => ({
+            ...point,
+            model: point.model === OTHERS_SERIES ? othersLabel : point.model,
+          })),
+        },
+      ],
+      xField: 'ts',
       yField: 'tokens',
       seriesField: 'model',
       stack: true,
+      color: {
+        specified: {
+          ...seriesColours,
+          [othersLabel]: seriesColours[OTHERS_SERIES],
+        },
+      },
       legends: { visible: false },
       axes: [
         {
           orient: 'bottom',
           label: {
+            formatMethod: (val: number | string) =>
+              formatBucketLabel(String(val), props.period, locale, String(val)),
             style: { fill: chartTextColor, fontSize: 10 },
             autoHide: true,
             autoLimit: true,
@@ -100,7 +140,8 @@ export function ModelsSection(props: ModelsSectionProps) {
         {
           orient: 'left',
           label: {
-            formatMethod: (val: number | string) => formatTokens(Number(val)),
+            formatMethod: (val: number | string) =>
+              formatTokenAxisTick(Number(val)),
             style: { fill: chartTextColor, fontSize: 10 },
           },
           grid: {
@@ -123,7 +164,12 @@ export function ModelsSection(props: ModelsSectionProps) {
         dimension: {
           title: {
             value: (datum: Record<string, unknown>) =>
-              String(datum?.label ?? ''),
+              formatBucketLabel(
+                String(datum?.ts ?? ''),
+                props.period,
+                locale,
+                String(datum?.label ?? '')
+              ),
           },
           content: [
             {
@@ -161,7 +207,16 @@ export function ModelsSection(props: ModelsSectionProps) {
       },
       animationAppear: { duration: 500 },
     }
-  }, [chartGridColor, chartTextColor, orderedPoints, t])
+  }, [
+    chartGridColor,
+    chartTextColor,
+    history,
+    locale,
+    othersLabel,
+    props.period,
+    seriesColours,
+    t,
+  ])
 
   return (
     <section className='bg-card overflow-hidden rounded-lg border'>
@@ -204,6 +259,7 @@ export function ModelsSection(props: ModelsSectionProps) {
             </div>
           )}
         </div>
+        <ChartLegend items={legendItems} />
       </div>
 
       {/* Leaderboard block ----------------------------------------------- */}
@@ -223,7 +279,7 @@ export function ModelsSection(props: ModelsSectionProps) {
           </div>
         ) : (
           <div className='px-5 pt-1 pb-4'>
-            <ModelLeaderboard rows={props.rows} />
+            <ModelLeaderboard rows={props.rows} seriesColours={seriesColours} />
           </div>
         )}
       </div>
