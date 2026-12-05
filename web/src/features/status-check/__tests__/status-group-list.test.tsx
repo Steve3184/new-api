@@ -11,12 +11,8 @@ import userEvent from '@testing-library/user-event'
 import dayjs from 'dayjs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type {
-  StatusBeat,
-  StatusGroup,
-} from '@/features/performance-metrics/types'
-
 import { StatusGroupList } from '../status-group-list'
+import { buildGroup, buildHistory, HOUR, LAST_HOUR } from './status-fixtures'
 
 const getAnimationsDescriptor = Object.getOwnPropertyDescriptor(
   Element.prototype,
@@ -44,24 +40,6 @@ afterEach(() => {
   }
 })
 
-const HOUR = 3600
-const LAST_HOUR = 1_760_000_400 - (1_760_000_400 % HOUR)
-
-function buildBeats(
-  count: number,
-  filled: Record<number, Partial<StatusBeat>>
-): StatusBeat[] {
-  return Array.from({ length: count }, (_, index) => ({
-    ts: LAST_HOUR - (count - 1 - index) * HOUR,
-    request_count: 0,
-    success_count: 0,
-    availability: 0,
-    avg_ttft_ms: 0,
-    probe_filled: false,
-    ...filled[index],
-  }))
-}
-
 /** Makes every observed element report the given content width. */
 function mockObservedWidth(width: number) {
   vi.stubGlobal(
@@ -83,27 +61,203 @@ function mockObservedWidth(width: number) {
   )
 }
 
-function buildGroup(overrides: Partial<StatusGroup>): StatusGroup {
-  return {
-    group: 'default',
-    availability: 99.5,
-    avg_latency_ms: 820,
-    avg_ttft_ms: 640,
-    cache_hit_rate: 37.5,
-    cache_sample_count: 10,
-    cache_input_tokens: 1000,
-    request_count: 10,
-    availability_24h: [99.5],
-    history_24h: [],
-    beats: buildBeats(24, {
-      23: { request_count: 10, success_count: 10, availability: 99.5 },
-    }),
-    ...overrides,
-  }
+function getGroupRow(group: string): HTMLElement {
+  const row = screen
+    .getByRole('button', { name: `View ${group} status history` })
+    .closest('li')
+  if (!row) throw new Error(`no row for ${group}`)
+  return row
 }
 
 describe('StatusGroupList', () => {
-  it('renders configured models as compact lines inside their group without detail buttons', () => {
+  it('draws one mark per hour across the whole 24 hours when buckets are hourly', () => {
+    render(
+      <StatusGroupList
+        groups={[
+          buildGroup({
+            history_24h: buildHistory(24, HOUR, {
+              0: { request_count: 4, availability: 50 },
+              23: { request_count: 10, availability: 99.5 },
+            }),
+          }),
+        ]}
+        bucketSeconds={HOUR}
+        onSelectGroup={vi.fn()}
+      />
+    )
+
+    const timeline = screen.getByRole('img', { name: 'Availability' })
+    expect(within(timeline).getAllByLabelText(/: /)).toHaveLength(24)
+    expect(within(timeline).getAllByLabelText(/: No requests$/)).toHaveLength(
+      22
+    )
+    expect(within(timeline).getByLabelText(/: 50\.00%$/)).toBeInTheDocument()
+    expect(within(timeline).getByLabelText(/: 99\.50%$/)).toBeInTheDocument()
+  })
+
+  it('merges 5-minute buckets into half-hour marks when the timeline is narrow', () => {
+    // 300px fit 50 marks of 6px, and 48 half hours are the first that fit.
+    mockObservedWidth(300)
+    render(
+      <StatusGroupList
+        groups={[
+          buildGroup({
+            history_24h: buildHistory(288, 300, {
+              285: { request_count: 10, availability: 100 },
+              286: { request_count: 30, availability: 0 },
+            }),
+          }),
+        ]}
+        bucketSeconds={300}
+        onSelectGroup={vi.fn()}
+      />
+    )
+
+    const timeline = screen.getByRole('img', { name: 'Availability' })
+    expect(within(timeline).getAllByLabelText(/: /)).toHaveLength(48)
+    expect(within(timeline).getByLabelText(/: 25\.00%$/)).toBeInTheDocument()
+    expect(screen.getByText('One bar per 30 min')).toBeInTheDocument()
+  })
+
+  it('labels each mark with its own time range when every 5-minute bucket fits', () => {
+    mockObservedWidth(1800)
+    render(
+      <StatusGroupList
+        groups={[
+          buildGroup({
+            history_24h: buildHistory(288, 300, {
+              287: { request_count: 4, availability: 100 },
+            }),
+          }),
+        ]}
+        bucketSeconds={300}
+        onSelectGroup={vi.fn()}
+      />
+    )
+
+    const timeline = screen.getByRole('img', { name: 'Availability' })
+    const start = dayjs.unix(LAST_HOUR).format('YYYY-MM-DD HH:mm')
+    const end = dayjs.unix(LAST_HOUR + 300).format('HH:mm')
+    expect(within(timeline).getAllByLabelText(/: /)).toHaveLength(288)
+    expect(
+      within(timeline).getByLabelText(`${start}–${end}: 100.00%`)
+    ).toBeInTheDocument()
+  })
+
+  it('labels the shared axis with clock hours and its newest end', () => {
+    render(
+      <StatusGroupList
+        groups={[buildGroup({})]}
+        bucketSeconds={HOUR}
+        onSelectGroup={vi.fn()}
+      />
+    )
+
+    const hourLabels = screen.getAllByText(/^\d\d:\d\d$/)
+    expect(hourLabels.length).toBeGreaterThan(0)
+    for (const label of hourLabels) {
+      expect(Number(label.textContent?.slice(0, 2)) % 3).toBe(0)
+    }
+    expect(screen.getByText('Now')).toBeInTheDocument()
+  })
+
+  it('names the current status beside the group only when it is not operational', () => {
+    render(
+      <StatusGroupList
+        groups={[
+          buildGroup({ group: 'healthy' }),
+          buildGroup({
+            group: 'broken',
+            history_24h: buildHistory(24, HOUR, {
+              10: { request_count: 10, availability: 100 },
+              23: { request_count: 10, availability: 0 },
+            }),
+          }),
+          buildGroup({
+            group: 'quiet',
+            history_24h: buildHistory(24, HOUR, {
+              10: { request_count: 10, availability: 100 },
+            }),
+          }),
+        ]}
+        bucketSeconds={HOUR}
+        onSelectGroup={vi.fn()}
+      />
+    )
+
+    expect(within(getGroupRow('healthy')).getByText('Operational')).toHaveClass(
+      'sr-only'
+    )
+    expect(within(getGroupRow('broken')).getByText('Down')).not.toHaveClass(
+      'sr-only'
+    )
+    expect(
+      within(getGroupRow('quiet')).getByText('No requests')
+    ).not.toHaveClass('sr-only')
+  })
+
+  it('shows availability, first token and cache per group and opens history on click', async () => {
+    const onSelectGroup = vi.fn()
+    const group = buildGroup({ group: 'default' })
+    render(
+      <StatusGroupList
+        groups={[group]}
+        bucketSeconds={HOUR}
+        onSelectGroup={onSelectGroup}
+      />
+    )
+
+    const row = getGroupRow('default')
+    expect(within(row).getByText('99.5%')).toBeVisible()
+    expect(within(row).getByText('First token')).toBeInTheDocument()
+    expect(within(row).getByText('640ms')).toBeVisible()
+    expect(within(row).getByText('Cache')).toBeInTheDocument()
+    expect(within(row).getByText('37.5%')).toBeVisible()
+    await userEvent.click(
+      screen.getByRole('button', { name: 'View default status history' })
+    )
+
+    expect(onSelectGroup).toHaveBeenCalledWith(group)
+  })
+
+  it('keeps the row-wide click target in place while the row button is pressed', () => {
+    render(
+      <StatusGroupList
+        groups={[buildGroup({ group: 'default' })]}
+        bucketSeconds={HOUR}
+        onSelectGroup={vi.fn()}
+      />
+    )
+
+    // The app shrinks every pressed button with a transform. A transformed
+    // button would pull its row-wide pseudo-element back to its own box, and
+    // releasing the mouse anywhere else in the row would miss the button.
+    expect(
+      screen.getByRole('button', { name: 'View default status history' })
+    ).toHaveClass('after:absolute', 'after:inset-0', 'active:transform-none!')
+  })
+
+  it('shows dashes instead of figures for a group without requests', () => {
+    render(
+      <StatusGroupList
+        groups={[
+          buildGroup({
+            request_count: 0,
+            availability: 0,
+            avg_ttft_ms: 0,
+            cache_input_tokens: 0,
+            history_24h: buildHistory(24, HOUR, {}),
+          }),
+        ]}
+        bucketSeconds={HOUR}
+        onSelectGroup={vi.fn()}
+      />
+    )
+
+    expect(within(getGroupRow('default')).getAllByText('—')).toHaveLength(3)
+  })
+
+  it('renders configured models as lines inside their group without detail buttons', () => {
     render(
       <StatusGroupList
         groups={[
@@ -117,13 +271,13 @@ describe('StatusGroupList', () => {
                 judged_count: 2,
                 checks: [
                   {
-                    ts: 1_760_000_000,
+                    ts: LAST_HOUR - 2 * HOUR + 60,
                     status: 'passed',
                     answer: '21',
                     latency_ms: 900,
                   },
                   {
-                    ts: 1_760_003_600,
+                    ts: LAST_HOUR + 60,
                     status: 'degraded',
                     answer: '29',
                     latency_ms: 400,
@@ -154,6 +308,7 @@ describe('StatusGroupList', () => {
     expect(within(lines[0]).getByText('gpt-5')).toBeVisible()
     expect(within(lines[0]).getByText('(high)')).toBeVisible()
     expect(within(lines[0]).getByText('50.0%')).toBeVisible()
+    expect(within(lines[0]).getByText('Not degraded')).toBeInTheDocument()
     expect(
       within(lines[0]).getByLabelText(/^Model degraded: /)
     ).toBeInTheDocument()
@@ -161,107 +316,14 @@ describe('StatusGroupList', () => {
       within(lines[0]).getByLabelText(/^Not degraded: /)
     ).toBeInTheDocument()
     expect(within(lines[1]).getByText('(Model default)')).toBeVisible()
+    expect(within(lines[1]).getByText('—')).toBeVisible()
     expect(within(modelList).queryByRole('button')).toBeNull()
     expect(
       screen.getAllByRole('list', { name: /Model degradation/ })
     ).toHaveLength(1)
   })
 
-  it('shows only the newest beats that fit the available width', () => {
-    // (70 + 3 gap) / (4 width + 3 gap) fits 10 narrow lines.
-    mockObservedWidth(70)
-    render(
-      <StatusGroupList
-        groups={[
-          buildGroup({
-            beats: buildBeats(240, {
-              237: { request_count: 1, availability: 100, probe_filled: true },
-              239: { request_count: 10, availability: 90 },
-            }),
-          }),
-        ]}
-        bucketSeconds={HOUR}
-        onSelectGroup={vi.fn()}
-      />
-    )
-
-    const beats = screen.getByRole('img', { name: 'Availability' })
-    expect(within(beats).getAllByLabelText(/: /)).toHaveLength(10)
-    expect(within(beats).getAllByLabelText(/: No data$/)).toHaveLength(8)
-    expect(within(beats).getByLabelText(/: 90\.00%$/)).toBeInTheDocument()
-    expect(within(beats).getByLabelText(/: 100\.00%$/)).toBeInTheDocument()
-  })
-
-  it('labels each beat with the configured bucket range when buckets are 5 minutes', () => {
-    mockObservedWidth(70)
-    const bucket = 300
-    const lastBucket = 1_760_000_400 - (1_760_000_400 % bucket)
-    render(
-      <StatusGroupList
-        groups={[
-          buildGroup({
-            beats: [0, 1].map((index) => ({
-              ts: lastBucket - (1 - index) * bucket,
-              request_count: 4,
-              success_count: 4,
-              availability: 100,
-              avg_ttft_ms: 0,
-              probe_filled: false,
-            })),
-          }),
-        ]}
-        bucketSeconds={bucket}
-        onSelectGroup={vi.fn()}
-      />
-    )
-
-    const beats = screen.getByRole('img', { name: 'Availability' })
-    const labels = within(beats)
-      .getAllByLabelText(/: 100\.00%$/)
-      .map((beat) => beat.getAttribute('aria-label'))
-    const end = dayjs.unix(lastBucket + bucket).format('HH:mm')
-    const start = dayjs.unix(lastBucket).format('YYYY-MM-DD HH:mm')
-    expect(labels).toHaveLength(2)
-    expect(labels[1]).toBe(`${start}–${end}: 100.00%`)
-  })
-
-  it('lays groups out in two columns on wide screens', () => {
-    render(
-      <StatusGroupList
-        groups={[buildGroup({ group: 'a' }), buildGroup({ group: 'b' })]}
-        bucketSeconds={HOUR}
-        onSelectGroup={vi.fn()}
-      />
-    )
-
-    const list = screen.getAllByRole('list')[0]
-    expect(list).toHaveClass('grid-cols-1', 'xl:grid-cols-2')
-    expect(within(list).getAllByRole('listitem')).toHaveLength(2)
-  })
-
-  it('keeps a lone last group at half width when the group count is odd', () => {
-    render(
-      <StatusGroupList
-        groups={[
-          buildGroup({ group: 'a' }),
-          buildGroup({ group: 'b' }),
-          buildGroup({ group: 'c' }),
-        ]}
-        bucketSeconds={HOUR}
-        onSelectGroup={vi.fn()}
-      />
-    )
-
-    const list = screen.getAllByRole('list')[0]
-    const items = within(list).getAllByRole('listitem')
-    expect(items).toHaveLength(3)
-    expect(items[2].className).not.toMatch(/col-span-2/)
-    expect(list.children).toHaveLength(4)
-    expect(list.lastElementChild).toHaveAttribute('aria-hidden', 'true')
-  })
-
-  it('pads model checks with empty lines when fewer checks than fit', () => {
-    mockObservedWidth(70)
+  it('places checks on the group timeline, drops older ones and shows the worst check of an hour', () => {
     render(
       <StatusGroupList
         groups={[
@@ -270,14 +332,26 @@ describe('StatusGroupList', () => {
               {
                 model: 'gpt-5',
                 effort: 'high',
-                pass_rate: 100,
-                judged_count: 1,
+                pass_rate: 50,
+                judged_count: 2,
                 checks: [
                   {
-                    ts: 1_760_000_000,
+                    ts: LAST_HOUR - 30 * HOUR,
+                    status: 'error',
+                    answer: '',
+                    latency_ms: 0,
+                  },
+                  {
+                    ts: LAST_HOUR + 60,
                     status: 'passed',
                     answer: '21',
                     latency_ms: 900,
+                  },
+                  {
+                    ts: LAST_HOUR + 1800,
+                    status: 'degraded',
+                    answer: '29',
+                    latency_ms: 400,
                   },
                 ],
               },
@@ -292,29 +366,12 @@ describe('StatusGroupList', () => {
     const checks = screen.getByRole('img', {
       name: 'Degradation checks for gpt-5',
     })
-    expect(checks.children).toHaveLength(10)
-    expect(within(checks).getAllByLabelText(/^Not degraded: /)).toHaveLength(1)
-  })
-
-  it('summarizes cache and first token in the group line and opens history on click', async () => {
-    const onSelectGroup = vi.fn()
-    const group = buildGroup({ group: 'default' })
-    render(
-      <StatusGroupList
-        groups={[group]}
-        bucketSeconds={HOUR}
-        onSelectGroup={onSelectGroup}
-      />
+    expect(within(checks).getAllByLabelText(/: /)).toHaveLength(24)
+    expect(within(checks).getAllByLabelText(/: No data$/)).toHaveLength(23)
+    expect(within(checks).getAllByLabelText(/^Model degraded: /)).toHaveLength(
+      1
     )
-
-    const header = screen.getByRole('button', {
-      name: 'View default status history',
-    })
-    expect(within(header).getByText('99.5%')).toBeVisible()
-    expect(within(header).getByText('Cache 37.5%')).toBeVisible()
-    expect(within(header).getByText('First token 640ms')).toBeVisible()
-    await userEvent.click(header)
-
-    expect(onSelectGroup).toHaveBeenCalledWith(group)
+    expect(within(checks).queryByLabelText(/^Check failed: /)).toBeNull()
+    expect(within(checks).queryByLabelText(/^Not degraded: /)).toBeNull()
   })
 })

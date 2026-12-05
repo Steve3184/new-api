@@ -6,119 +6,223 @@ it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
+import dayjs from 'dayjs'
 import { ChevronRight } from 'lucide-react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { HeartbeatBar, type HeartbeatBeat } from '@/components/heartbeat-bar'
-import {
-  formatLatency,
-  getSuccessRateDotClass,
-  getSuccessRateTextClass,
-} from '@/features/performance-metrics/lib/format'
-import type {
-  StatusDegradationCheckStatus,
-  StatusDegradationModel,
-  StatusGroup,
-} from '@/features/performance-metrics/types'
-import { formatTimestampToDate } from '@/lib/format'
+import { formatLatency } from '@/features/performance-metrics/lib/format'
+import type { StatusGroup } from '@/features/performance-metrics/types'
 import { cn } from '@/lib/utils'
 
+import { AVAILABILITY_STATUS } from './constants'
 import {
+  buildStatusSlots,
   formatStatusBucketRange,
-  getStatusBeatColorClass,
+  getCurrentStatusLevel,
+  getStatusAxisTicks,
+  getStatusLevel,
+  getStatusSlotSeconds,
 } from './lib/status-buckets'
+import { StatusDegradationLine } from './status-degradation-line'
+import { StatusLegend } from './status-legend'
 
-const EMPTY_BEAT_CLASS = 'bg-muted-foreground/15'
+/** Narrowest a timeline slot may get, mark and gap together. */
+const MIN_SLOT_WIDTH_PX = 6
+/** Timeline width assumed until the list has been measured. */
+const DEFAULT_TIMELINE_WIDTH_PX = 720
+/** From this width on the axis labels every third hour instead of every sixth. */
+const DENSE_AXIS_MIN_WIDTH_PX = 560
+/** Room an hour label needs on each side of its tick. */
+const AXIS_LABEL_HALF_WIDTH_PX = 20
+/** Room kept free at the right end of the axis for the "Now" label. */
+const NOW_LABEL_WIDTH_PX = 68
 
-const DEGRADATION_STATUS: Record<
-  StatusDegradationCheckStatus,
-  { colorClassName: string; labelKey: string }
-> = {
-  passed: { colorClassName: 'bg-emerald-500', labelKey: 'Not degraded' },
-  degraded: { colorClassName: 'bg-red-500', labelKey: 'Model degraded' },
-  error: { colorClassName: 'bg-amber-500', labelKey: 'Check failed' },
-}
+// One grid for the header and every row: a stacked card on small screens, a
+// table-like line with the timeline in the flexible column from `md` up.
+const GRID_CLASS =
+  'grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 md:grid-cols-[fit-content(16rem)_minmax(0,1fr)_auto_auto_auto_auto] md:gap-x-5'
+const SUBGRID_CLASS = 'col-span-full grid grid-cols-subgrid'
+const TIMELINE_CELL_CLASS =
+  'col-span-full md:col-span-1 md:col-start-2 md:row-start-1'
 
+/**
+ * Every group on one shared 24-hour timeline, so an incident that hits several
+ * groups lines up vertically. The timeline covers the same window as the
+ * availability figure beside it.
+ */
 export function StatusGroupList(props: {
   groups: StatusGroup[]
-  /** Configured metrics bucket length that each health beat covers. */
+  /** Configured metrics bucket length of the history points. */
   bucketSeconds: number
   onSelectGroup: (group: StatusGroup) => void
 }) {
-  // The 1px gaps over a border-colored background draw the dividers in both
-  // the single-column and the two-column layout. A lone last group keeps half
-  // width; a card-colored filler covers the empty cell beside it.
-  return (
-    <ul className='bg-border grid grid-cols-1 gap-px overflow-hidden rounded-lg border xl:grid-cols-2'>
-      {props.groups.map((group) => (
-        <StatusGroupBlock
-          key={group.group}
-          group={group}
-          bucketSeconds={props.bucketSeconds}
-          onClick={() => props.onSelectGroup(group)}
-        />
-      ))}
-      {props.groups.length % 2 === 1 && (
-        <li aria-hidden='true' className='bg-card hidden xl:block' />
-      )}
-    </ul>
-  )
-}
-
-export function DegradationLegend() {
   const { t } = useTranslation()
+  const timelineRef = useRef<HTMLDivElement>(null)
+  const [timelineWidth, setTimelineWidth] = useState(DEFAULT_TIMELINE_WIDTH_PX)
+
+  useEffect(() => {
+    const timeline = timelineRef.current
+    if (!timeline) return
+    const observer = new ResizeObserver((entries) => {
+      const width = Math.round(entries[0]?.contentRect.width ?? 0)
+      if (width > 0) setTimelineWidth(width)
+    })
+    observer.observe(timeline)
+    return () => observer.disconnect()
+  }, [])
+
+  const slotSeconds = getStatusSlotSeconds(
+    props.bucketSeconds,
+    Math.floor(timelineWidth / MIN_SLOT_WIDTH_PX)
+  )
+  // Every group reports the same buckets, so the first one dates the axis.
+  const startTs = buildStatusSlots(
+    props.groups[0]?.history_24h ?? [],
+    slotSeconds
+  )[0]?.ts
+  const ticks =
+    startTs === undefined
+      ? []
+      : getStatusAxisTicks(
+          startTs,
+          timelineWidth >= DENSE_AXIS_MIN_WIDTH_PX ? 3 : 6
+        )
+
   return (
-    <div className='text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs'>
-      <span>{t('Model degradation check: expected answer 21')}</span>
-      {Object.values(DEGRADATION_STATUS).map((status) => (
-        <span key={status.labelKey} className='flex items-center gap-1.5'>
-          <span
-            aria-hidden='true'
-            className={cn('size-2 rounded-full', status.colorClassName)}
-          />
-          {t(status.labelKey)}
-        </span>
-      ))}
+    <div className='min-w-0 space-y-3'>
+      <div
+        className={cn(
+          GRID_CLASS,
+          'bg-card relative overflow-hidden rounded-lg border'
+        )}
+      >
+        {/* Sits exactly on the timeline column, so it also measures it. The
+            hour lines only show where that column holds nothing but marks. */}
+        <div
+          ref={timelineRef}
+          aria-hidden='true'
+          className='pointer-events-none absolute inset-x-0 top-9 bottom-0 col-span-full mx-4 md:col-span-1 md:col-start-2 md:mx-0'
+        >
+          {ticks.map((tick) => (
+            <span
+              key={tick.ts}
+              className='bg-border absolute inset-y-0 hidden w-px md:block'
+              style={{ left: `${tick.offset * 100}%` }}
+            />
+          ))}
+        </div>
+        <div
+          aria-hidden='true'
+          className={cn(
+            SUBGRID_CLASS,
+            'text-muted-foreground h-9 items-center border-b px-4 text-xs'
+          )}
+        >
+          <span className='hidden md:block'>{t('Group')}</span>
+          <div className={cn(TIMELINE_CELL_CLASS, 'relative h-full')}>
+            {ticks.map((tick) => {
+              const left = tick.offset * timelineWidth
+              if (
+                left < AXIS_LABEL_HALF_WIDTH_PX ||
+                timelineWidth - left <
+                  NOW_LABEL_WIDTH_PX + AXIS_LABEL_HALF_WIDTH_PX
+              ) {
+                return null
+              }
+              return (
+                <span
+                  key={tick.ts}
+                  className='absolute top-1/2 -translate-x-1/2 -translate-y-1/2 font-mono tabular-nums'
+                  style={{ left: `${tick.offset * 100}%` }}
+                >
+                  {dayjs.unix(tick.ts).format('HH:mm')}
+                </span>
+              )
+            })}
+            <span className='absolute top-1/2 right-0 -translate-y-1/2'>
+              {t('Now')}
+            </span>
+          </div>
+          <span className='hidden text-right md:block'>
+            {t('Availability')}
+          </span>
+          <span className='hidden text-right md:block'>{t('First token')}</span>
+          <span className='hidden text-right md:block'>{t('Cache')}</span>
+          <span className='hidden size-4 md:block' />
+        </div>
+        <ul className={SUBGRID_CLASS}>
+          {props.groups.map((group) => (
+            <StatusGroupRow
+              key={group.group}
+              group={group}
+              bucketSeconds={props.bucketSeconds}
+              slotSeconds={slotSeconds}
+              onSelectGroup={props.onSelectGroup}
+            />
+          ))}
+        </ul>
+      </div>
+      <StatusLegend
+        bucketSeconds={props.bucketSeconds}
+        slotSeconds={slotSeconds}
+        hasDegradation={props.groups.some(
+          (group) => (group.degradation?.length ?? 0) > 0
+        )}
+      />
     </div>
   )
 }
 
 /**
- * One group: a summary line, one health beat per metrics bucket, then one
- * line per configured degradation check model.
+ * One group: its current status and name, the 24-hour timeline, the summary
+ * figures, then one line per configured degradation check model. The whole
+ * row opens the group's history; timeline marks keep their own tooltips.
  */
-function StatusGroupBlock(props: {
+const StatusGroupRow = memo(function StatusGroupRow(props: {
   group: StatusGroup
   bucketSeconds: number
-  onClick: () => void
+  slotSeconds: number
+  onSelectGroup: (group: StatusGroup) => void
 }) {
   const { t } = useTranslation()
-  const hasData = props.group.request_count > 0
-  const degradation = props.group.degradation ?? []
-  const beats: HeartbeatBeat[] = props.group.beats.map((point) => {
-    const time = formatStatusBucketRange(point.ts, props.bucketSeconds)
-    if (point.request_count === 0) {
+  const group = props.group
+  const currentLevel = getCurrentStatusLevel(
+    group.history_24h,
+    props.bucketSeconds
+  )
+  const current = AVAILABILITY_STATUS[currentLevel]
+  const isOperational = currentLevel === 'excellent' || currentLevel === 'good'
+  const slots = buildStatusSlots(group.history_24h, props.slotSeconds)
+  const degradation = group.degradation ?? []
+  const beats: HeartbeatBeat[] = slots.map((slot) => {
+    const status = AVAILABILITY_STATUS[getStatusLevel(slot)]
+    const time = formatStatusBucketRange(slot.ts, props.slotSeconds)
+    if (slot.requestCount === 0) {
       return {
-        key: `${point.ts}`,
-        colorClassName: EMPTY_BEAT_CLASS,
-        label: `${time}: ${t('No data')}`,
+        key: `${slot.ts}`,
+        colorClassName: status.colorClassName,
+        className: status.markClassName,
+        label: `${time}: ${t(status.labelKey)}`,
       }
     }
-    const rate = `${point.availability.toFixed(2)}%`
+    const rate = `${slot.availability.toFixed(2)}%`
     return {
-      key: `${point.ts}`,
-      colorClassName: getStatusBeatColorClass(point),
+      key: `${slot.ts}`,
+      colorClassName: status.colorClassName,
+      className: status.markClassName,
       label: `${time}: ${rate}`,
       detail: (
         <>
           <span className='font-medium'>{rate}</span>
           <span className='opacity-70'>{time}</span>
-          {point.avg_ttft_ms > 0 && (
+          {slot.avgTtftMs > 0 && (
             <span className='opacity-70'>
-              {t('First token')}: {formatLatency(point.avg_ttft_ms)}
+              {t('First token')}: {formatLatency(slot.avgTtftMs)}
             </span>
           )}
-          {point.probe_filled && (
+          {slot.probeFilled && (
             <span className='opacity-70'>
               {t('From model degradation checks')}
             </span>
@@ -129,121 +233,79 @@ function StatusGroupBlock(props: {
   })
 
   return (
-    <li className='bg-card min-w-0 space-y-2.5 px-4 py-3'>
-      <button
-        type='button'
-        className='focus-visible:outline-primary group/header flex w-full min-w-0 items-center justify-between gap-3 rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-2'
-        onClick={props.onClick}
-        aria-label={t('View {{group}} status history', {
-          group: props.group.group,
-        })}
-      >
-        <span className='flex min-w-0 items-center gap-3'>
-          <span
-            className={cn(
-              'inline-flex h-6 w-16 shrink-0 items-center justify-center rounded-full font-mono text-xs font-semibold tabular-nums',
-              hasData
-                ? [
-                    getSuccessRateDotClass(props.group.availability),
-                    'text-white',
-                  ]
-                : 'bg-muted text-muted-foreground'
-            )}
-          >
-            {hasData ? `${props.group.availability.toFixed(1)}%` : '—'}
-          </span>
-          <span className='truncate font-medium group-hover/header:underline'>
-            {props.group.group}
-          </span>
+    <li
+      className={cn(
+        SUBGRID_CLASS,
+        'group/row hover:bg-muted/40 has-[button:active]:bg-muted/70 relative items-center gap-y-2 border-t px-4 py-2.5 first:border-t-0'
+      )}
+    >
+      <div className='col-start-1 row-start-1 flex min-w-0 items-center gap-2.5'>
+        <span
+          aria-hidden='true'
+          className={cn('size-2 shrink-0 rounded-full', current.colorClassName)}
+        />
+        <button
+          type='button'
+          // The pseudo-element makes the whole row the click target. The
+          // app's press effect transforms active buttons, which would shrink
+          // that target to the button itself mid-click, so it is switched off
+          // here; the row darkens instead.
+          className='focus-visible:outline-primary min-w-0 truncate rounded-sm text-left text-sm font-medium after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-offset-2 active:transform-none!'
+          onClick={() => props.onSelectGroup(group)}
+          aria-label={t('View {{group}} status history', {
+            group: group.group,
+          })}
+        >
+          {group.group}
+        </button>
+        <span
+          className={cn(
+            'shrink-0 text-xs',
+            isOperational ? 'sr-only' : 'text-muted-foreground'
+          )}
+        >
+          {t(current.labelKey)}
         </span>
-        <span className='text-muted-foreground flex shrink-0 items-center gap-3 text-xs'>
-          <span className='font-mono tabular-nums'>
-            {t('Cache')}{' '}
-            {props.group.cache_input_tokens > 0
-              ? `${props.group.cache_hit_rate.toFixed(1)}%`
-              : '—'}
-          </span>
-          <span className='font-mono tabular-nums'>
-            {t('First token')} {formatLatency(props.group.avg_ttft_ms)}
-          </span>
-          <ChevronRight className='size-4' aria-hidden='true' />
-        </span>
-      </button>
-      <HeartbeatBar beats={beats} variant='lines' label={t('Availability')} />
+      </div>
+      <div className={cn(TIMELINE_CELL_CLASS, 'relative z-10 row-start-2')}>
+        <HeartbeatBar beats={beats} label={t('Availability')} className='h-6' />
+      </div>
+      <span className='col-start-2 row-start-1 text-right font-mono text-sm font-medium tabular-nums md:col-start-3'>
+        <span className='sr-only'>{t('Availability')} </span>
+        {group.request_count > 0 ? `${group.availability.toFixed(1)}%` : '—'}
+      </span>
+      <span className='text-muted-foreground col-start-1 row-start-3 font-mono text-xs tabular-nums md:col-start-4 md:row-start-1 md:text-right md:text-sm'>
+        <span className='font-sans md:sr-only'>{t('First token')} </span>
+        {formatLatency(group.avg_ttft_ms)}
+      </span>
+      <span className='text-muted-foreground col-start-2 row-start-3 text-right font-mono text-xs tabular-nums md:col-start-5 md:row-start-1 md:text-sm'>
+        <span className='font-sans md:sr-only'>{t('Cache')} </span>
+        {group.cache_input_tokens > 0
+          ? `${group.cache_hit_rate.toFixed(1)}%`
+          : '—'}
+      </span>
+      <ChevronRight
+        aria-hidden='true'
+        className='text-muted-foreground/60 group-hover/row:text-foreground hidden size-4 transition-colors md:col-start-6 md:row-start-1 md:block'
+      />
       {degradation.length > 0 && (
-        // Lines share one grid so every beat strip starts right after the
-        // longest model name.
         <ul
-          className='grid grid-cols-[fit-content(50%)_minmax(0,1fr)_auto] gap-x-3 gap-y-1.5'
+          className={cn(SUBGRID_CLASS, 'row-start-4 gap-y-1.5 md:row-start-2')}
           aria-label={t('Model degradation for {{group}}', {
-            group: props.group.group,
+            group: group.group,
           })}
         >
           {degradation.map((item) => (
-            <DegradationLine key={`${item.model}:${item.effort}`} item={item} />
+            <StatusDegradationLine
+              key={`${item.model}:${item.effort}`}
+              item={item}
+              startTs={slots[0]?.ts ?? 0}
+              slotSeconds={props.slotSeconds}
+              slotCount={slots.length}
+            />
           ))}
         </ul>
       )}
     </li>
   )
-}
-
-function DegradationLine(props: { item: StatusDegradationModel }) {
-  const { t } = useTranslation()
-  const beats: HeartbeatBeat[] = props.item.checks.map((check) => {
-    const status = DEGRADATION_STATUS[check.status] ?? DEGRADATION_STATUS.error
-    const statusLabel = t(status.labelKey)
-    const time = formatTimestampToDate(check.ts)
-    return {
-      key: `${check.ts}-${check.status}`,
-      colorClassName: status.colorClassName,
-      label: `${statusLabel}: ${time}`,
-      detail: (
-        <>
-          <span className='font-medium'>{statusLabel}</span>
-          <span className='opacity-70'>{time}</span>
-          {check.answer && (
-            <span className='opacity-70'>
-              {t('Answer')}: {check.answer}
-            </span>
-          )}
-          {check.latency_ms > 0 && (
-            <span className='opacity-70'>
-              {formatLatency(check.latency_ms)}
-            </span>
-          )}
-        </>
-      ),
-    }
-  })
-  const judged = props.item.judged_count > 0
-
-  return (
-    <li className='col-span-3 grid grid-cols-subgrid items-center text-xs'>
-      <span className='min-w-0 truncate'>
-        <span className='font-mono'>{props.item.model}</span>{' '}
-        <span className='text-muted-foreground'>
-          ({props.item.effort || t('Model default')})
-        </span>
-      </span>
-      <HeartbeatBar
-        beats={beats}
-        variant='lines'
-        className='h-4'
-        label={t('Degradation checks for {{model}}', {
-          model: props.item.model,
-        })}
-      />
-      <span
-        className={cn(
-          'min-w-12 text-right font-mono tabular-nums',
-          judged
-            ? getSuccessRateTextClass(props.item.pass_rate)
-            : 'text-muted-foreground'
-        )}
-      >
-        {judged ? `${props.item.pass_rate.toFixed(1)}%` : '—'}
-      </span>
-    </li>
-  )
-}
+})
