@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { memo, type ReactNode, useEffect, useRef, useState } from 'react'
+import { memo, type ReactNode } from 'react'
 
 import {
   Tooltip,
@@ -30,6 +30,11 @@ export type HeartbeatBeat = {
   key: string
   /** Background color class of the beat, e.g. `bg-emerald-500`. */
   colorClassName: string
+  /**
+   * Extra classes of the beat mark. A mark shorter than the bar, e.g.
+   * `h-2 self-center`, keeps the full bar height as its hover target.
+   */
+  className?: string
   /** Accessible name of the beat. */
   label: string
   /** Tooltip body; defaults to the label. */
@@ -45,65 +50,33 @@ type HeartbeatBarProps = {
    * padded on the left, so bars of different rows stay aligned.
    */
   slots?: number
-  /**
-   * `compact` renders thin square beats that share the width. `lines` renders
-   * Uptime Kuma style narrow lines of fixed width and shows as many of the
-   * newest beats as fit. Override the height with `className`.
-   */
-  variant?: 'compact' | 'lines'
+  /** Overrides the bar height and the gap between beats. */
   className?: string
 }
 
 const DEFAULT_EMPTY_SLOTS = 30
-const LINE_WIDTH_PX = 4
-const LINE_GAP_PX = 3
+const BEAT_CLASS = 'min-w-0 flex-1 rounded-[1px]'
 
 /**
- * Uptime-style row of status beats, newest on the right.
+ * Uptime-style row of status beats that share the width, newest on the right.
  */
 export const HeartbeatBar = memo(function HeartbeatBar(
   props: HeartbeatBarProps
 ) {
-  const isLines = props.variant === 'lines'
-  const containerRef = useRef<HTMLDivElement>(null)
-  const [fittingSlots, setFittingSlots] = useState<number | null>(null)
-
-  useEffect(() => {
-    const container = containerRef.current
-    if (!isLines || !container) return
-    const observer = new ResizeObserver((entries) => {
-      const width = entries[0]?.contentRect.width ?? 0
-      const next = Math.max(
-        0,
-        Math.floor((width + LINE_GAP_PX) / (LINE_WIDTH_PX + LINE_GAP_PX))
-      )
-      setFittingSlots((current) => (current === next ? current : next))
-    })
-    observer.observe(container)
-    return () => observer.disconnect()
-  }, [isLines])
-
   let slots = props.slots
-  if (isLines) {
-    slots = fittingSlots ?? props.beats.length
-  } else if (slots === undefined && props.beats.length === 0) {
+  if (slots === undefined && props.beats.length === 0) {
     slots = DEFAULT_EMPTY_SLOTS
   }
   const beats = slots === undefined ? props.beats : props.beats.slice(-slots)
   const emptyCount = slots === undefined ? 0 : slots - beats.length
-  const beatClassName = isLines
-    ? 'w-[4px] shrink-0 rounded-full'
-    : 'min-w-0 flex-1 rounded-[1px]'
 
   return (
     <TooltipProvider delay={100}>
       <div
-        ref={containerRef}
         role='img'
         aria-label={props.label}
         className={cn(
-          'flex w-full min-w-0 overflow-hidden',
-          isLines ? 'h-6 gap-[3px]' : 'h-3 gap-0.5',
+          'flex h-3 w-full min-w-0 gap-0.5 overflow-hidden',
           props.className
         )}
       >
@@ -111,16 +84,23 @@ export const HeartbeatBar = memo(function HeartbeatBar(
           <span
             key={`empty-${index}`}
             aria-hidden='true'
-            className={cn(beatClassName, 'bg-muted-foreground/15')}
+            className={cn(BEAT_CLASS, 'bg-muted-foreground/15')}
           />
         ))}
         {beats.map((beat) => (
           <Tooltip key={beat.key}>
             <TooltipTrigger
               render={
+                // The pseudo-element stretches the hover target over the gap
+                // and the full bar height; the bar clips what sticks out.
                 <span
                   aria-label={beat.label}
-                  className={cn(beatClassName, beat.colorClassName)}
+                  className={cn(
+                    BEAT_CLASS,
+                    'hover:after:bg-foreground/15 relative after:absolute after:-inset-x-px after:-inset-y-8',
+                    beat.colorClassName,
+                    beat.className
+                  )}
                 />
               }
             />

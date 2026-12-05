@@ -7,8 +7,8 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 import { useQuery } from '@tanstack/react-query'
-import { HeartPulse, RefreshCw } from 'lucide-react'
-import { useState } from 'react'
+import { RefreshCw } from 'lucide-react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { SectionPageLayout } from '@/components/layout'
@@ -20,8 +20,9 @@ import type { StatusGroup } from '@/features/performance-metrics/types'
 import { useStatus } from '@/hooks/use-status'
 import { cn } from '@/lib/utils'
 
-import { DegradationLegend, StatusGroupList } from './status-group-list'
+import { StatusGroupList } from './status-group-list'
 import { StatusHistoryDrawer } from './status-history-drawer'
+import { StatusSummary } from './status-legend'
 
 const STATUS_WINDOW_HOURS = 24
 const STATUS_REFRESH_INTERVAL_MS = 30 * 1000
@@ -46,6 +47,11 @@ export function StatusCheck() {
     query.data?.data.bucket_seconds || DEFAULT_BUCKET_SECONDS
   const selectedGroup =
     groups.find((group) => group.group === selectedGroupName) ?? null
+  // A stable callback lets unchanged rows skip the refetch re-renders.
+  const selectGroup = useCallback(
+    (group: StatusGroup) => setSelectedGroupName(group.group),
+    []
+  )
   const announcement =
     typeof status?.status_check_announcement === 'string'
       ? status.status_check_announcement
@@ -76,19 +82,11 @@ export function StatusCheck() {
                 {announcement}
               </Markdown>
             )}
-            <div className='text-muted-foreground flex items-center gap-2 text-sm'>
-              <HeartPulse className='size-4' />
-              <span>
-                {t(
-                  'Relay metrics and active check results from the last 24 hours'
-                )}
-              </span>
-            </div>
             <StatusGroupsContent
               loading={query.isLoading}
               groups={groups}
               bucketSeconds={bucketSeconds}
-              onSelectGroup={(group) => setSelectedGroupName(group.group)}
+              onSelectGroup={selectGroup}
             />
             {query.isError && (
               <p className='text-destructive text-sm'>{t('Request failed')}</p>
@@ -115,37 +113,51 @@ function StatusGroupsContent(props: {
   onSelectGroup: (group: StatusGroup) => void
 }) {
   const { t } = useTranslation()
+  const description = (
+    <p className='text-muted-foreground text-xs'>
+      {t('Relay metrics and active check results from the last 24 hours')}
+    </p>
+  )
   if (props.loading) {
     return (
-      <div className='bg-border grid grid-cols-1 gap-px overflow-hidden rounded-lg border xl:grid-cols-2'>
-        {[0, 1, 2, 3].map((item) => (
-          <div key={item} className='bg-card flex items-center gap-4 px-4 py-3'>
-            <Skeleton className='h-6 w-16 rounded-full' />
-            <Skeleton className='h-5 w-32' />
-            <Skeleton className='h-5 flex-1' />
-          </div>
-        ))}
+      <div className='min-w-0 space-y-3'>
+        {description}
+        <div className='bg-card divide-y overflow-hidden rounded-lg border'>
+          {[0, 1, 2, 3, 4, 5].map((item) => (
+            <div key={item} className='flex items-center gap-5 px-4 py-3'>
+              <Skeleton className='h-4 w-28' />
+              <Skeleton className='h-2 flex-1' />
+              <Skeleton className='h-4 w-12' />
+            </div>
+          ))}
+        </div>
       </div>
     )
   }
   if (props.groups.length === 0) {
     return (
-      <div className='text-muted-foreground rounded-lg border py-12 text-center text-sm'>
-        {t('No groups configured')}
+      <div className='min-w-0 space-y-3'>
+        {description}
+        <div className='text-muted-foreground rounded-lg border py-12 text-center text-sm'>
+          {t('No groups configured')}
+        </div>
       </div>
     )
   }
-  const hasDegradation = props.groups.some(
-    (group) => (group.degradation?.length ?? 0) > 0
-  )
   return (
-    <div className='min-w-0 space-y-2'>
+    <div className='min-w-0 space-y-3'>
+      <div className='flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1'>
+        <StatusSummary
+          groups={props.groups}
+          bucketSeconds={props.bucketSeconds}
+        />
+        {description}
+      </div>
       <StatusGroupList
         groups={props.groups}
         bucketSeconds={props.bucketSeconds}
         onSelectGroup={props.onSelectGroup}
       />
-      {hasDegradation && <DegradationLegend />}
     </div>
   )
 }
