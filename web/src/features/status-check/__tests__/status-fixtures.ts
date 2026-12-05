@@ -33,6 +33,7 @@ export function buildHistory(
     avg_latency_ms: 0,
     avg_ttft_ms: 0,
     ttft_sample_count: 0,
+    avg_tps: 0,
     cache_hit_rate: 0,
     cache_sample_count: 0,
     cache_input_tokens: 0,

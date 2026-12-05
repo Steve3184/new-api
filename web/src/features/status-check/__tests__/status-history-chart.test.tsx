@@ -52,10 +52,43 @@ const point: StatusHistoryPoint = {
   avg_latency_ms: 1200.4,
   avg_ttft_ms: 800,
   ttft_sample_count: 4,
+  avg_tps: 48.26,
   cache_hit_rate: 72.28,
   cache_sample_count: 4,
   cache_input_tokens: 1000,
 }
+
+describe('StatusHistoryLineChart throughput', () => {
+  it('shows tokens per second in the tooltip when the bucket reported output tokens', () => {
+    render(
+      <StatusHistoryLineChart
+        points={[point]}
+        bucketSeconds={BUCKET}
+        metric='tps'
+      />
+    )
+
+    const spec = renderedSpecs.at(-1)
+    expect(spec).toBeDefined()
+    if (!spec) return
+    expect(spec.tooltip.mark.content[0].value(spec.data[0].values[0])).toBe(
+      '48.3 t/s'
+    )
+  })
+
+  it('shows the empty state when no bucket reported output tokens', () => {
+    const { getByText } = render(
+      <StatusHistoryLineChart
+        points={[{ ...point, avg_tps: 0 }]}
+        bucketSeconds={BUCKET}
+        metric='tps'
+      />
+    )
+
+    expect(getByText('No history data available')).toBeVisible()
+    expect(renderedSpecs).toHaveLength(0)
+  })
+})
 
 describe('StatusHistoryLineChart tooltips', () => {
   it.each(['mark', 'dimension'] as const)(

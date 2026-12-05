@@ -247,7 +247,7 @@ func TestQueryStatusFillsIdleHoursWithDegradationChecks(t *testing.T) {
 	busyHour := currentHour - 2*3600
 	idleHour := currentHour - 3600
 	require.NoError(t, db.Create(&[]model.PerfMetric{
-		{ModelName: "gpt-5", Group: "status-fill", BucketTs: busyHour, RequestCount: 4, SuccessCount: 4, TotalLatencyMs: 4000, TtftSumMs: 800, TtftCount: 4},
+		{ModelName: "gpt-5", Group: "status-fill", BucketTs: busyHour, RequestCount: 4, SuccessCount: 4, TotalLatencyMs: 4000, TtftSumMs: 800, TtftCount: 4, OutputTokens: 600, GenerationMs: 12000},
 		{ModelName: perfmetrics.StatusCheckDegradationProbeModel, Group: "status-fill", BucketTs: busyHour, RequestCount: 1, SuccessCount: 0, TotalLatencyMs: 30000, TtftSumMs: 9000, TtftCount: 1},
 		{ModelName: perfmetrics.StatusCheckDegradationProbeModel, Group: "status-fill", BucketTs: idleHour, RequestCount: 1, SuccessCount: 1, TotalLatencyMs: 20000, TtftSumMs: 1500, TtftCount: 1},
 		{ModelName: "gpt-5", Group: "status-fill", BucketTs: currentHour - 100*3600, RequestCount: 10, SuccessCount: 5, TotalLatencyMs: 10000},
@@ -266,12 +266,14 @@ func TestQueryStatusFillsIdleHoursWithDegradationChecks(t *testing.T) {
 	assert.Equal(t, int64(4), busy.RequestCount)
 	assert.Equal(t, 100.0, busy.Availability)
 	assert.Equal(t, int64(200), busy.AvgTtftMs)
+	assert.Equal(t, 50.0, busy.AvgTps)
 	assert.False(t, busy.ProbeFilled)
 
 	idle := group.History24[22]
 	assert.Equal(t, idleHour, idle.Ts)
 	assert.Equal(t, int64(1), idle.RequestCount)
 	assert.Equal(t, int64(1500), idle.AvgTtftMs)
+	assert.Zero(t, idle.AvgTps)
 	assert.True(t, idle.ProbeFilled)
 
 	assert.Equal(t, int64(5), group.RequestCount)

@@ -14,7 +14,8 @@ import (
 // metrics bucket length. Degradation check samples only fill buckets without
 // any other request, so they never dilute real traffic. Cache counters come
 // from real model traffic only; probes and excluded models never contribute.
-// History always covers the last 24 hours.
+// Throughput covers the requests that reported output tokens, which probes
+// and degradation checks never do. History always covers the last 24 hours.
 func QueryStatus(hours int, groups []string, cacheExcludedModels []string) (StatusResult, error) {
 	if hours <= 0 {
 		hours = 24
@@ -67,6 +68,8 @@ func QueryStatus(hours int, groups []string, cacheExcludedModels []string) (Stat
 			totalLatencyMs: row.TotalLatencyMs,
 			ttftSumMs:      row.TtftSumMs,
 			ttftCount:      row.TtftCount,
+			outputTokens:   row.OutputTokens,
+			generationMs:   row.GenerationMs,
 		})
 		buckets[row.Group][ts] = value
 	}
@@ -203,6 +206,7 @@ func QueryStatus(hours int, groups []string, cacheExcludedModels []string) (Stat
 				AvgLatencyMs:     avg(value.totalLatencyMs, value.requestCount),
 				AvgTtftMs:        avg(value.ttftSumMs, value.ttftCount),
 				TtftSampleCount:  value.ttftCount,
+				AvgTps:           math.Round(avgTps(value)*100) / 100,
 				CacheHitRate:     math.Round(cacheTokenRate(value)*100) / 100,
 				CacheSampleCount: value.cacheSampleCount,
 				CacheInputTokens: value.inputTokens,
@@ -227,7 +231,8 @@ func QueryStatus(hours int, groups []string, cacheExcludedModels []string) (Stat
 }
 
 // subtractStatusCounters removes the request-level counters of part from
-// value. Degradation samples carry no cache fields, so those stay untouched.
+// value. Degradation samples carry no cache or throughput fields, so those
+// stay untouched.
 func subtractStatusCounters(value counters, part counters) counters {
 	value.requestCount -= part.requestCount
 	value.successCount -= part.successCount
@@ -243,6 +248,8 @@ func mergeStatusCounters(target *counters, value counters) {
 	target.totalLatencyMs += value.totalLatencyMs
 	target.ttftSumMs += value.ttftSumMs
 	target.ttftCount += value.ttftCount
+	target.outputTokens += value.outputTokens
+	target.generationMs += value.generationMs
 	target.cacheHitCount += value.cacheHitCount
 	target.cacheSampleCount += value.cacheSampleCount
 	target.cachedTokens += value.cachedTokens

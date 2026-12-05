@@ -6,7 +6,7 @@ it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
-import { Activity, Gauge, TimerReset, Zap } from 'lucide-react'
+import { Activity, DatabaseZap, Gauge, Zap } from 'lucide-react'
 import { lazy, type ReactNode, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -70,10 +70,11 @@ const HISTORY_SECTIONS: HistorySection[] = [
     iconTone: 'chart-4',
   },
   {
-    metric: 'latency',
-    titleKey: 'Average latency',
-    descriptionKey: 'Includes passive requests and flexible active probes.',
-    icon: <TimerReset aria-hidden='true' />,
+    metric: 'tps',
+    titleKey: 'Throughput',
+    descriptionKey:
+      'Output tokens per second (TPS). Probes and requests without token usage are not counted.',
+    icon: <Gauge aria-hidden='true' />,
     iconTone: 'chart-1',
   },
   {
@@ -81,7 +82,7 @@ const HISTORY_SECTIONS: HistorySection[] = [
     titleKey: 'Cache hit rate',
     descriptionKey:
       'Counts only requests with cached tokens. Probes and configured excluded models are omitted.',
-    icon: <Gauge aria-hidden='true' />,
+    icon: <DatabaseZap aria-hidden='true' />,
     iconTone: 'chart-2',
   },
 ]

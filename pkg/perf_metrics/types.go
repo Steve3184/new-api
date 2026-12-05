@@ -105,7 +105,8 @@ type StatusDegradationCheck struct {
 
 // StatusHistoryPoint is one metrics bucket of a status group. RequestCount is
 // zero for buckets without data; ProbeFilled marks buckets built from
-// degradation checks.
+// degradation checks. AvgTps is zero when no request of the bucket reported
+// output tokens.
 type StatusHistoryPoint struct {
 	Ts               int64   `json:"ts"`
 	RequestCount     int64   `json:"request_count"`
@@ -114,6 +115,7 @@ type StatusHistoryPoint struct {
 	AvgLatencyMs     int64   `json:"avg_latency_ms"`
 	AvgTtftMs        int64   `json:"avg_ttft_ms"`
 	TtftSampleCount  int64   `json:"ttft_sample_count"`
+	AvgTps           float64 `json:"avg_tps"`
 	CacheHitRate     float64 `json:"cache_hit_rate"`
 	CacheSampleCount int64   `json:"cache_sample_count"`
 	CacheInputTokens int64   `json:"cache_input_tokens"`

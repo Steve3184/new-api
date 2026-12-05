@@ -98,6 +98,8 @@ type PerfGroupSummaryBucket struct {
 	CacheSampleCount int64  `json:"cache_sample_count"`
 	CachedTokens     int64  `json:"cached_tokens"`
 	InputTokens      int64  `json:"input_tokens"`
+	OutputTokens     int64  `json:"output_tokens"`
+	GenerationMs     int64  `json:"generation_ms"`
 }
 
 type PerfGroupCacheTokenSummaryBucket struct {
@@ -114,7 +116,7 @@ type PerfGroupCacheTokenSummaryBucket struct {
 func GetPerfGroupSummaryBucketsAll(startTs int64, endTs int64, groups []string, modelName string) ([]PerfGroupSummaryBucket, error) {
 	var summaries []PerfGroupSummaryBucket
 	query := DB.Model(&PerfMetric{}).
-		Select(commonGroupCol+", bucket_ts, SUM(request_count) as request_count, SUM(success_count) as success_count, SUM(total_latency_ms) as total_latency_ms, SUM(ttft_sum_ms) as ttft_sum_ms, SUM(ttft_count) as ttft_count, SUM(cache_hit_count) as cache_hit_count, SUM(cache_sample_count) as cache_sample_count, SUM(cached_tokens) as cached_tokens, SUM(input_tokens) as input_tokens").
+		Select(commonGroupCol+", bucket_ts, SUM(request_count) as request_count, SUM(success_count) as success_count, SUM(total_latency_ms) as total_latency_ms, SUM(ttft_sum_ms) as ttft_sum_ms, SUM(ttft_count) as ttft_count, SUM(cache_hit_count) as cache_hit_count, SUM(cache_sample_count) as cache_sample_count, SUM(cached_tokens) as cached_tokens, SUM(input_tokens) as input_tokens, SUM(output_tokens) as output_tokens, SUM(generation_ms) as generation_ms").
 		Where("bucket_ts >= ? AND bucket_ts <= ?", startTs, endTs)
 	if modelName != "" {
 		query = query.Where("model_name = ?", modelName)
