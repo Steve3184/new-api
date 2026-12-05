@@ -18,18 +18,20 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useTranslation } from 'react-i18next'
 
-import { Main } from '@/components/layout'
+import { SectionPageLayout } from '@/components/layout'
 
 import { ReferralRewardsPanel } from './rewards-panel'
 
 export function Referrals() {
   const { t } = useTranslation()
   return (
-    <Main>
-      <div className='min-h-0 flex-1 space-y-5 overflow-auto p-4 sm:p-6'>
-        <h1 className='text-2xl font-semibold'>{t('Referral management')}</h1>
+    <SectionPageLayout fixedContent>
+      <SectionPageLayout.Title>
+        {t('Referral management')}
+      </SectionPageLayout.Title>
+      <SectionPageLayout.Content>
         <ReferralRewardsPanel admin />
-      </div>
-    </Main>
+      </SectionPageLayout.Content>
+    </SectionPageLayout>
   )
 }
