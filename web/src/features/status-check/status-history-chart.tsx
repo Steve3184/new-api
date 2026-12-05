@@ -11,13 +11,14 @@ import dayjs from 'dayjs'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { formatThroughput } from '@/features/performance-metrics/lib/format'
 import type { StatusHistoryPoint } from '@/features/performance-metrics/types'
 import { useChartTheme } from '@/lib/use-chart-theme'
 import { VCHART_OPTION } from '@/lib/vchart'
 
 import { formatStatusBucketRange } from './lib/status-buckets'
 
-export type StatusHistoryMetric = 'availability' | 'ttft' | 'latency' | 'cache'
+export type StatusHistoryMetric = 'availability' | 'ttft' | 'tps' | 'cache'
 
 type StatusHistoryLineChartProps = {
   points: StatusHistoryPoint[]
@@ -33,34 +34,49 @@ const DENSE_POINT_COUNT = 48
 type MetricConfig = {
   labelKey: string
   color: string
+  /** Percentages share a fixed 0–100 axis. */
   isPercent: boolean
+  /** Unit that follows each axis tick. */
+  unit: string
+  /** Text of one value in the tooltip. */
+  format: (value: number) => string
   /** Returns the bucket's value, or null when the bucket has no sample. */
   value: (point: StatusHistoryPoint) => number | null
 }
+
+const formatPercent = (value: number) => `${value.toFixed(2)}%`
 
 const METRIC_CONFIG: Record<StatusHistoryMetric, MetricConfig> = {
   availability: {
     labelKey: 'Availability',
     color: '#34d399',
     isPercent: true,
+    unit: '%',
+    format: formatPercent,
     value: (point) => (point.request_count > 0 ? point.availability : null),
   },
   ttft: {
     labelKey: 'First token',
     color: '#a78bfa',
     isPercent: false,
+    unit: ' ms',
+    format: (value) => `${Math.round(value)} ms`,
     value: (point) => (point.ttft_sample_count > 0 ? point.avg_ttft_ms : null),
   },
-  latency: {
-    labelKey: 'Average latency',
+  tps: {
+    labelKey: 'Throughput',
     color: '#60a5fa',
     isPercent: false,
-    value: (point) => (point.request_count > 0 ? point.avg_latency_ms : null),
+    unit: ' t/s',
+    format: formatThroughput,
+    value: (point) => (point.avg_tps > 0 ? point.avg_tps : null),
   },
   cache: {
     labelKey: 'Cache hit rate',
     color: '#22d3ee',
     isPercent: true,
+    unit: '%',
+    format: formatPercent,
     value: (point) =>
       point.cache_input_tokens > 0 ? point.cache_hit_rate : null,
   },
@@ -96,15 +112,13 @@ export function StatusHistoryLineChart(props: StatusHistoryLineChartProps) {
     if (!hasData) return null
     const lineColor = config.color
     const dense = data.length > DENSE_POINT_COUNT
-    const formatValue = (value: number) =>
-      config.isPercent ? `${value.toFixed(2)}%` : `${Math.round(value)} ms`
     const tooltipPattern = {
       title: { value: (datum: { range: string }) => datum.range },
       content: [
         {
           key: t(config.labelKey),
           value: (datum: { value: number | null }) =>
-            datum.value === null ? '—' : formatValue(datum.value),
+            datum.value === null ? '—' : config.format(datum.value),
         },
       ],
     }
@@ -154,8 +168,7 @@ export function StatusHistoryLineChart(props: StatusHistoryLineChartProps) {
           max: config.isPercent ? 100 : undefined,
           nice: !config.isPercent,
           label: {
-            formatMethod: (value: number | string) =>
-              config.isPercent ? `${value}%` : `${value} ms`,
+            formatMethod: (value: number | string) => `${value}${config.unit}`,
             style: { fill: textColor, fontSize: 10 },
           },
           grid: {

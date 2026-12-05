@@ -139,6 +139,8 @@ export type StatusHistoryPoint = {
   avg_latency_ms: number
   avg_ttft_ms: number
   ttft_sample_count: number
+  /** Output tokens per second; 0 when no request reported output tokens. */
+  avg_tps: number
   cache_hit_rate: number
   cache_sample_count: number
   cache_input_tokens: number

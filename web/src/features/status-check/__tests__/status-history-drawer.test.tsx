@@ -42,6 +42,7 @@ function buildGroup(): StatusGroup {
       avg_latency_ms: 0,
       avg_ttft_ms: 0,
       ttft_sample_count: 0,
+      avg_tps: 0,
       cache_hit_rate: 0,
       cache_sample_count: 0,
       cache_input_tokens: 0,
@@ -67,5 +68,21 @@ describe('StatusHistoryDrawer', () => {
     expect(await screen.findByTestId('chart-availability')).toHaveTextContent(
       '288'
     )
+  })
+
+  it('charts throughput after first token instead of average latency', async () => {
+    render(
+      <StatusHistoryDrawer
+        group={buildGroup()}
+        bucketSeconds={BUCKET}
+        open
+        onOpenChange={vi.fn()}
+      />
+    )
+
+    expect(await screen.findByTestId('chart-tps')).toBeInTheDocument()
+    expect(screen.getByText('Throughput')).toBeVisible()
+    expect(screen.queryByTestId('chart-latency')).toBeNull()
+    expect(screen.queryByText('Average latency')).toBeNull()
   })
 })
