@@ -14,6 +14,7 @@ import { toast } from 'sonner'
 import * as z from 'zod'
 
 import { MultiSelect } from '@/components/multi-select'
+import { Button } from '@/components/ui/button'
 import {
   Form,
   FormControl,
@@ -47,6 +48,7 @@ import {
   defaultFlexibleGroup,
   parseFlexibleMode,
 } from './status-check-flexible-options'
+import { StatusCheckGroupOrderDialog } from './status-check-group-order-dialog'
 import {
   StatusCheckGroupSheet,
   type StatusCheckGroupSheetApply,
@@ -334,6 +336,7 @@ export function StatusCheckSection(props: {
   }
 
   const [selectedRows, setSelectedRows] = useState<string[]>([])
+  const [orderOpen, setOrderOpen] = useState(false)
   // The sheet stays mounted while it closes; a new session remounts it so its
   // draft starts from the current values of the groups being edited.
   const [editor, setEditor] = useState<{
@@ -475,7 +478,18 @@ export function StatusCheckSection(props: {
             name='groups'
             render={({ field }) => (
               <FormItem>
-                <FormLabel>{t('Visible groups')}</FormLabel>
+                <div className='flex items-center justify-between gap-2'>
+                  <FormLabel>{t('Visible groups')}</FormLabel>
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    disabled={field.value.length < 2}
+                    onClick={() => setOrderOpen(true)}
+                  >
+                    {t('Reorder')}
+                  </Button>
+                </div>
                 <FormControl>
                   <MultiSelect
                     id='status-check-groups'
@@ -561,6 +575,14 @@ export function StatusCheckSection(props: {
           onApply={applyEditor}
         />
       )}
+      <StatusCheckGroupOrderDialog
+        open={orderOpen}
+        onOpenChange={setOrderOpen}
+        groups={selectedGroups}
+        onApply={(groups) =>
+          form.setValue('groups', groups, { shouldDirty: true })
+        }
+      />
     </SettingsSection>
   )
 }
