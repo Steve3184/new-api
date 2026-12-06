@@ -24,9 +24,9 @@ import { api } from '@/lib/api'
 import { SettingsPageProvider } from '../components/settings-page-context'
 import { StatusCheckSection } from '../content/status-check-section'
 
-const mutateAsync = vi.fn(
-  async (_update: { key: string; value: string }) => ({ success: true })
-)
+const mutateAsync = vi.fn(async (_update: { key: string; value: string }) => ({
+  success: true,
+}))
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 
@@ -169,6 +169,38 @@ describe('StatusCheckSection save', () => {
         },
       })
     )
+  })
+
+  it('saves the visible groups in the order applied from the order dialog', async () => {
+    renderSection({ groups: '["default","vip"]' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Reorder' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Move vip up' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }))
+
+    const probes = screen.getAllByRole('switch', {
+      name: /^Availability probe for /,
+    })
+    expect(probes.map((probe) => probe.getAttribute('aria-label'))).toEqual([
+      'Availability probe for vip',
+      'Availability probe for default',
+    ])
+
+    fireEvent.click(screen.getByRole('button', { name: /save/i }))
+    await waitFor(() =>
+      expect(mutateAsync).toHaveBeenCalledWith({
+        key: 'StatusCheckGroups',
+        value: '["vip","default"]',
+      })
+    )
+  })
+
+  it('disables reordering when fewer than two groups are visible', async () => {
+    renderSection()
+
+    expect(
+      await screen.findByRole('button', { name: 'Reorder' })
+    ).toBeDisabled()
   })
 
   it('reports an out-of-range saved value instead of silently ignoring save', async () => {
