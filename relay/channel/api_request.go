@@ -619,6 +619,11 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	// transparent stream retries.
 	relayClient := *client
 	relayClient.CheckRedirect = keepUpstreamRedirectResponse
+	// A channel test has no client connection whose loss would end it, so its
+	// upstream request follows the test's context and stops with it.
+	if info != nil && info.IsChannelTest {
+		req = req.WithContext(c.Request.Context())
+	}
 	firstResponseTimeout := time.Duration(0)
 	if info != nil && info.IsStream && info.ChannelSetting.StreamFirstResponseTimeout > 0 {
 		firstResponseTimeout = time.Duration(info.ChannelSetting.StreamFirstResponseTimeout) * time.Second

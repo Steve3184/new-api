@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -13,6 +14,7 @@ import (
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 
+	"github.com/bytedance/gopkg/util/gopool"
 	"github.com/samber/lo"
 	"github.com/tidwall/gjson"
 )
@@ -41,8 +43,17 @@ var runStatusCheckDegradationChannelTest = testChannelWithKey
 
 var statusCheckAnswerNumberPattern = regexp.MustCompile(`\d+`)
 
+// statusCheckDegradationOutcome is what one check came to: the status of the
+// stored result, or noChannel when no channel could serve the model.
+type statusCheckDegradationOutcome struct {
+	status    string
+	noChannel bool
+	err       error
+}
+
 // runStatusCheckDegradationTask asks each configured group/model/effort the
-// candy question at most once per configured interval.
+// candy question at most once per configured interval. All due checks run at
+// once, so a slow model does not make the others wait their turn.
 func runStatusCheckDegradationTask(ctx context.Context) (statusCheckDegradationTaskSummary, error) {
 	summary := statusCheckDegradationTaskSummary{}
 	config := perfmetrics.GetStatusCheckDegradationConfig()
@@ -55,88 +66,114 @@ func runStatusCheckDegradationTask(ctx context.Context) (statusCheckDegradationT
 	if len(groups) == 0 {
 		return summary, nil
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	lastCheckedAt, err := model.GetStatusCheckDegradationLastCheckedAt(groups)
 	if err != nil {
 		return summary, err
 	}
 
-	testUserID := 0
+	var due []model.StatusCheckDegradationKey
 	for _, group := range groups {
 		groupConfig, _ := config.EnabledGroup(group)
 		for _, entry := range groupConfig.Models {
-			if ctx != nil && ctx.Err() != nil {
-				return summary, ctx.Err()
-			}
 			key := model.StatusCheckDegradationKey{Group: group, Model: entry.Model, Effort: entry.Effort}
 			if time.Now().Unix()-lastCheckedAt[key] < int64(groupConfig.IntervalMinutes)*60 {
 				summary.SkippedRecent++
 				continue
 			}
-
-			record := model.StatusCheckDegradationResult{
-				Group:  group,
-				Model:  entry.Model,
-				Effort: entry.Effort,
-				Status: model.StatusCheckDegradationError,
-			}
-			if testUserID == 0 {
-				testUserID, err = resolveChannelTestUserID(nil)
-				if err != nil {
-					return summary, err
-				}
-			}
-
-			// Streaming yields a real time-to-first-token, which fills the
-			// status page for buckets without real requests.
-			startedAt := time.Now()
-			result, lastStartedAt, tested, err := runStatusCheckProbeChain(group, entry.Model, func(channel *model.Channel) testResult {
-				endpointType, request := buildStatusCheckCandyRequest(channel, entry.Model, entry.Effort)
-				return runStatusCheckDegradationChannelTest(ctx, channel, testUserID, entry.Model, endpointType, true, -1, request)
-			})
-			if err != nil {
-				return summary, err
-			}
-			if !tested {
-				// Recording the miss keeps the interval in force instead of
-				// retrying every minute.
-				summary.SkippedNoChannel++
-				record.CheckedAt = time.Now().Unix()
-				if err := model.CreateStatusCheckDegradationResult(&record); err != nil {
-					return summary, err
-				}
-				continue
-			}
-			record.LatencyMs = time.Since(startedAt).Milliseconds()
-			record.CheckedAt = time.Now().Unix()
-			requestSucceeded := result.localErr == nil && result.newAPIError == nil
-			// Like relay metrics, the first token is measured from the start of
-			// the whole check, including attempts on higher-priority channels.
-			ttftMs := int64(0)
-			if result.ttftMs > 0 {
-				ttftMs = lastStartedAt.Sub(startedAt).Milliseconds() + result.ttftMs
-			}
-			perfmetrics.RecordStatusCheckDegradationProbe(group, record.LatencyMs, ttftMs, requestSucceeded)
-			if requestSucceeded {
-				record.Status, record.Answer = judgeStatusCheckCandyAnswer(extractTestResponseText(result.responseBody))
-			}
-			switch record.Status {
-			case model.StatusCheckDegradationPassed:
-				summary.Passed++
-			case model.StatusCheckDegradationDegraded:
-				summary.Degraded++
-			default:
-				summary.Failed++
-			}
-			if err := model.CreateStatusCheckDegradationResult(&record); err != nil {
-				return summary, err
-			}
+			due = append(due, key)
 		}
+	}
+
+	if err = ctx.Err(); err != nil {
+		return summary, err
+	}
+
+	testUserID := 0
+	if len(due) > 0 {
+		if testUserID, err = resolveChannelTestUserID(nil); err != nil {
+			return summary, err
+		}
+	}
+	var checks sync.WaitGroup
+	outcomes := make(chan statusCheckDegradationOutcome, len(due))
+	for _, key := range due {
+		checks.Add(1)
+		gopool.Go(func() {
+			defer checks.Done()
+			outcomes <- checkStatusCheckDegradation(ctx, key, testUserID)
+		})
+	}
+	checks.Wait()
+	close(outcomes)
+
+	for outcome := range outcomes {
+		switch {
+		case outcome.err != nil:
+			if err == nil {
+				err = outcome.err
+			}
+		case outcome.noChannel:
+			summary.SkippedNoChannel++
+		case outcome.status == model.StatusCheckDegradationPassed:
+			summary.Passed++
+		case outcome.status == model.StatusCheckDegradationDegraded:
+			summary.Degraded++
+		default:
+			summary.Failed++
+		}
+	}
+	if err != nil {
+		return summary, err
 	}
 
 	if err := model.DeleteStatusCheckDegradationResultsBefore(time.Now().Add(-perfmetrics.StatusCheckDegradationRetention).Unix()); err != nil {
 		common.SysError(common.LogText("failed to prune status check degradation results: %v", err))
 	}
 	return summary, nil
+}
+
+// checkStatusCheckDegradation asks one group/model/effort the candy question
+// and stores the result. A model no channel can serve is stored as a failed
+// check, which keeps the interval in force instead of retrying every minute.
+func checkStatusCheckDegradation(ctx context.Context, key model.StatusCheckDegradationKey, testUserID int) statusCheckDegradationOutcome {
+	record := model.StatusCheckDegradationResult{
+		Group:  key.Group,
+		Model:  key.Model,
+		Effort: key.Effort,
+		Status: model.StatusCheckDegradationError,
+	}
+
+	// Streaming yields a real time-to-first-token, which fills the status
+	// page for buckets without real requests.
+	startedAt := time.Now()
+	result, lastStartedAt, tested, err := runStatusCheckProbeChain(key.Group, key.Model, func(channel *model.Channel) testResult {
+		endpointType, request := buildStatusCheckCandyRequest(channel, key.Model, key.Effort)
+		return runStatusCheckDegradationChannelTest(ctx, channel, testUserID, key.Model, endpointType, true, -1, request)
+	})
+	if err != nil {
+		return statusCheckDegradationOutcome{err: err}
+	}
+	if !tested {
+		record.CheckedAt = time.Now().Unix()
+		return statusCheckDegradationOutcome{noChannel: true, err: model.CreateStatusCheckDegradationResult(&record)}
+	}
+	record.LatencyMs = time.Since(startedAt).Milliseconds()
+	record.CheckedAt = time.Now().Unix()
+	requestSucceeded := result.localErr == nil && result.newAPIError == nil
+	// Like relay metrics, the first token is measured from the start of the
+	// whole check, including attempts on higher-priority channels.
+	ttftMs := int64(0)
+	if result.ttftMs > 0 {
+		ttftMs = lastStartedAt.Sub(startedAt).Milliseconds() + result.ttftMs
+	}
+	perfmetrics.RecordStatusCheckDegradationProbe(key.Group, record.LatencyMs, ttftMs, requestSucceeded)
+	if requestSucceeded {
+		record.Status, record.Answer = judgeStatusCheckCandyAnswer(extractTestResponseText(result.responseBody))
+	}
+	return statusCheckDegradationOutcome{status: record.Status, err: model.CreateStatusCheckDegradationResult(&record)}
 }
 
 // buildStatusCheckCandyRequest builds the smallest streamed request that
