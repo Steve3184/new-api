@@ -3,6 +3,10 @@ package controller
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -156,14 +160,19 @@ func TestRunStatusCheckDegradationTaskJudgesAnswersAndHonorsInterval(t *testing.
 	common.StatusCheckGroups = `["default"]`
 	common.StatusCheckDegradationMode = `{"groups":{"default":{"enabled":true,"interval_minutes":30,"models":[{"model":"good-model","effort":"high"},{"model":"bad-model","effort":""},{"model":"missing-model","effort":"low"}]}}}`
 	common.MemoryCacheEnabled = false
+	// Checks run at once, so the stub is called from several goroutines.
+	var sentEffortsMu sync.Mutex
 	var sentEfforts []string
 	runStatusCheckDegradationChannelTest = func(_ context.Context, _ *model.Channel, _ int, testModel string, _ string, isStream bool, _ int, request dto.Request) testResult {
 		chatRequest, ok := request.(*dto.GeneralOpenAIRequest)
-		require.True(t, ok)
+		if !assert.True(t, ok) || !assert.NotNil(t, chatRequest.Stream) {
+			return testResult{}
+		}
 		assert.True(t, isStream)
-		require.NotNil(t, chatRequest.Stream)
 		assert.True(t, *chatRequest.Stream)
+		sentEffortsMu.Lock()
 		sentEfforts = append(sentEfforts, chatRequest.ReasoningEffort)
+		sentEffortsMu.Unlock()
 		if testModel == "good-model" {
 			return testResult{responseBody: []byte(`{"object":"chat.completion","choices":[{"message":{"role":"assistant","content":"21"}}]}`)}
 		}
@@ -200,16 +209,19 @@ func TestRunStatusCheckDegradationTaskJudgesAnswersAndHonorsInterval(t *testing.
 	assert.Equal(t, 1, summary.Passed)
 	assert.Equal(t, 1, summary.Degraded)
 	assert.Equal(t, 1, summary.SkippedNoChannel)
-	assert.Equal(t, []string{"high", ""}, sentEfforts)
+	assert.ElementsMatch(t, []string{"high", ""}, sentEfforts)
 
 	var results []model.StatusCheckDegradationResult
-	require.NoError(t, db.Order("id asc").Find(&results).Error)
+	require.NoError(t, db.Find(&results).Error)
 	require.Len(t, results, 3)
-	assert.Equal(t, model.StatusCheckDegradationPassed, results[0].Status)
-	assert.Equal(t, "21", results[0].Answer)
-	assert.Equal(t, model.StatusCheckDegradationDegraded, results[1].Status)
-	assert.Equal(t, "29", results[1].Answer)
-	assert.Equal(t, model.StatusCheckDegradationError, results[2].Status)
+	resultByModel := lo.KeyBy(results, func(result model.StatusCheckDegradationResult) string {
+		return result.Model
+	})
+	assert.Equal(t, model.StatusCheckDegradationPassed, resultByModel["good-model"].Status)
+	assert.Equal(t, "21", resultByModel["good-model"].Answer)
+	assert.Equal(t, model.StatusCheckDegradationDegraded, resultByModel["bad-model"].Status)
+	assert.Equal(t, "29", resultByModel["bad-model"].Answer)
+	assert.Equal(t, model.StatusCheckDegradationError, resultByModel["missing-model"].Status)
 
 	summary, err = runStatusCheckDegradationTask(context.Background())
 	require.NoError(t, err)
@@ -606,4 +618,233 @@ func TestRunStatusCheckProbeTaskRecordsAGroupWithoutChannelsAsDown(t *testing.T)
 	var state model.StatusCheckProbeState
 	require.NoError(t, db.First(&state, "`group` = ?", "status-no-channel").Error)
 	assert.Greater(t, state.LastProbeAt, lastProbeAt)
+}
+
+func TestRunStatusCheckProbeTaskStopsWaitingForAnUnansweredProbe(t *testing.T) {
+	db := setupModelListControllerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.StatusCheckProbeState{}, &model.PerfMetric{}))
+
+	previousGroups := common.StatusCheckGroups
+	previousFlexibleMode := common.StatusCheckFlexibleMode
+	previousRatios := ratio_setting.GroupRatio2JSONString()
+	previousProbeTest := runStatusCheckProbeChannelTest
+	previousTimeout := statusCheckProbeTimeout
+	// A 1-minute idle window is shorter than the spacing between runs, so both
+	// groups are due on every run.
+	common.StatusCheckGroups = `["status-hung","status-fast"]`
+	common.StatusCheckFlexibleMode = `{"groups":{"status-hung":{"enabled":true,"idle_minutes":1,"max_consecutive_probes":0},"status-fast":{"enabled":true,"idle_minutes":1,"max_consecutive_probes":0}}}`
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"status-hung":1,"status-fast":1}`))
+	statusCheckProbeTimeout = 50 * time.Millisecond
+	// The hung group's upstream ignores cancellation until it is released.
+	release := make(chan struct{})
+	var hungRequests atomic.Int32
+	runStatusCheckProbeChannelTest = func(_ context.Context, channel *model.Channel, _ int, _ string, _ string, _ bool) testResult {
+		if channel.Group == "status-hung" {
+			hungRequests.Add(1)
+			<-release
+		}
+		return testResult{}
+	}
+	statusCheckProbeLastRunAt.Store(0)
+	t.Cleanup(func() {
+		common.StatusCheckGroups = previousGroups
+		common.StatusCheckFlexibleMode = previousFlexibleMode
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousRatios))
+		runStatusCheckProbeChannelTest = previousProbeTest
+		statusCheckProbeTimeout = previousTimeout
+	})
+
+	require.NoError(t, db.Create(&model.User{
+		Username: "status-probe-hung-root",
+		Password: "unused",
+		Role:     common.RoleRootUser,
+		Status:   common.UserStatusEnabled,
+		Group:    "default",
+	}).Error)
+	for _, group := range []string{"status-hung", "status-fast"} {
+		require.NoError(t, db.Create(&model.Channel{
+			Name:   group + "-channel",
+			Key:    group + "-key",
+			Group:  group,
+			Status: common.ChannelStatusEnabled,
+		}).Error)
+		require.NoError(t, db.Create(&model.StatusCheckProbeState{
+			Group:       group,
+			LastProbeAt: time.Now().Add(-2 * time.Minute).Unix(),
+		}).Error)
+	}
+
+	steps := []struct {
+		name             string
+		release          bool
+		wantSucceeded    int
+		wantTimedOut     int
+		wantHungRequests int32
+	}{
+		{name: "the run ends at the time limit", wantSucceeded: 1, wantTimedOut: 1, wantHungRequests: 1},
+		{name: "no second request while the first is still out", wantSucceeded: 1, wantTimedOut: 1, wantHungRequests: 1},
+		{name: "probed again once the first returned", release: true, wantSucceeded: 2, wantHungRequests: 2},
+	}
+	for _, step := range steps {
+		if step.release {
+			close(release)
+			require.Eventually(t, func() bool {
+				_, out := statusCheckProbesInFlight.Load("status-hung")
+				return !out
+			}, 5*time.Second, time.Millisecond, step.name)
+		}
+		summary, err := runStatusCheckProbeTask(context.Background())
+		require.NoError(t, err, step.name)
+		assert.Equal(t, 2, summary.Tested, step.name)
+		assert.Equal(t, step.wantSucceeded, summary.Succeeded, step.name)
+		assert.Equal(t, step.wantTimedOut, summary.Failed, step.name)
+		assert.Equal(t, step.wantTimedOut, summary.TimedOut, step.name)
+		assert.Equal(t, step.wantHungRequests, hungRequests.Load(), step.name)
+	}
+
+	// Each run left a sample, so the unanswered group shows as down instead of
+	// as a group without requests.
+	result, err := perfmetrics.QueryStatus(24, []string{"status-hung", "status-fast"}, nil)
+	require.NoError(t, err)
+	require.Len(t, result.Groups, 2)
+	assert.Equal(t, int64(3), result.Groups[0].RequestCount)
+	assert.InDelta(t, 33.33, result.Groups[0].Availability, 0.01)
+	assert.Equal(t, int64(3), result.Groups[1].RequestCount)
+	assert.Equal(t, 100.0, result.Groups[1].Availability)
+}
+
+func TestRunStatusCheckProbeTaskProbesEveryDueGroupAtOnce(t *testing.T) {
+	db := setupModelListControllerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.StatusCheckProbeState{}))
+
+	// More groups than any small worker limit would let through at once.
+	const groupCount = 12
+	groups := make([]string, 0, groupCount)
+	for i := range groupCount {
+		groups = append(groups, fmt.Sprintf("status-wide-%d", i))
+	}
+	previousGroups := common.StatusCheckGroups
+	previousFlexibleMode := common.StatusCheckFlexibleMode
+	previousRatios := ratio_setting.GroupRatio2JSONString()
+	previousProbeTest := runStatusCheckProbeChannelTest
+	groupsJSON, err := common.Marshal(groups)
+	require.NoError(t, err)
+	common.StatusCheckGroups = string(groupsJSON)
+	ratios := []string{`"default":1`}
+	probes := make([]string, 0, groupCount)
+	for _, group := range groups {
+		ratios = append(ratios, `"`+group+`":1`)
+		probes = append(probes, `"`+group+`":{"enabled":true,"idle_minutes":1,"max_consecutive_probes":0}`)
+	}
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString("{"+strings.Join(ratios, ",")+"}"))
+	common.StatusCheckFlexibleMode = `{"groups":{` + strings.Join(probes, ",") + `}}`
+	// Each probe only returns once every group's probe has been sent.
+	var sent atomic.Int32
+	var queued atomic.Bool
+	allSent := make(chan struct{})
+	runStatusCheckProbeChannelTest = func(context.Context, *model.Channel, int, string, string, bool) testResult {
+		if sent.Add(1) == groupCount {
+			close(allSent)
+		}
+		select {
+		case <-allSent:
+		case <-time.After(5 * time.Second):
+			queued.Store(true)
+		}
+		return testResult{}
+	}
+	statusCheckProbeLastRunAt.Store(0)
+	t.Cleanup(func() {
+		common.StatusCheckGroups = previousGroups
+		common.StatusCheckFlexibleMode = previousFlexibleMode
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousRatios))
+		runStatusCheckProbeChannelTest = previousProbeTest
+	})
+
+	require.NoError(t, db.Create(&model.User{
+		Username: "status-probe-wide-root",
+		Password: "unused",
+		Role:     common.RoleRootUser,
+		Status:   common.UserStatusEnabled,
+		Group:    "default",
+	}).Error)
+	for _, group := range groups {
+		require.NoError(t, db.Create(&model.Channel{
+			Name:   group + "-channel",
+			Key:    group + "-key",
+			Group:  group,
+			Status: common.ChannelStatusEnabled,
+		}).Error)
+		require.NoError(t, db.Create(&model.StatusCheckProbeState{
+			Group:       group,
+			LastProbeAt: time.Now().Add(-2 * time.Minute).Unix(),
+		}).Error)
+	}
+
+	summary, err := runStatusCheckProbeTask(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, groupCount, summary.Succeeded)
+	assert.False(t, queued.Load(), "a group's probe waited for another group's probe to finish")
+}
+
+func TestRunStatusCheckDegradationTaskRunsDueChecksAtOnce(t *testing.T) {
+	db := setupModelListControllerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.StatusCheckDegradationResult{}))
+
+	previousGroups := common.StatusCheckGroups
+	previousDegradationMode := common.StatusCheckDegradationMode
+	previousMemoryCache := common.MemoryCacheEnabled
+	previousChannelTest := runStatusCheckDegradationChannelTest
+	common.StatusCheckGroups = `["default"]`
+	// The slow model is listed first, so checks run one at a time would reach
+	// the fast model only after it.
+	common.StatusCheckDegradationMode = `{"groups":{"default":{"enabled":true,"interval_minutes":30,"models":[{"model":"slow-model","effort":""},{"model":"fast-model","effort":""}]}}}`
+	common.MemoryCacheEnabled = false
+	fastAsked := make(chan struct{})
+	var slowWaited atomic.Bool
+	slowWaited.Store(true)
+	runStatusCheckDegradationChannelTest = func(_ context.Context, _ *model.Channel, _ int, testModel string, _ string, _ bool, _ int, _ dto.Request) testResult {
+		answer := testResult{responseBody: []byte(`{"object":"chat.completion","choices":[{"message":{"role":"assistant","content":"21"}}]}`)}
+		if testModel == "fast-model" {
+			close(fastAsked)
+			return answer
+		}
+		// The slow model only answers once the fast model was asked.
+		select {
+		case <-fastAsked:
+		case <-time.After(5 * time.Second):
+			slowWaited.Store(false)
+		}
+		return answer
+	}
+	t.Cleanup(func() {
+		common.StatusCheckGroups = previousGroups
+		common.StatusCheckDegradationMode = previousDegradationMode
+		common.MemoryCacheEnabled = previousMemoryCache
+		runStatusCheckDegradationChannelTest = previousChannelTest
+	})
+
+	require.NoError(t, db.Create(&model.User{
+		Username: "status-degradation-parallel-root",
+		Password: "unused",
+		Role:     common.RoleRootUser,
+		Status:   common.UserStatusEnabled,
+		Group:    "default",
+	}).Error)
+	channel := &model.Channel{
+		Name:   "status-degradation-parallel-channel",
+		Key:    "status-degradation-parallel-key",
+		Group:  "default",
+		Models: "slow-model,fast-model",
+		Status: common.ChannelStatusEnabled,
+	}
+	require.NoError(t, db.Create(channel).Error)
+	for _, modelName := range []string{"slow-model", "fast-model"} {
+		require.NoError(t, db.Create(&model.Ability{Group: "default", Model: modelName, ChannelId: channel.Id, Enabled: true}).Error)
+	}
+
+	summary, err := runStatusCheckDegradationTask(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 2, summary.Passed)
+	assert.True(t, slowWaited.Load(), "the fast model was not asked while the slow check was in flight")
 }
