@@ -584,10 +584,17 @@ func getModelRequest(c *gin.Context) (*ModelRequest, bool, error) {
 	}
 	// The routing name is also the billing name, so a model named in the body
 	// must not replace it: DeepSeek ignores that field.
-	if strings.HasPrefix(relayPath, "/v1/tools/search") {
+	switch {
+	case strings.HasPrefix(relayPath, "/v1/tools/search"):
 		modelRequest.Model = constant.DeepSeekSearchModel
-	} else if strings.HasPrefix(relayPath, "/v1/tools/fetch") {
+	case strings.HasPrefix(relayPath, "/v1/tools/fetch"):
 		modelRequest.Model = constant.DeepSeekFetchModel
+	case strings.HasPrefix(relayPath, "/v1/tools/ocr"):
+		modelRequest.Model = constant.DeepSeekOCRModel
+	case strings.HasPrefix(relayPath, "/v1/tools/asr"):
+		modelRequest.Model = constant.DeepSeekASRModel
+	case strings.HasPrefix(relayPath, "/v1/tools/tts"):
+		modelRequest.Model = constant.DeepSeekTTSModel
 	}
 	if strings.HasPrefix(relayPath, "/v1/images/generations") {
 		modelRequest.Model = common.GetStringIfEmpty(modelRequest.Model, "dall-e")

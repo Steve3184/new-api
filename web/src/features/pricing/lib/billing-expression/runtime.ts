@@ -20,7 +20,10 @@ import { compileBillingExpression } from './parser'
 import {
   BillingExpressionError,
   TIME_FUNCTIONS,
+  UNIT_QUANTITY_LIMITS,
+  UNIT_QUANTITY_VARIABLES,
   expressionFailure,
+  isUnitQuantityVariable,
   type BillingEvaluationResult,
   type BillingRequestRule,
   type BillingSimulationContext,
@@ -264,6 +267,18 @@ class BillingRuntime {
           throw new BillingExpressionError({
             code: 'number',
             detail: 'image_count must be between 1 and 128',
+            position: node.start,
+          })
+        }
+        return { value }
+      }
+      if (isUnitQuantityVariable(node.name)) {
+        const value = this.context.units?.[node.name] ?? 1
+        const limit = UNIT_QUANTITY_LIMITS[node.name]
+        if (!Number.isInteger(value) || value < 1 || value > limit) {
+          throw new BillingExpressionError({
+            code: 'number',
+            detail: `${node.name} must be between 1 and ${limit}`,
             position: node.start,
           })
         }
@@ -573,6 +588,15 @@ export function evaluateBillingExpression(
       billingUnit: runtime.billingUnit,
       ...(compiled.variables.has('image_count')
         ? { imageCount: context.imageCount ?? 1 }
+        : {}),
+      ...(UNIT_QUANTITY_VARIABLES.some((name) => compiled.variables.has(name))
+        ? {
+            units: Object.fromEntries(
+              UNIT_QUANTITY_VARIABLES.filter((name) =>
+                compiled.variables.has(name)
+              ).map((name) => [name, context.units?.[name] ?? 1])
+            ),
+          }
         : {}),
       ...(runtime.fixedPrice !== undefined
         ? { fixedPrice: runtime.fixedPrice }

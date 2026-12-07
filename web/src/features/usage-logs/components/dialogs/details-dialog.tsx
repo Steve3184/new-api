@@ -1284,6 +1284,24 @@ export function DetailsDialog(props: DetailsDialogProps) {
                 value={other.image_count}
               />
             )}
+            {other.billing_units?.pages !== undefined && (
+              <DetailRow
+                label={t('Billable pages')}
+                value={other.billing_units.pages}
+              />
+            )}
+            {other.billing_units?.seconds !== undefined && (
+              <DetailRow
+                label={t('Billable audio seconds')}
+                value={other.billing_units.seconds}
+              />
+            )}
+            {other.billing_units?.chars !== undefined && (
+              <DetailRow
+                label={t('Billable characters')}
+                value={other.billing_units.chars}
+              />
+            )}
             <DynamicPricingBreakdown
               modelName={props.log.model_name}
               compact

@@ -452,6 +452,45 @@ describe('local billing expression evaluation', () => {
   )
 })
 
+describe('unit quantity pricing', () => {
+  test('multiplies a fixed price by the pages, seconds or characters given, one unit by default', () => {
+    expect(
+      evaluateBillingExpression('tier("page", fixed(0.000225)) * pages', {
+        units: { pages: 12 },
+      })
+    ).toMatchObject({
+      status: 'success',
+      billingUnit: 'request',
+      fixedPrice: 0.000225,
+      units: { pages: 12 },
+    })
+    const tts = evaluateBillingExpression(
+      'tier("char", fixed(0.0000225)) * chars',
+      {}
+    )
+    assert(tts.status === 'success')
+    expect(tts.cost).toBeCloseTo(22.5)
+    expect(tts.units).toEqual({ chars: 1 })
+  })
+
+  test('rejects a unit quantity outside the range the gateway accepts', () => {
+    for (const seconds of [0, 86_401, 1.5]) {
+      expect(
+        evaluateBillingExpression('tier("second", fixed(0.00001)) * seconds', {
+          units: { seconds },
+        })
+      ).toMatchObject({ status: 'invalid' })
+    }
+  })
+
+  test('keeps a per-unit price out of the visual editor instead of reading it as a token price', () => {
+    expect(
+      parseVisualBillingDocument('tier("page", fixed(0.000225)) * pages')
+    ).toBeNull()
+    expect(parseVisualBillingDocument('tier("page", pages * 225)')).toBeNull()
+  })
+})
+
 describe('visual billing document', () => {
   test('adding a condition to per-image pricing keeps image quantity outside the whole pricing tree', () => {
     const document = parseVisualBillingDocument(

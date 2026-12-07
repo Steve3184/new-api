@@ -36,4 +36,12 @@ var builtinBillingExpr = map[string]string{
 	// requests each, the same pricing page. The calls carry no tokens.
 	constant.DeepSeekSearchModel: `tier("request", fixed(0.00075))`,
 	constant.DeepSeekFetchModel:  `tier("request", fixed(0.00075))`,
+	// The OCR, ASR and TTS routing names (the same pricing page, 2026-11-13):
+	// $0.225 per 1,000 pages read; $0.058 per hour of audio, billed per
+	// second; $0.225 per 10,000 characters, a Chinese character counting as
+	// two. ASR and TTS are at DeepSeek's limited-time half price, $0.116 per
+	// hour and $0.45 per 10,000 characters at list price.
+	constant.DeepSeekOCRModel: `tier("page", fixed(0.000225)) * pages`,
+	constant.DeepSeekASRModel: `tier("second", fixed(0.0000161111)) * seconds`,
+	constant.DeepSeekTTSModel: `tier("char", fixed(0.0000225)) * chars`,
 }

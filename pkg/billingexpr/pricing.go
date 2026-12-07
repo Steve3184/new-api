@@ -15,6 +15,8 @@ func FreePriceCandidates(exprStr, exprHash string, request RequestInput, promptT
 		unitImageCount := 1
 		candidateRequest.ImageCount = &unitImageCount
 	}
+	// Unit quantities are multipliers too: compare the price of one unit.
+	candidateRequest.Units = nil
 	baseParams := TokenParams{Len: float64(promptTokens)}
 	baseCost, _, err := RunExprByHashWithRequest(exprStr, exprHash, baseParams, candidateRequest)
 	if err != nil {

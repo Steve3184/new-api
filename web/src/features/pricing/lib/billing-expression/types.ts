@@ -31,9 +31,27 @@ export const TOKEN_VARIABLES = [
   'ao',
 ] as const
 export type TokenVariable = (typeof TOKEN_VARIABLES)[number]
+/** Unit quantities a tool API bills (pages read, seconds of audio, characters
+ * synthesized). Like image_count each multiplies a fixed unit price. */
+export const UNIT_QUANTITY_VARIABLES = ['pages', 'seconds', 'chars'] as const
+export type UnitQuantityVariable = (typeof UNIT_QUANTITY_VARIABLES)[number]
+/** The largest quantity the gateway accepts for each unit. */
+export const UNIT_QUANTITY_LIMITS: Readonly<
+  Record<UnitQuantityVariable, number>
+> = {
+  pages: 10_000,
+  seconds: 86_400,
+  chars: 1_000_000,
+}
+export function isUnitQuantityVariable(
+  name: string
+): name is UnitQuantityVariable {
+  return (UNIT_QUANTITY_VARIABLES as readonly string[]).includes(name)
+}
 export const BILLING_VARIABLES = [
   ...TOKEN_VARIABLES,
   'image_count',
+  ...UNIT_QUANTITY_VARIABLES,
   'group',
 ] as const
 export type BillingVariable = (typeof BILLING_VARIABLES)[number]
@@ -132,6 +150,8 @@ export type CompilationResult = CompiledBillingExpression | ExpressionFailure
 export type BillingSimulationContext = {
   group?: string
   imageCount?: number
+  /** Unit quantities; a unit without a value reads 1. */
+  units?: Partial<Record<UnitQuantityVariable, number>>
   /** Already normalized billable counts; no implicit cache subtraction. */
   tokens?: Partial<Record<TokenVariable, number>>
   /** Absent means unknown. An explicitly provided empty request means empty. */
@@ -148,6 +168,7 @@ export type BillingEvaluationResult =
       billingUnit: 'token' | 'request'
       fixedPrice?: number
       imageCount?: number
+      units?: Partial<Record<UnitQuantityVariable, number>>
       matchedTier: string
       requestRules: BillingRequestRule[]
     }

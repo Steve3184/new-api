@@ -8,10 +8,12 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommonvalidation "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -47,7 +49,7 @@ func GetAndValidateRequest(c *gin.Context, format types.RelayFormat) (request dt
 	case types.RelayFormatOpenAIAlphaSearch:
 		request, err = GetAndValidateAlphaSearchRequest(c)
 	case types.RelayFormatDeepSeekTools:
-		request, err = GetAndValidateDeepSeekToolsRequest(c)
+		request, err = GetAndValidateDeepSeekToolsRequest(c, relayMode)
 
 	case types.RelayFormatOpenAIImage:
 		request, err = GetAndValidOpenAIImageRequest(c, relayMode)
@@ -211,10 +213,27 @@ func GetAndValidateAlphaSearchRequest(c *gin.Context) (*dto.AlphaSearchRequest, 
 	return request, nil
 }
 
-// GetAndValidateDeepSeekToolsRequest keeps the raw body for forwarding. The
-// upstream validates query/url itself, and no field changes the per-call price.
-func GetAndValidateDeepSeekToolsRequest(c *gin.Context) (*dto.DeepSeekToolsRequest, error) {
+// GetAndValidateDeepSeekToolsRequest keeps the body for forwarding. Search,
+// Fetch and TTS send JSON, kept as RawBody; OCR and ASR upload a file as
+// multipart/form-data, which stays in the body storage. The upstream checks
+// the fields itself. TTS bills the characters of its text, so the request
+// estimates them, and a text beyond the largest billable count is rejected.
+func GetAndValidateDeepSeekToolsRequest(c *gin.Context, relayMode int) (*dto.DeepSeekToolsRequest, error) {
 	request := &dto.DeepSeekToolsRequest{}
+	if relayMode == relayconstant.RelayModeToolsOCR || relayMode == relayconstant.RelayModeToolsASR {
+		if c.ContentType() != gin.MIMEMultipartPOSTForm {
+			return nil, errors.New("multipart/form-data body required")
+		}
+		storage, err := common.GetBodyStorage(c)
+		if err != nil {
+			return nil, err
+		}
+		if storage.Size() == 0 {
+			return nil, errors.New("request body is empty")
+		}
+		request.Multipart = true
+		return request, nil
+	}
 	if err := common.UnmarshalBodyReusableNoCopy(c, request); err != nil {
 		return nil, err
 	}
@@ -230,7 +249,38 @@ func GetAndValidateDeepSeekToolsRequest(c *gin.Context) (*dto.DeepSeekToolsReque
 		return nil, errors.New("request body is empty")
 	}
 	request.RawBody = rawBody
+	if relayMode != relayconstant.RelayModeToolsTTS {
+		return request, nil
+	}
+	var speech struct {
+		Text string `json:"text"`
+	}
+	if err := common.Unmarshal(rawBody, &speech); err != nil {
+		return nil, fmt.Errorf("text must be a string: %w", err)
+	}
+	if strings.TrimSpace(speech.Text) == "" {
+		return nil, errors.New("text is required")
+	}
+	chars := DeepSeekTTSBillingChars(speech.Text)
+	if limit := billingexpr.MaxUnitQuantity(billingexpr.UnitChars); chars > limit {
+		return nil, fmt.Errorf("text has %d billing characters, more than %d", chars, limit)
+	}
+	request.BillingUnits = map[string]int{billingexpr.UnitChars: chars}
 	return request, nil
+}
+
+// DeepSeekTTSBillingChars counts text as DeepSeek bills speech synthesis:
+// each Chinese character counts as 2 characters, any other character as 1.
+func DeepSeekTTSBillingChars(text string) int {
+	chars := 0
+	for _, char := range text {
+		if unicode.Is(unicode.Han, char) {
+			chars += 2
+		} else {
+			chars++
+		}
+	}
+	return chars
 }
 
 func GetAndValidateResponsesCompactionRequest(c *gin.Context) (*dto.OpenAIResponsesCompactionRequest, error) {

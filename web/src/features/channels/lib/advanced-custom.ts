@@ -189,6 +189,18 @@ export const ADVANCED_CUSTOM_INCOMING_PATH_OPTIONS: AdvancedCustomIncomingPathOp
       value: '/v1/tools/fetch',
       label: 'DeepSeek Fetch',
     },
+    {
+      value: '/v1/tools/ocr',
+      label: 'DeepSeek OCR',
+    },
+    {
+      value: '/v1/tools/asr',
+      label: 'DeepSeek ASR',
+    },
+    {
+      value: '/v1/tools/tts',
+      label: 'DeepSeek TTS',
+    },
   ]
 
 const ADVANCED_CUSTOM_ROUTE_SUMMARY_LABELS: Record<string, string> = {

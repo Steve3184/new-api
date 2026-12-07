@@ -23,6 +23,7 @@ import {
   BillingExpressionError,
   expressionDependencies,
   expressionFailure,
+  isUnitQuantityVariable,
   visitExpression,
   type CompilationResult,
   type CompiledBillingExpression,
@@ -444,7 +445,10 @@ function validateFixedPricingTree(
       [node.right, node.left],
       [node.left, node.right],
     ]) {
-      if (factor.kind === 'variable' && factor.name === 'image_count') {
+      if (
+        factor.kind === 'variable' &&
+        (factor.name === 'image_count' || isUnitQuantityVariable(factor.name))
+      ) {
         validateFixedPricingTree(pricing, rules)
         return
       }

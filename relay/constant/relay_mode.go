@@ -59,6 +59,9 @@ const (
 
 	RelayModeToolsSearch
 	RelayModeToolsFetch
+	RelayModeToolsOCR
+	RelayModeToolsASR
+	RelayModeToolsTTS
 )
 
 func Path2RelayMode(path string) int {
@@ -105,6 +108,12 @@ func Path2RelayMode(path string) int {
 		relayMode = RelayModeToolsSearch
 	} else if strings.HasPrefix(path, "/v1/tools/fetch") {
 		relayMode = RelayModeToolsFetch
+	} else if strings.HasPrefix(path, "/v1/tools/ocr") {
+		relayMode = RelayModeToolsOCR
+	} else if strings.HasPrefix(path, "/v1/tools/asr") {
+		relayMode = RelayModeToolsASR
+	} else if strings.HasPrefix(path, "/v1/tools/tts") {
+		relayMode = RelayModeToolsTTS
 	} else if strings.HasPrefix(path, "/v1/audio/speech") {
 		relayMode = RelayModeAudioSpeech
 	} else if strings.HasPrefix(path, "/v1/audio/transcriptions") {

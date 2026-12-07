@@ -41,6 +41,7 @@ func ComputeTieredQuotaWithRequest(snap *BillingSnapshot, params TokenParams, re
 
 	result := TieredResult{
 		ImageCount:             trace.ImageCount,
+		Units:                  trace.Units,
 		BillingUnit:            trace.BillingUnit,
 		FixedPrice:             trace.FixedPrice,
 		ActualQuotaBeforeGroup: quotaBeforeGroup,
