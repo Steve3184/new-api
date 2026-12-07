@@ -363,7 +363,8 @@ function RawExprEditor({ exprString, onChange }: RawExprEditorProps) {
             <code>cr</code>, <code>cc</code>, <code>cc1h</code>,{' '}
             <code>cc12h</code>, <code>img</code>, <code>img_cr</code>,{' '}
             <code>img_o</code>, <code>ai</code>, <code>ao</code>,{' '}
-            <code>image_count</code>
+            <code>image_count</code>, <code>pages</code>, <code>seconds</code>,{' '}
+            <code>chars</code>
           </div>
           <div>
             {t('Functions')}: <code>tier(name, value)</code>,{' '}
@@ -378,6 +379,11 @@ function RawExprEditor({ exprString, onChange }: RawExprEditorProps) {
             )}
           </div>
           <div>{t('Multiply by image_count to bill per generated image.')}</div>
+          <div>
+            {t(
+              'Multiply by pages, seconds or chars to bill per page read, second of audio or character synthesized.'
+            )}
+          </div>
         </AlertDescription>
       </Alert>
       <Textarea
@@ -1134,6 +1140,7 @@ Important: len is NOT affected by auto-exclusion. Tier conditions should use len
 ### Request Variables
 
 - image_count — number of images the upstream returned for an image generation or editing request (defaults to 1). Multiply a fixed price by it to bill per generated image.
+- pages, seconds, chars — the pages an OCR tool read, the seconds of audio a speech recognition tool heard, the characters a speech synthesis tool spoke (each defaults to 1). Multiply a fixed price by one to bill per unit.
 
 ### Built-in Functions
 
@@ -1171,6 +1178,9 @@ tier("base", p * 0.43 + c * 3.06 + img * 0.78 + ai * 3.81 + ao * 15.11)
 
 Per-image pricing (billed by the images the upstream returned):
 tier("image", fixed(0.04)) * image_count
+
+Per-page pricing (billed by the pages an OCR tool read):
+tier("page", fixed(0.000225)) * pages
 
 Three-tier example:
 len <= 128000

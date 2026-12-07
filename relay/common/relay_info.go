@@ -193,6 +193,9 @@ type RelayInfo struct {
 	TieredBillingSnapshot *billingexpr.BillingSnapshot
 	BillingRequestInput   *billingexpr.RequestInput
 	BillingImageCount     *int
+	// BillingUnits holds the unit quantities (pages, seconds, chars) the
+	// upstream reported, which replace the estimates at settlement.
+	BillingUnits map[string]int
 	// ImageRequestCount is the effective quantity sent on the current attempt;
 	// ImageQuotaBeforeGroup is the frozen legacy estimate before request ratios.
 	ImageRequestCount     int
@@ -267,6 +270,26 @@ func (info *RelayInfo) UpdateImageCount(count int64) {
 		n := int(count)
 		info.BillingImageCount = &n
 	}
+}
+
+// UpdateBillingUnit records the quantity of a unit variable the upstream
+// reported. It applies only to an expression that priced the unit at
+// pre-consume; an out-of-range count leaves the estimate in place.
+func (info *RelayInfo) UpdateBillingUnit(name string, count int) {
+	if info == nil || info.TieredBillingSnapshot == nil {
+		return
+	}
+	if _, estimated := info.TieredBillingSnapshot.EstimatedUnits[name]; !estimated {
+		return
+	}
+	if count < 1 || count > billingexpr.MaxUnitQuantity(name) {
+		common.SysError(common.LogText("billing unit count ignored: unit=%s count=%d", name, count))
+		return
+	}
+	if info.BillingUnits == nil {
+		info.BillingUnits = make(map[string]int, 1)
+	}
+	info.BillingUnits[name] = count
 }
 
 func (info *RelayInfo) RequestedImageCount() int {

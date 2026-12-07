@@ -22,9 +22,11 @@ import { evaluateBillingCondition } from './runtime'
 import {
   TIME_FUNCTIONS,
   expressionDependencies,
+  isUnitQuantityVariable,
   type ExpressionNode,
   type CompiledBillingExpression,
   type TokenVariable,
+  type UnitQuantityVariable,
 } from './types'
 
 export type TokenTierCondition = {
@@ -104,6 +106,8 @@ export function resolveGroupBillingExpression(
 export type TokenTier = {
   conditionText?: string
   imageCount?: boolean
+  /** The unit quantity a fixed price multiplies, such as pages. */
+  unitQuantity?: UnitQuantityVariable
   billingUnit?: 'token' | 'request'
   fixedPrice?: number
   label: string
@@ -212,7 +216,8 @@ function tokenTier(
       input.kind === 'variable' &&
       input.name !== 'len' &&
       input.name !== 'group' &&
-      input.name !== 'image_count'
+      input.name !== 'image_count' &&
+      !isUnitQuantityVariable(input.name)
     ) {
       variable = input.name
     } else {
@@ -293,6 +298,15 @@ export function readTokenTierChain(node: ExpressionNode): TokenTier[] | null {
           readTokenTierChain(pricing)?.map((tier) => ({
             ...tier,
             imageCount: true,
+          })) ?? null
+        )
+      }
+      if (factor.kind === 'variable' && isUnitQuantityVariable(factor.name)) {
+        const unitQuantity = factor.name
+        return (
+          readTokenTierChain(pricing)?.map((tier) => ({
+            ...tier,
+            unitQuantity,
           })) ?? null
         )
       }

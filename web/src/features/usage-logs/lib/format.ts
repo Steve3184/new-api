@@ -29,6 +29,10 @@ import {
   getCachePriceLabels,
   getTierCachePricingMode,
 } from '@/features/pricing/lib/cache-pricing'
+import {
+  getFixedPriceLabels,
+  type FixedPriceUnit,
+} from '@/features/pricing/lib/dynamic-price'
 import { translateServerText } from '@/lib/server-error-message'
 
 import type { UsageLog } from '../data/schema'
@@ -324,7 +328,7 @@ export interface TieredBillingSummary {
     field: string
     shortLabel: string
     price: number
-    unit?: 'request' | 'image'
+    unit?: FixedPriceUnit
   }>
 }
 
@@ -425,31 +429,35 @@ export function getTieredBillingSummary(
       billingUnit: 'request' as const,
       fixedPrice,
     }
+    const logFixedPrice = getFixedPriceLabels({
+      imageCount: other.image_count !== undefined,
+      unitQuantity: Object.keys(other.billing_units ?? {})[0],
+    })
     return {
       tiers,
       tier: actualTier,
       priceEntries: [
         {
           field: 'fixedPrice',
-          shortLabel:
-            other.image_count !== undefined ? 'Per image' : 'Per-call',
+          shortLabel: logFixedPrice.shortLabel,
           price: fixedPrice,
-          unit: other.image_count !== undefined ? 'image' : 'request',
+          unit: logFixedPrice.unit,
         },
       ],
     }
   }
   if (!tier) return null
   if (tier.billingUnit === 'request' && typeof tier.fixedPrice === 'number') {
+    const tierFixedPrice = getFixedPriceLabels(tier)
     return {
       tiers,
       tier,
       priceEntries: [
         {
           field: 'fixedPrice',
-          shortLabel: tier.imageCount ? 'Per image' : 'Per-call',
+          shortLabel: tierFixedPrice.shortLabel,
           price: tier.fixedPrice,
-          unit: tier.imageCount ? 'image' : 'request',
+          unit: tierFixedPrice.unit,
         },
       ],
     }

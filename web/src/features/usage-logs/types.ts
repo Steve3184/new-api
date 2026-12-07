@@ -20,6 +20,7 @@ For commercial licensing, please contact support@quantumnous.com
  * Type definitions for usage logs
  */
 import type { RequestRuleTrace } from '@/features/pricing/lib/billing-expr'
+import type { UnitQuantityVariable } from '@/features/pricing/lib/billing-expression/types'
 import type { PolicyEvent } from '@/features/system-settings/request-policies/api'
 import type { LocalizedTextValue } from '@/lib/localized-text'
 
@@ -314,6 +315,8 @@ export interface LogOtherData {
   billing_unit?: 'token' | 'request'
   fixed_price?: number
   image_count?: number
+  /** Unit quantities a tool API billed, such as {pages: 12}. */
+  billing_units?: Partial<Record<UnitQuantityVariable, number>>
   expr_b64?: string
   billing_group?: string
   matched_tier?: string

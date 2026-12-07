@@ -20,6 +20,7 @@ import { flattenBinary } from './display'
 import { compileBillingExpression } from './parser'
 import {
   TIME_FUNCTIONS,
+  isUnitQuantityVariable,
   type ExpressionNode,
   type TimeFunction,
   type TokenVariable,
@@ -190,6 +191,7 @@ function readVisualPricing(node: ExpressionNode): VisualPricingNode | null {
       term.left.kind !== 'variable' ||
       term.left.name === 'len' ||
       term.left.name === 'image_count' ||
+      isUnitQuantityVariable(term.left.name) ||
       term.left.name === 'group' ||
       term.right.kind !== 'literal' ||
       typeof term.right.value !== 'number' ||

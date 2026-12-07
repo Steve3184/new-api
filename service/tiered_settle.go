@@ -1,6 +1,7 @@
 package service
 
 import (
+	"maps"
 	"math"
 	"net/http"
 
@@ -199,6 +200,7 @@ func refreshTieredBillingGroup(relayInfo *relaycommon.RelayInfo) (*billingexpr.B
 		if snap.EstimatedImageCount != nil {
 			request.ImageCount = snap.EstimatedImageCount
 		}
+		request.Units = snap.EstimatedUnits
 		cost, trace, err := billingexpr.RunExprByHashWithRequest(snap.ExprString, snap.ExprHash, billingexpr.TokenParams{
 			P: float64(snap.EstimatedPromptTokens), C: float64(snap.EstimatedCompletionTokens), Len: float64(snap.EstimatedPromptTokens),
 		}, request)
@@ -218,6 +220,7 @@ func refreshTieredBillingGroup(relayInfo *relaycommon.RelayInfo) (*billingexpr.B
 		snap.EstimatedBillingUnit = trace.BillingUnit
 		snap.EstimatedFixedPrice = trace.FixedPrice
 		snap.EstimatedImageCount = trace.ImageCount
+		snap.EstimatedUnits = trace.Units
 		snap.FreePriceCandidates = prices
 		snap.UsingGroup = request.Group
 		relayInfo.BillingRequestInput = &request
@@ -301,6 +304,15 @@ func TryTieredSettle(relayInfo *relaycommon.RelayInfo, params billingexpr.TokenP
 		requestInput.ImageCount = relayInfo.BillingImageCount
 	} else if snap.EstimatedImageCount != nil {
 		requestInput.ImageCount = snap.EstimatedImageCount
+	}
+	// Reported unit quantities replace the estimates; units the upstream did
+	// not report keep them.
+	requestInput.Units = maps.Clone(snap.EstimatedUnits)
+	if len(relayInfo.BillingUnits) > 0 {
+		if requestInput.Units == nil {
+			requestInput.Units = make(map[string]int, len(relayInfo.BillingUnits))
+		}
+		maps.Copy(requestInput.Units, relayInfo.BillingUnits)
 	}
 
 	tr, err := billingexpr.ComputeTieredQuotaWithRequest(snap, params, requestInput)

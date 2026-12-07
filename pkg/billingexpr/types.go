@@ -16,6 +16,36 @@ type RequestInput struct {
 	// ImageCount is a validated billing quantity, separate from the frozen
 	// request's n. Settlement can replace it with the actual returned count.
 	ImageCount *int
+	// Units holds the unit quantities (pages, seconds, chars) by variable
+	// name. Pre-consume carries the request's estimate and settlement the
+	// count the upstream reports.
+	Units map[string]int
+}
+
+// Unit quantities are billable amounts other than tokens and images that tool
+// APIs report: pages read, seconds of audio, characters synthesized. Like
+// image_count each multiplies a fixed unit price, as in
+// tier("page", fixed(0.000225)) * pages, and reads 1 when the request gives
+// no quantity.
+const (
+	UnitPages   = "pages"
+	UnitSeconds = "seconds"
+	UnitChars   = "chars"
+)
+
+// unitLimits bounds each unit quantity, so no client or upstream value
+// becomes an unbounded price multiplier: 10,000 pages, a day of audio, a
+// million characters.
+var unitLimits = map[string]int{
+	UnitPages:   10_000,
+	UnitSeconds: 86_400,
+	UnitChars:   1_000_000,
+}
+
+// MaxUnitQuantity returns the largest quantity a unit variable accepts, or 0
+// for a name that is not a unit variable.
+func MaxUnitQuantity(name string) int {
+	return unitLimits[name]
 }
 
 // TokenParams holds all token dimensions passed into an Expr evaluation.
@@ -53,6 +83,7 @@ const (
 // TraceResult holds side-channel info captured while an expression runs.
 type TraceResult struct {
 	ImageCount   *int               `json:"image_count,omitempty"`
+	Units        map[string]int     `json:"units,omitempty"`
 	BillingUnit  BillingUnit        `json:"billing_unit"`
 	FixedPrice   *float64           `json:"fixed_price,omitempty"`
 	MatchedTier  string             `json:"matched_tier"`
@@ -67,6 +98,7 @@ type TraceResult struct {
 type BillingSnapshot struct {
 	UsingGroup                string         `json:"using_group,omitempty"`
 	EstimatedImageCount       *int           `json:"estimated_image_count,omitempty"`
+	EstimatedUnits            map[string]int `json:"estimated_units,omitempty"`
 	BillingMode               string         `json:"billing_mode"`
 	ModelName                 string         `json:"model_name"`
 	ExprString                string         `json:"expr_string"`
@@ -94,6 +126,7 @@ type TieredResult struct {
 	// the shared injection path, not as additional snapshot state.
 	BillingTokens          *TokenParams       `json:"-"`
 	ImageCount             *int               `json:"image_count,omitempty"`
+	Units                  map[string]int     `json:"units,omitempty"`
 	BillingUnit            BillingUnit        `json:"billing_unit"`
 	FixedPrice             *float64           `json:"fixed_price,omitempty"`
 	ActualQuotaBeforeGroup float64            `json:"actual_quota_before_group"`

@@ -38,6 +38,10 @@ import {
 import { resolveGroupBillingExpression } from './billing-expression/display'
 import { compileBillingExpression } from './billing-expression/parser'
 import {
+  isUnitQuantityVariable,
+  type UnitQuantityVariable,
+} from './billing-expression/types'
+import {
   getCachePriceLabels,
   getTierCachePricingMode,
   type CachePricingMode,
@@ -84,10 +88,49 @@ export type DynamicPriceEntry = {
   formattedRange?: string
   minValue?: number
   maxValue?: number
-  unit: 'token' | BillingUsageUnit | 'request' | 'image'
+  unit: 'token' | BillingUsageUnit | FixedPriceUnit
   unitLabel?: string | Record<string, string>
   variable?: BillingVar
   description?: string | Record<string, string>
+}
+
+/** What one fixed price buys: a request, an image, or a unit a tool API bills. */
+export type FixedPriceUnit =
+  | 'request'
+  | 'image'
+  | 'page'
+  | 'second'
+  | 'character'
+
+const UNIT_QUANTITY_FIXED_PRICES: Record<
+  UnitQuantityVariable,
+  { label: string; shortLabel: string; unit: FixedPriceUnit }
+> = {
+  pages: { label: 'Price per page', shortLabel: 'Per page', unit: 'page' },
+  seconds: {
+    label: 'Price per second',
+    shortLabel: 'Per second',
+    unit: 'second',
+  },
+  chars: {
+    label: 'Price per character',
+    shortLabel: 'Per character',
+    unit: 'character',
+  },
+}
+
+/** Labels of a fixed price by the quantity it multiplies. */
+export function getFixedPriceLabels(quantity: {
+  imageCount?: boolean
+  unitQuantity?: string
+}): { label: string; shortLabel: string; unit: FixedPriceUnit } {
+  if (quantity.unitQuantity && isUnitQuantityVariable(quantity.unitQuantity)) {
+    return UNIT_QUANTITY_FIXED_PRICES[quantity.unitQuantity]
+  }
+  if (quantity.imageCount) {
+    return { label: 'Price per image', shortLabel: 'Per image', unit: 'image' }
+  }
+  return { label: 'Price per request', shortLabel: 'Per-call', unit: 'request' }
 }
 
 export type CardExamplePrice = {
@@ -168,6 +211,8 @@ export function getDynamicPriceUnitLabelKey(
   if (entry.unit === 'token' && !entry.variable) return '1M token'
   if (entry.unit === 'request') return 'request'
   if (entry.unit === 'image') return 'image'
+  if (entry.unit === 'page') return 'page'
+  if (entry.unit === 'character') return 'character'
   return null
 }
 
@@ -350,12 +395,10 @@ export function getDynamicPriceEntries(
       {
         key: 'fixed',
         field: 'fixedPrice',
-        label: tier.imageCount ? 'Price per image' : 'Price per request',
-        shortLabel: tier.imageCount ? 'Per image' : 'Per-call',
+        ...getFixedPriceLabels(tier),
         labelKind: 'i18n',
         value: tier.fixedPrice,
         formatted: formatTaskUsageUnitPrice(tier.fixedPrice, options),
-        unit: tier.imageCount ? 'image' : 'request',
       },
     ]
   }
@@ -672,6 +715,7 @@ export function getDynamicPricingSummary(
           (entry) =>
             entry.unit === 'request' ||
             entry.unit === 'image' ||
+            entry.field === 'fixedPrice' ||
             PRIMARY_DYNAMIC_FIELDS.has(entry.field)
         ),
     secondaryEntries: isTaskUsage
@@ -682,6 +726,7 @@ export function getDynamicPricingSummary(
           (entry) =>
             entry.unit !== 'request' &&
             entry.unit !== 'image' &&
+            entry.field !== 'fixedPrice' &&
             !PRIMARY_DYNAMIC_FIELDS.has(entry.field)
         ),
     isTaskUsage,

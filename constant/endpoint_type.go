@@ -13,6 +13,9 @@ const (
 	EndpointTypeOpenAIAlphaSearch     = types.EndpointTypeOpenAIAlphaSearch
 	EndpointTypeDeepSeekToolsSearch   = types.EndpointTypeDeepSeekToolsSearch
 	EndpointTypeDeepSeekToolsFetch    = types.EndpointTypeDeepSeekToolsFetch
+	EndpointTypeDeepSeekToolsOCR      = types.EndpointTypeDeepSeekToolsOCR
+	EndpointTypeDeepSeekToolsASR      = types.EndpointTypeDeepSeekToolsASR
+	EndpointTypeDeepSeekToolsTTS      = types.EndpointTypeDeepSeekToolsTTS
 	EndpointTypeAnthropic             = types.EndpointTypeAnthropic
 	EndpointTypeGemini                = types.EndpointTypeGemini
 	EndpointTypeJinaRerank            = types.EndpointTypeJinaRerank
@@ -23,9 +26,13 @@ const (
 	EndpointTypeSystemOne             = types.EndpointTypeSystemOne
 )
 
-// Model names the distributor assigns to /v1/tools/search and /v1/tools/fetch,
-// whose bodies carry no model. Channels serve the endpoints by listing them.
+// Model names the distributor assigns to the DeepSeek tool APIs under
+// /v1/tools/, whose bodies carry no model. Channels serve the endpoints by
+// listing them.
 const (
 	DeepSeekSearchModel = "deepseek-search"
 	DeepSeekFetchModel  = "deepseek-fetch"
+	DeepSeekOCRModel    = "deepseek-ocr"
+	DeepSeekASRModel    = "deepseek-asr"
+	DeepSeekTTSModel    = "deepseek-tts"
 )

@@ -56,8 +56,10 @@ import {
 } from '../lib/cache-pricing'
 import {
   formatTaskUsageUnitPrice,
+  getFixedPriceLabels,
   type DynamicPriceLabelKind,
   type DynamicPriceOptions,
+  type FixedPriceUnit,
 } from '../lib/dynamic-price'
 import { getTaskPricingDisplayTiers } from '../lib/task-matrix-display'
 import {
@@ -113,7 +115,7 @@ type BreakdownPriceField = {
   id: string
   label: string
   labelKind: DynamicPriceLabelKind
-  unit: BillingUsageUnit | 'request' | 'token' | 'image'
+  unit: BillingUsageUnit | FixedPriceUnit | 'token'
   unitLabel?: string | Record<string, string>
   showTokenUnit?: boolean
   showZero?: boolean
@@ -213,9 +215,7 @@ function formatBreakdownPrice(
   language: string
 ): string {
   const amount =
-    field.labelKind === 'schema' ||
-    field.unit === 'request' ||
-    field.unit === 'image'
+    field.labelKind === 'schema' || field.id === 'fixedPrice'
       ? formatTaskUsageUnitPrice(value, { tokenUnit: 'M', ...taskPriceOptions })
       : `${symbol}${(value * rate).toFixed(4)}`
   if (field.unit === 'second') return `${amount}/${t('s')}`
@@ -228,6 +228,8 @@ function formatBreakdownPrice(
   }
   if (field.unit === 'request') return `${amount}/${t('request')}`
   if (field.unit === 'image') return `${amount}/${t('image')}`
+  if (field.unit === 'page') return `${amount}/${t('page')}`
+  if (field.unit === 'character') return `${amount}/${t('character')}`
   return amount
 }
 
@@ -453,19 +455,20 @@ export function DynamicPricingBreakdown({
       )
     ) {
       for (const field of fields) field.showTokenUnit = true
+      const fixedPrice = getFixedPriceLabels({
+        imageCount: tiers.some(
+          (tier) => !isTaskBreakdownTier(tier) && tier.imageCount
+        ),
+        unitQuantity: tiers.find(
+          (tier): tier is ParsedTier =>
+            !isTaskBreakdownTier(tier) && Boolean(tier.unitQuantity)
+        )?.unitQuantity,
+      })
       fields.push({
         id: 'fixedPrice',
-        label: tiers.some(
-          (tier) => !isTaskBreakdownTier(tier) && tier.imageCount
-        )
-          ? 'Price per image'
-          : 'Price per request',
+        label: fixedPrice.label,
         labelKind: 'i18n',
-        unit: tiers.some(
-          (tier) => !isTaskBreakdownTier(tier) && tier.imageCount
-        )
-          ? 'image'
-          : 'request',
+        unit: fixedPrice.unit,
         value: (tier) =>
           !isTaskBreakdownTier(tier) && tier.billingUnit === 'request'
             ? Number(tier.fixedPrice)
@@ -580,9 +583,7 @@ export function DynamicPricingBreakdown({
                             )}
                           >
                             {value > 0 ||
-                            ((field.showZero ||
-                              field.unit === 'request' ||
-                              field.unit === 'image') &&
+                            ((field.showZero || field.id === 'fixedPrice') &&
                               Number.isFinite(value))
                               ? formatBreakdownPrice(
                                   value,

@@ -381,6 +381,12 @@ func billingExprSmokeRequests(exprStr string) []billingexpr.RequestInput {
 			},
 			Body: []byte(`{"service_tier":"fast","size":"4096x4096","stream_options":{"include_usage":true},"messages":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21]}`),
 		},
+		// The largest unit quantities a tool call may report.
+		{Units: map[string]int{
+			billingexpr.UnitPages:   billingexpr.MaxUnitQuantity(billingexpr.UnitPages),
+			billingexpr.UnitSeconds: billingexpr.MaxUnitQuantity(billingexpr.UnitSeconds),
+			billingexpr.UnitChars:   billingexpr.MaxUnitQuantity(billingexpr.UnitChars),
+		}},
 	}
 	requests := make([]billingexpr.RequestInput, 0)
 	for _, group := range billingexpr.ReferencedGroups(exprStr) {

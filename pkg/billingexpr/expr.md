@@ -40,6 +40,7 @@ Powered by [expr-lang/expr](https://github.com/expr-lang/expr). Expressions are 
 | `img_cr` | 图片缓存读取 token 数；只有表达式显式引用且上游提供有效缓存模态明细时才单独拆分 |
 | `ai` | 音频输入 token 数 |
 | `req` | 单次请求；固定为 1,000,000，因此系数单位为 $/request |
+| `pages`, `seconds`, `chars` | 工具 API 计费的用量：识别的页数、音频秒数、合成的字符数（见下方 Unit Quantities） |
 
 **输出侧变量：**
 
@@ -124,6 +125,15 @@ Ali JSON 和 multipart 请求都明确发送该生效数量。每次渠道重试
 其数量是任务用量事实 `u("image_count")`，提交时按请求数量预留，完成时按上游 `usage.image_count`
 （Qwen-Image-3.0 为 `usage.output_image_count`）或按各 `choices[].message.content[]` / `results[]`
 中的图片载荷数结算，任务消费日志同样记录 `image_count`。
+
+### Unit Quantities
+
+`pages`、`seconds`、`chars` 是工具 API 上报的计费用量，与 `image_count` 一样是乘在固定单价上的数量：
+`tier("page", fixed(0.000225)) * pages` 表示每页 $0.000225。省略时读作 1；提供的数量必须是 1 到上限的整数
+（`pages` 10,000、`seconds` 86,400、`chars` 1,000,000），超出范围的上游值不会替换预估值。
+预扣按请求的预估：TTS 按发往上游的文本计算字符数（每个汉字计 2 个字符），OCR 与 ASR 预估 1 页 / 1 秒；
+结算用上游返回的数量（OCR `page_count`，ASR `duration_ms` 向上取整到秒）。消费日志在 `billing_units` 记录结算数量。
+任务表达式不能读取这些变量。DeepSeek 的 `deepseek-ocr`、`deepseek-asr`、`deepseek-tts` 内置价格使用这一写法。
 
 > **注意：** 自动扣除针对 GPT/OpenAI 格式的 API（prompt_tokens 包含子类别）。Claude 格式的 API 不重复扣除缓存；未独立计价的缓存读取和缓存写入加回输入。系统根据上游返回格式自动处理。
 

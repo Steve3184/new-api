@@ -420,6 +420,11 @@ func modelPriceHelperTiered(c *gin.Context, info *relaycommon.RelayInfo, billing
 			return hosttypes.PriceData{}, err
 		}
 	}
+	// A tool request estimates the unit quantities it bills, such as the
+	// characters to synthesize; a unit it cannot estimate reserves one.
+	if estimator, ok := info.Request.(interface{ EstimatedBillingUnits() map[string]int }); ok {
+		requestInput.Units = estimator.EstimatedBillingUnits()
+	}
 
 	rawCost, trace, err := billingexpr.RunExprByHashWithRequest(exprStr, exprHash, billingexpr.TokenParams{
 		P:   float64(promptTokens),
@@ -458,6 +463,7 @@ func modelPriceHelperTiered(c *gin.Context, info *relaycommon.RelayInfo, billing
 	snapshot := &billingexpr.BillingSnapshot{
 		UsingGroup:                info.UsingGroup,
 		EstimatedImageCount:       trace.ImageCount,
+		EstimatedUnits:            trace.Units,
 		BillingMode:               billing_setting.BillingModeTieredExpr,
 		ModelName:                 billingModelName,
 		ExprString:                exprStr,

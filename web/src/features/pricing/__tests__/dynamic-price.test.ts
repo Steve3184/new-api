@@ -196,6 +196,38 @@ describe('expression price summaries', () => {
     expect(free?.primaryEntries).toHaveLength(1)
     expect(free?.primaryEntries[0].value).toBe(0)
   })
+  test.each([
+    ['pages', 0.000225, 'Per page', 'page', 'page', 12],
+    ['seconds', 0.0000161111, 'Per second', 'second', 's', 4],
+    ['chars', 0.0000225, 'Per character', 'character', 'character', 13],
+  ] as const)(
+    'shows a fixed price multiplied by %s as a primary per-unit price, in the catalog and in the usage log',
+    (unit, price, shortLabel, entryUnit, unitLabelKey, quantity) => {
+      const expression = `tier("unit", fixed(${price})) * ${unit}`
+      const summary = getDynamicPricingSummary(
+        pricingModel({ billing_mode: 'tiered_expr', billing_expr: expression }),
+        { tokenUnit: 'M' }
+      )
+      expect(summary?.isSpecialExpression).toBe(false)
+      expect(summary?.primaryEntries).toHaveLength(1)
+      const entry = summary?.primaryEntries[0]
+      assert(entry)
+      expect(entry).toMatchObject({ shortLabel, unit: entryUnit, value: price })
+      expect(getDynamicPriceUnitLabelKey(entry)).toBe(unitLabelKey)
+
+      const log = getTieredBillingSummary({
+        billing_mode: 'tiered_expr',
+        expr_b64: btoa(expression),
+        matched_tier: 'unit',
+        billing_unit: 'request',
+        fixed_price: price,
+        billing_units: { [unit]: quantity },
+      })
+      expect(log?.priceEntries).toEqual([
+        { field: 'fixedPrice', shortLabel, price, unit: entryUnit },
+      ])
+    }
+  )
   const timeExpression =
     'weekday("Asia/Shanghai") >= 1 && weekday("Asia/Shanghai") <= 5 && ((hour("Asia/Shanghai") >= 9 && hour("Asia/Shanghai") < 12) || (hour("Asia/Shanghai") >= 14 && hour("Asia/Shanghai") < 18)) ? tier("peak", p * 3 + cr * 0.1 + c * 9) : tier("off_peak", p * 1.5 + cr * 0.05 + c * 4.5)'
 

@@ -128,6 +128,9 @@ var (
 var compileEnvPrototypeV1 = map[string]any{
 	"group":            "",
 	"image_count":      float64(1),
+	"pages":            float64(1),
+	"seconds":          float64(1),
+	"chars":            float64(1),
 	"p":                float64(0),
 	"c":                float64(0),
 	"len":              float64(0),
@@ -431,10 +434,11 @@ func UsedVarsByHash(exprStr, hash string) map[string]bool {
 	return nil
 }
 
-// chatQuantityVars are the quantities a chat request fills: the token counts of
-// its response and the image count it asks for. Task usage billing has none of
-// them, so there the token counts would read 0 and image_count 1.
-var chatQuantityVars = []string{"p", "c", "len", "cr", "cc", "cc1h", "cc12h", "img", "img_cr", "img_o", "ai", "ao", "image_count"}
+// chatQuantityVars are the quantities a chat or tool request fills: the token
+// counts of its response, the image count it asks for and the unit quantities
+// a tool API bills. Task usage billing has none of them, so there the token
+// counts would read 0 and image_count and the unit quantities 1.
+var chatQuantityVars = []string{"p", "c", "len", "cr", "cc", "cc1h", "cc12h", "img", "img_cr", "img_o", "ai", "ao", "image_count", UnitPages, UnitSeconds, UnitChars}
 
 // UsesChatQuantities reports whether an expression reads a chat request
 // quantity, including in branches the current request would not evaluate.

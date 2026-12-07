@@ -21,6 +21,7 @@ import (
 //   - cr, cc, cc1h, cc12h — cache read / creation / creation-1h / creation-12h tokens
 //   - img, img_cr, img_o — image input / cached image input / image output tokens
 //   - image_count        — validated generated-image quantity
+//   - pages, seconds, chars — validated unit quantities a tool API bills
 //   - req                — one request, represented as 1M units so its coefficient is $/request
 //   - tier(name, value)  — trace callback that records which tier matched
 //   - image_resolution() — normalized requested image resolution (1K, 2K, 4K, ...)
@@ -71,10 +72,32 @@ func runProgram(prog *vm.Program, requestRules []RequestRuleTrace, usedVars map[
 		}
 		trace.ImageCount = &imageCount
 	}
+	units := make(map[string]float64, len(unitLimits))
+	for name, limit := range unitLimits {
+		units[name] = 1
+		if !usedVars[name] {
+			continue
+		}
+		quantity := 1
+		if value, ok := request.Units[name]; ok {
+			quantity = value
+		}
+		if quantity < 1 || quantity > limit {
+			return 0, trace, fmt.Errorf("%s must be between 1 and %d", name, limit)
+		}
+		units[name] = float64(quantity)
+		if trace.Units == nil {
+			trace.Units = make(map[string]int, len(unitLimits))
+		}
+		trace.Units[name] = quantity
+	}
 
 	env := map[string]any{
 		"group":       request.Group,
 		"image_count": float64(imageCount),
+		"pages":       units[UnitPages],
+		"seconds":     units[UnitSeconds],
+		"chars":       units[UnitChars],
 		"p":           params.P,
 		"c":           params.C,
 		"len":         params.Len,

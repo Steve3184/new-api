@@ -39,6 +39,10 @@ import {
   splitExpressionAtTopLevel,
   unwrapExpressionParens,
 } from './billing-expression/structure'
+import {
+  isUnitQuantityVariable,
+  type UnitQuantityVariable,
+} from './billing-expression/types'
 
 // ---------------------------------------------------------------------------
 // Variable registry
@@ -296,6 +300,9 @@ export type TierCondition = {
 export type ParsedTier = {
   billingUnit?: 'token' | 'request'
   fixedPrice?: number
+  imageCount?: boolean
+  /** The unit quantity a fixed price multiplies, such as pages. */
+  unitQuantity?: UnitQuantityVariable
   conditionText?: string
   label: string
   conditions: TierCondition[]
@@ -325,6 +332,7 @@ function mapTokenTier(
   return {
     label: tier.label,
     ...(tier.imageCount ? { imageCount: true } : {}),
+    ...(tier.unitQuantity ? { unitQuantity: tier.unitQuantity } : {}),
     conditions: tier.conditions,
     ...(tier.billingUnit === 'request'
       ? { billingUnit: tier.billingUnit, fixedPrice: tier.fixedPrice }
@@ -668,9 +676,10 @@ export function splitBillingExprAndRequestRules(expr: string): {
     }
   })
 
-  const quantityParts = baseParts.filter(
-    (part) => unwrapOuterParens(part) === 'image_count'
-  )
+  const quantityParts = baseParts.filter((part) => {
+    const quantity = unwrapOuterParens(part)
+    return quantity === 'image_count' || isUnitQuantityVariable(quantity)
+  })
   if (ruleParts.length === 0 || baseParts.length - quantityParts.length !== 1) {
     return { billingExpr: trimmed, requestRuleExpr: '' }
   }

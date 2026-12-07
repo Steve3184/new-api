@@ -3,6 +3,7 @@ package billingexpr_test
 import (
 	"math"
 	"os"
+	"strconv"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -55,6 +56,46 @@ func TestFixedPriceBranches(t *testing.T) {
 	cost, _, err = billingexpr.RunExpr(`tier("image", fixed(0.04)) * image_count`, billingexpr.TokenParams{})
 	require.NoError(t, err)
 	assert.InDelta(t, 40000, cost, 1e-6)
+}
+
+// Pages, seconds and chars multiply a fixed unit price like image_count: the
+// quantity is validated, defaults to 1, and is reported in the trace.
+func TestUnitQuantitiesMultiplyFixedPrice(t *testing.T) {
+	for _, tc := range []struct {
+		unit     string
+		limit    int
+		quantity int
+		price    float64
+	}{
+		{billingexpr.UnitPages, 10_000, 12, 0.000225},
+		{billingexpr.UnitSeconds, 86_400, 95, 0.0000161111},
+		{billingexpr.UnitChars, 1_000_000, 4321, 0.0000225},
+	} {
+		expression := `tier("unit", fixed(` + strconv.FormatFloat(tc.price, 'f', -1, 64) + `)) * ` + tc.unit
+		cost, trace, err := billingexpr.RunExprWithRequest(expression, billingexpr.TokenParams{}, billingexpr.RequestInput{Units: map[string]int{tc.unit: tc.quantity}})
+		require.NoError(t, err, tc.unit)
+		assert.InDelta(t, tc.price*float64(tc.quantity)*1_000_000, cost, 1e-6, tc.unit)
+		assert.Equal(t, map[string]int{tc.unit: tc.quantity}, trace.Units, tc.unit)
+		assert.Equal(t, billingexpr.BillingUnitRequest, trace.BillingUnit, tc.unit)
+
+		cost, trace, err = billingexpr.RunExpr(expression, billingexpr.TokenParams{})
+		require.NoError(t, err, tc.unit)
+		assert.InDelta(t, tc.price*1_000_000, cost, 1e-6, "%s defaults to one unit", tc.unit)
+		assert.Equal(t, map[string]int{tc.unit: 1}, trace.Units, tc.unit)
+
+		for _, invalid := range []int{-1, 0, tc.limit + 1} {
+			_, _, err := billingexpr.RunExprWithRequest(expression, billingexpr.TokenParams{}, billingexpr.RequestInput{Units: map[string]int{tc.unit: invalid}})
+			require.ErrorContains(t, err, tc.unit, "%s=%d", tc.unit, invalid)
+		}
+		assert.Equal(t, tc.limit, billingexpr.MaxUnitQuantity(tc.unit))
+		assert.True(t, billingexpr.UsesChatQuantities(expression), "%s never prices a task", tc.unit)
+	}
+
+	// Unused units are not validated or traced.
+	_, trace, err := billingexpr.RunExprWithRequest(`tier("request", fixed(0.00075))`, billingexpr.TokenParams{}, billingexpr.RequestInput{Units: map[string]int{billingexpr.UnitPages: 0}})
+	require.NoError(t, err)
+	assert.Nil(t, trace.Units)
+	assert.Zero(t, billingexpr.MaxUnitQuantity("image_count"))
 }
 
 func TestFixedPriceRejectsInvalidLeavesIncludingUnselectedBranches(t *testing.T) {
