@@ -10,9 +10,9 @@ var ModelList = []string{
 
 var ChannelName = "deepseek"
 
-// Tool-price keys of the DeepSeek Search and Fetch APIs. They price the
-// server-side searches and page fetches DeepSeek runs on its Anthropic and
-// Responses endpoints.
+// Tool-price keys of the server-side searches and page fetches DeepSeek runs
+// on its Anthropic and Responses endpoints. DeepSeek bills them as tokens,
+// so their built-in price is zero; an operator may still price them.
 const (
 	SearchToolPriceKey = "deepseek_search"
 	FetchToolPriceKey  = "deepseek_fetch"

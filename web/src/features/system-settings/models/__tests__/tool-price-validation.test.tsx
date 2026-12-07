@@ -91,7 +91,7 @@ describe('tool price validation', () => {
     for (const key of ['deepseek_search', 'deepseek_fetch']) {
       expect(
         screen.getByRole('spinbutton', { name: `Price ($/1K calls): ${key}` })
-      ).toHaveValue(0.75)
+      ).toHaveValue(0)
     }
 
     queryClient.clear()

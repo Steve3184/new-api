@@ -6,7 +6,7 @@ import (
 	"github.com/MoeForge/moego/ojson"
 )
 
-// responsesToolUsage bills the Search and Fetch API calls DeepSeek runs for
+// responsesToolUsage counts the searches and page fetches DeepSeek runs for
 // the Responses web_search tool from the web_search_call items of the whole
 // response (output on non-stream bodies, response.output on terminal stream
 // frames); its usage reports tokens only. An open_page action is a Fetch call,
