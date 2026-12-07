@@ -53,6 +53,8 @@ func InitializeStatusCheckProbeState(group string, now int64) error {
 
 // TouchStatusCheckProbePassiveActivity advances the last real-request time.
 // The conditional update preserves newer activity written by another node.
+// The stored columns carry the table name: PostgreSQL rejects a bare column in
+// an upsert as ambiguous with the row being inserted.
 func TouchStatusCheckProbePassiveActivity(group string, timestamp int64) error {
 	group = strings.TrimSpace(group)
 	if group == "" || timestamp <= 0 {
@@ -61,7 +63,7 @@ func TouchStatusCheckProbePassiveActivity(group string, timestamp int64) error {
 	return DB.Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "group"}},
 		DoUpdates: clause.Assignments(map[string]any{
-			"last_passive_at": gorm.Expr("CASE WHEN last_passive_at < ? THEN ? ELSE last_passive_at END", timestamp, timestamp),
+			"last_passive_at": gorm.Expr("CASE WHEN status_check_probe_states.last_passive_at < ? THEN ? ELSE status_check_probe_states.last_passive_at END", timestamp, timestamp),
 		}),
 	}).Create(&StatusCheckProbeState{
 		Group:         group,
@@ -81,7 +83,7 @@ func RecordStatusCheckProbeResult(group string, timestamp int64) error {
 		DoUpdates: clause.Assignments(map[string]any{
 			"last_probe_at": timestamp,
 			"consecutive_probe_count": gorm.Expr(
-				"CASE WHEN last_passive_at > last_probe_at THEN 1 ELSE consecutive_probe_count + 1 END",
+				"CASE WHEN status_check_probe_states.last_passive_at > status_check_probe_states.last_probe_at THEN 1 ELSE status_check_probe_states.consecutive_probe_count + 1 END",
 			),
 		}),
 	}).Create(&StatusCheckProbeState{
