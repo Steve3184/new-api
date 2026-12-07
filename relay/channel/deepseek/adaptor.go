@@ -63,8 +63,9 @@ func (a *Adaptor) ConvertImageRequest(c *gin.Context, info *relaycommon.RelayInf
 
 func (a *Adaptor) Init(info *relaycommon.RelayInfo) {
 	// DeepSeek runs Claude Code and Codex searches and page fetches
-	// server-side and bills them through its Search and Fetch APIs, whatever
-	// model name the client sent.
+	// server-side, whatever model name the client sent. They count under
+	// DeepSeek's own keys, which are free by default, never under the
+	// Anthropic or OpenAI web search prices.
 	info.WebSearchBillingKey = SearchToolPriceKey
 	info.WebFetchBillingKey = FetchToolPriceKey
 	if info.RelayMode == constant.RelayModeResponses {
