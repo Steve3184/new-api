@@ -562,10 +562,17 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 
 	attachQuotaSaturation(ctx, relayInfo, other)
 
+	// Claude usage keeps cache reads and writes out of PromptTokens, while
+	// OpenAI and Gemini prompt counts already include cached tokens.
+	tokenUsed := summary.PromptTokens + summary.CompletionTokens
+	if summary.IsClaudeUsageSemantic || isLegacyClaudeDerivedOpenAIUsage(relayInfo, billingUsage) {
+		tokenUsed += summary.CacheTokens + cacheWriteTokens
+	}
 	model.RecordConsumeLog(ctx, relayInfo.UserId, model.RecordConsumeLogParams{
 		ChannelId:        relayInfo.ChannelId,
 		PromptTokens:     summary.PromptTokens,
 		CompletionTokens: summary.CompletionTokens,
+		TokenUsed:        tokenUsed,
 		ModelName:        logModel,
 		TokenName:        summary.TokenName,
 		Quota:            summary.Quota,
