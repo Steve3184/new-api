@@ -1131,6 +1131,84 @@ func TestPostTextConsumeQuotaBillsOpenAI12hCacheWrites(t *testing.T) {
 	}
 }
 
+// The dashboard and rankings sum quota_data.token_used. Claude usage reports
+// cache reads and writes beside input_tokens, so they are added back; OpenAI
+// prompt_tokens already include cached tokens and must not count them twice.
+func TestPostTextConsumeQuotaRecordsCacheInclusiveTokenUsed(t *testing.T) {
+	truncate(t)
+	const userID, channelID = 64, 64
+	seedUser(t, userID, 1_000_000)
+	seedChannel(t, channelID)
+	gin.SetMode(gin.TestMode)
+	previousDataExport := common.DataExportEnabled
+	common.DataExportEnabled = true
+	t.Cleanup(func() {
+		common.DataExportEnabled = previousDataExport
+		model.CacheQuotaDataLock.Lock()
+		model.CacheQuotaData = make(map[string]*model.QuotaData)
+		model.CacheQuotaDataLock.Unlock()
+	})
+
+	for _, tc := range []struct {
+		name          string
+		format        types.RelayFormat
+		usage         *dto.Usage
+		wantTokenUsed int
+	}{
+		{
+			name:   "claude messages cache read and write",
+			format: types.RelayFormatClaude,
+			usage: &dto.Usage{UsageSemantic: dto.BillingUsageSemanticAnthropic, BillingUsage: dto.NewClaudeMessagesBillingUsage(&dto.ClaudeUsage{
+				InputTokens: 100, OutputTokens: 50, CacheReadInputTokens: 9000, CacheCreationInputTokens: 900,
+				CacheCreation: &dto.ClaudeCacheCreationUsage{Ephemeral5mInputTokens: 600, Ephemeral1hInputTokens: 300},
+			})},
+			wantTokenUsed: 10050,
+		},
+		{
+			name:          "legacy claude-derived openai usage",
+			format:        types.RelayFormatOpenAI,
+			usage:         &dto.Usage{PromptTokens: 62, CompletionTokens: 95, PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 3544}, ClaudeCacheCreation5mTokens: 586},
+			wantTokenUsed: 4287,
+		},
+		{
+			name:          "openai prompt already includes cached tokens",
+			format:        types.RelayFormatOpenAI,
+			usage:         &dto.Usage{PromptTokens: 1000, CompletionTokens: 50, TotalTokens: 1050, PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 800}},
+			wantTokenUsed: 1050,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			model.CacheQuotaDataLock.Lock()
+			model.CacheQuotaData = make(map[string]*model.QuotaData)
+			model.CacheQuotaDataLock.Unlock()
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ctx.Request = httptest.NewRequest("POST", "/v1/messages", nil)
+			info := &relaycommon.RelayInfo{
+				UserId:          userID,
+				OriginModelName: "claude-opus-4-8",
+				UsingGroup:      "default",
+				StartTime:       time.Now(),
+				RelayFormat:     tc.format,
+				ChannelMeta:     &relaycommon.ChannelMeta{ChannelId: channelID},
+				PriceData: hosttypes.PriceData{
+					ModelRatio: 2.5, CompletionRatio: 5, CacheRatio: 0.1,
+					CacheCreationRatio: 1.25, CacheCreation5mRatio: 1.25, CacheCreation1hRatio: 2,
+					GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 1},
+				},
+			}
+
+			PostTextConsumeQuota(ctx, info, tc.usage, nil)
+
+			model.CacheQuotaDataLock.Lock()
+			defer model.CacheQuotaDataLock.Unlock()
+			require.Len(t, model.CacheQuotaData, 1)
+			for _, data := range model.CacheQuotaData {
+				assert.Equal(t, tc.wantTokenUsed, data.TokenUsed)
+			}
+		})
+	}
+}
+
 func TestCalculateTextQuotaSummarySeparatesOpenRouterCacheReadFromPromptBilling(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()
