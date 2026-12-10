@@ -220,6 +220,10 @@ func TestTypeSafeChannelTestDefaultsToSystemOne(t *testing.T) {
 	request, ok := buildTestRequest("jev-1.13", string(constant.EndpointTypeSystemOne), channel, false).(*dto.SystemOneRequest)
 	require.True(t, ok)
 	require.NoError(t, request.Validate())
+	// System One-compatible upstreams behind NVIDIA NIM reject any object or
+	// array state at content safety screening, so the test sends plain text.
+	var state string
+	assert.NoError(t, common.Unmarshal(request.State, &state), "state must be a JSON string")
 }
 
 func TestOpenAIChatSamplingCompatibility(t *testing.T) {
