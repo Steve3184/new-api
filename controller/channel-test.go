@@ -863,13 +863,15 @@ func buildTestRequest(model string, endpointType string, channel *model.Channel,
 				Input: testResponsesInput,
 			}
 		case constant.EndpointTypeSystemOne:
+			// Plain-text state: System One-compatible upstreams behind NVIDIA
+			// NIM reject any object or array state at content safety screening.
 			return &dto.SystemOneRequest{
 				Model: model,
-				State: json.RawMessage(`{"source":"channel-test"}`),
+				State: json.RawMessage(`"The sky is blue on a clear day."`),
 				Questions: map[string]dto.SystemOneQuestion{
-					"decision": {
+					"answer": {
 						Type:         "noul",
-						Instructions: json.RawMessage(`"Return the best decision."`),
+						Instructions: json.RawMessage(`"Is the statement true?"`),
 					},
 				},
 			}
