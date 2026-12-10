@@ -229,6 +229,24 @@ func TestRunStatusCheckDegradationTaskJudgesAnswersAndHonorsInterval(t *testing.
 	assert.Len(t, sentEfforts, 2)
 }
 
+func TestAttachStatusCheckDegradationSendsEmptyChecksForAnUncheckedModel(t *testing.T) {
+	db := setupModelListControllerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.StatusCheckDegradationResult{}))
+
+	previousDegradationMode := common.StatusCheckDegradationMode
+	common.StatusCheckDegradationMode = `{"groups":{"default":{"enabled":true,"models":[{"model":"new-model","effort":""}]}}}`
+	t.Cleanup(func() {
+		common.StatusCheckDegradationMode = previousDegradationMode
+	})
+
+	result := perfmetrics.StatusResult{Groups: []perfmetrics.StatusGroup{{Group: "default"}}}
+	require.NoError(t, perfmetrics.AttachStatusCheckDegradation(&result, 24))
+
+	body, err := common.Marshal(result.Groups[0].Degradation)
+	require.NoError(t, err)
+	assert.JSONEq(t, `[{"model":"new-model","effort":"","pass_rate":0,"judged_count":0,"checks":[]}]`, string(body))
+}
+
 func TestJudgeStatusCheckCandyAnswer(t *testing.T) {
 	tests := []struct {
 		name       string
