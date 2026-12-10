@@ -173,10 +173,15 @@ func AttachStatusCheckDegradation(result *StatusResult, hours int) error {
 		items := make([]StatusDegradationModel, 0, len(groupConfig.Models))
 		for _, entry := range groupConfig.Models {
 			checks := checksByKey[model.StatusCheckDegradationKey{Group: result.Groups[i].Group, Model: entry.Model, Effort: entry.Effort}]
+			recentChecks := checks[max(0, len(checks)-statusCheckDegradationHistoryLimit):]
+			if recentChecks == nil {
+				// A model not checked yet still sends a list; the status page iterates it.
+				recentChecks = []StatusDegradationCheck{}
+			}
 			item := StatusDegradationModel{
 				Model:  entry.Model,
 				Effort: entry.Effort,
-				Checks: checks[max(0, len(checks)-statusCheckDegradationHistoryLimit):],
+				Checks: recentChecks,
 			}
 			judged := 0
 			passed := 0
