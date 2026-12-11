@@ -82,12 +82,18 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { handleServerError } from '@/lib/handle-server-error'
 
 import { updateChannel } from '../../api'
-import { CHANNEL_TYPE_NOVELAI, CHANNEL_TYPE_TASK_PLUGIN } from '../../constants'
+import {
+  CHANNEL_TYPE_GROUP_REFERENCE,
+  CHANNEL_TYPE_NOVELAI,
+  CHANNEL_TYPE_TASK_PLUGIN,
+} from '../../constants'
+import { useReferencedGroupModels } from '../../hooks/use-referenced-group-models'
 import { useTaskPluginOption } from '../../hooks/use-task-plugin-option'
 import {
   channelsQueryKeys,
   formatResponseTime,
   handleTestChannel,
+  parseChannelOtherSettings,
   parseChannelSettings,
 } from '../../lib'
 import type {
@@ -479,13 +485,30 @@ function ChannelTestDialogContent({
   const modelsValue = currentRow.models
   const defaultTestModel = currentRow.test_model?.trim()
 
-  const baseModels = useMemo(() => {
+  const configuredModels = useMemo(() => {
     if (!modelsValue) return []
     return modelsValue
       .split(',')
       .map((model) => model.trim())
       .filter(Boolean)
   }, [modelsValue])
+
+  // A group reference channel with an empty model list serves every model of
+  // the groups it references; those models are not its own to delete.
+  const servesReferencedGroupModels =
+    currentRow.type === CHANNEL_TYPE_GROUP_REFERENCE &&
+    configuredModels.length === 0
+  const referenceGroups = useMemo(
+    () => parseChannelOtherSettings(currentRow.settings).reference_groups,
+    [currentRow.settings]
+  )
+  const referencedGroupModels = useReferencedGroupModels(
+    referenceGroups,
+    open && servesReferencedGroupModels
+  )
+  const baseModels = servesReferencedGroupModels
+    ? referencedGroupModels
+    : configuredModels
 
   const models = useMemo(
     () => baseModels.filter((model) => !removedModels.has(model)),
@@ -1104,18 +1127,19 @@ function ChannelTestDialogContent({
                           })}
                         </Button>
                       )}
-                      {failedModels.length > 0 && (
-                        <Button
-                          variant='outline'
-                          size='sm'
-                          onClick={() => setIsDeleteFailedDialogOpen(true)}
-                        >
-                          <Trash2 data-icon='inline-start' />
-                          {t('Delete failed models ({{count}})', {
-                            count: failedModels.length,
-                          })}
-                        </Button>
-                      )}
+                      {failedModels.length > 0 &&
+                        !servesReferencedGroupModels && (
+                          <Button
+                            variant='outline'
+                            size='sm'
+                            onClick={() => setIsDeleteFailedDialogOpen(true)}
+                          >
+                            <Trash2 data-icon='inline-start' />
+                            {t('Delete failed models ({{count}})', {
+                              count: failedModels.length,
+                            })}
+                          </Button>
+                        )}
                     </>
                   )}
                 </div>

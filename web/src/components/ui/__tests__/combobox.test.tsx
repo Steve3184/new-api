@@ -184,6 +184,30 @@ describe('searchable single selection', () => {
   })
 })
 
+describe('control height', () => {
+  it('keeps the input and select control height unless the caller sets one', () => {
+    const view = render(
+      <Combobox options={options} value='openai' aria-label='Provider' />
+    )
+    const group = screen
+      .getByRole('combobox', { name: 'Provider' })
+      .closest('[data-slot=input-group]')
+    expect(group).toHaveClass('h-full')
+    expect(group?.parentElement).toHaveClass('h-8')
+
+    view.rerender(
+      <Combobox
+        options={options}
+        value='openai'
+        aria-label='Provider'
+        className='h-9'
+      />
+    )
+    expect(group?.parentElement).toHaveClass('h-9')
+    expect(group?.parentElement).not.toHaveClass('h-8')
+  })
+})
+
 const pluginOptions = [
   {
     value: 'alpha',

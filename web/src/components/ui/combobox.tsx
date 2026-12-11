@@ -132,7 +132,9 @@ function OptionCombobox(props: LegacyComboboxProps) {
       }}
       isItemEqualToValue={(item, value) => item.value === value.value}
     >
-      <div ref={anchor} className={cn('min-w-0', props.className)}>
+      {/* The input group fills this box, so it keeps the control height of
+          Input and SelectTrigger unless the caller sets another height. */}
+      <div ref={anchor} className={cn('h-8 min-w-0', props.className)}>
         <ComboboxInput
           ref={props.ref}
           id={props.id}

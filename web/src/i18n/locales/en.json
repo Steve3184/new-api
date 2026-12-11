@@ -9217,6 +9217,7 @@
     "Select at least one group to reference": "Select at least one group to reference",
     "A group cannot reference itself": "A group cannot reference itself",
     "A group reference channel cannot reference its own group {{group}}": "A group reference channel cannot reference its own group {{group}}",
+    "No enabled channel in the referenced groups serves model {{model}}": "No enabled channel in the referenced groups serves model {{model}}",
     "30 minutes / 12 hours": "30 minutes / 12 hours",
     "30-day uptime {{percent}}%": "30-day uptime {{percent}}%",
     "5 minutes / 1 hour": "5 minutes / 1 hour",

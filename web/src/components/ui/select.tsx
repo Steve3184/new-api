@@ -91,9 +91,11 @@ function SelectContent({
   children,
   side = 'bottom',
   sideOffset = 4,
-  align = 'center',
+  align = 'start',
   alignOffset = 0,
-  alignItemWithTrigger = true,
+  // The popup opens below the trigger. Base UI's default overlays the trigger
+  // with the selected item, which looks broken in the project's layouts.
+  alignItemWithTrigger = false,
   ...props
 }: SelectPrimitive.Popup.Props &
   Pick<

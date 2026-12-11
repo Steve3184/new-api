@@ -100,6 +100,15 @@ func assertGroupReferenceRouting(t *testing.T) {
 	require.NoError(t, DB.Model(&Ability{}).Where("channel_id IN ?", []int{940006, 940007, 940008}).Count(&referenceAbilities).Error)
 	assert.Zero(t, referenceAbilities)
 
+	// The models a reference serves: every enabled model of its referenced
+	// groups plus the routable aliases of its mapping, or only its list.
+	served, err := GroupReferenceModels(&channels[5])
+	require.NoError(t, err)
+	assert.Equal(t, []string{"alias", "m1", "m2", "m3"}, served)
+	served, err = GroupReferenceModels(&channels[7])
+	require.NoError(t, err)
+	assert.Equal(t, []string{"m1"}, served)
+
 	selected := func(group, modelName string, retry int, filters ...dto.ChannelFilter) *Channel {
 		channel, err := GetRandomSatisfiedChannel(group, modelName, retry, filters)
 		require.NoError(t, err)

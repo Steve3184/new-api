@@ -212,6 +212,65 @@ func TestNovelAIChannelTestGeneratesAnImage(t *testing.T) {
 	})
 }
 
+func TestGroupReferenceChannelTestServesThroughReferencedChannel(t *testing.T) {
+	user, _ := setupResponsesWSRequestTest(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}, &model.Ability{}))
+	service.InitHttpClient()
+	previousPrices := ratio_setting.ModelPrice2JSONString()
+	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"alias":0.01,"gpt-4.1-mini":0.01}`))
+	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(previousPrices)) })
+	var upstreamModels []string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/v1/chat/completions", r.URL.Path)
+		assert.Equal(t, "Bearer fixture-key", r.Header.Get("Authorization"))
+		var payload struct {
+			Model       string   `json:"model"`
+			Temperature *float64 `json:"temperature"`
+		}
+		if !assert.NoError(t, common.DecodeJson(r.Body, &payload)) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		upstreamModels = append(upstreamModels, payload.Model)
+		assert.Equal(t, lo.ToPtr(0.3), payload.Temperature, "the reference's parameter override applies")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"chatcmpl-1","object":"chat.completion","created":1,"model":"gpt-4.1-mini","choices":[{"index":0,"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":1,"total_tokens":4}}`)
+	}))
+	defer upstream.Close()
+	ordinary := &model.Channel{Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Name: "ordinary", Key: "fixture-key",
+		BaseURL: common.GetPointer(upstream.URL), Models: "gpt-4.1-mini", Group: "default"}
+	require.NoError(t, ordinary.Insert())
+	// An empty model list serves every model of default plus the alias.
+	reference := &model.Channel{Type: constant.ChannelTypeGroupReference, Status: common.ChannelStatusEnabled, Name: "reference", Group: "vip",
+		ModelMapping: common.GetPointer(`{"alias":"gpt-4.1-mini"}`), ParamOverride: common.GetPointer(`{"temperature":0.3}`),
+		OtherSettings: `{"reference_groups":["default"]}`}
+	require.NoError(t, reference.Insert())
+
+	for _, tc := range []struct{ name, model string }{
+		{name: "default test model is the first model served", model: ""},
+		{name: "explicit model", model: "gpt-4.1-mini"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstreamModels = nil
+			result := testChannel(context.Background(), reference, user.Id, tc.model, "", false)
+			require.NoError(t, result.localErr)
+			require.Nil(t, result.newAPIError)
+			assert.Equal(t, []string{"gpt-4.1-mini"}, upstreamModels)
+			assert.Equal(t, ordinary.Id, common.GetContextKeyInt(result.context, constant.ContextKeyChannelId))
+		})
+	}
+
+	t.Run("a model the referenced groups do not serve", func(t *testing.T) {
+		upstreamModels = nil
+		result := testChannel(context.Background(), reference, user.Id, "unknown-model", "", false)
+		var message *common.Message
+		require.ErrorAs(t, result.localErr, &message)
+		assert.Equal(t, "No enabled channel in the referenced groups serves model {{model}}", message.Key)
+		assert.Equal(t, map[string]any{"model": "unknown-model"}, message.Params)
+		assert.Empty(t, upstreamModels)
+	})
+}
+
 func TestTypeSafeChannelTestDefaultsToSystemOne(t *testing.T) {
 	channel := &model.Channel{Type: constant.ChannelTypeTypeSafe}
 

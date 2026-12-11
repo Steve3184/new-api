@@ -108,6 +108,13 @@
 | 表格、分页、工具栏及列表布局     | `@/components/data-table`，先读该目录的 `README.md` 和公开导出                       |
 | 按钮、输入、选择、提示等基础控件 | `@/components/ui/`，以 `components.json` 和本地实现为准                              |
 
+**下拉选择与控件高度（强制）**
+
+- `@/components/ui/select` 的 `SelectContent` 默认 `alignItemWithTrigger={false}`、`side='bottom'`、`align='start'`：弹层在触发器下方展开、与触发器左对齐、宽度不小于触发器。新代码不要再传 `alignItemWithTrigger`，更不能传 `true`；Base UI 原生默认会把选中项叠在触发器上，弹层压住触发器，在本项目布局中表现为错位的怪异下拉框。需要其他方位时只调整 `side` / `align`。存量代码里的 `alignItemWithTrigger={false}` 是旧写法，冗余但无害。
+- 业务代码使用 `Select` 或 `Combobox` 封装，不要直接拼装 `@base-ui/react` 的 Select / Combobox 定位组件。
+- `Input`、默认尺寸的 `SelectTrigger` 和 `Combobox` 都是 `h-8`，同一行的筛选、表单控件必须保持同一高度。需要其他高度时在调用处给出明确高度（如 `className='h-9'`），不要依赖 `h-full` / `h-auto` 让控件随内容或父容器撑高。
+- 修改 `select.tsx`、`combobox.tsx` 的定位或尺寸默认值时，同步更新 `src/components/ui/__tests__/select-placement.test.tsx`、`combobox.test.tsx` 中的回归测试。
+
 - 使用函数式组件与 Hooks，单一职责；组件 props 须有明确类型（接口或类型别名）。
 - **Props 使用**：组件 props 非必要不要解构，直接使用 `props.xxx` 访问属性，保持代码清晰（详见 [3.2 代码风格与类型](#32-代码风格与类型)）。
 - 单文件超过约 200 行时考虑拆分子组件或将逻辑抽到自定义 Hooks；类型定义可与组件同文件或放在同模块的 `types` 中。

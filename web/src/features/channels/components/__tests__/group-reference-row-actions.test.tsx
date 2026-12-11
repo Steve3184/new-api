@@ -72,18 +72,18 @@ function renderRowActions(type: number) {
   )
 }
 
-test('a group reference channel offers no test, balance or model fetch actions', async () => {
+test('a group reference channel offers test actions but no balance or model fetch', async () => {
   const user = userEvent.setup()
   renderRowActions(CHANNEL_TYPE_GROUP_REFERENCE)
 
   expect(
-    screen.queryByRole('button', { name: 'Test Connection' })
-  ).not.toBeInTheDocument()
+    screen.getByRole('button', { name: 'Test Connection' })
+  ).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Open menu' }))
   expect(
-    await screen.findByRole('menuitem', { name: 'Copy Channel' })
+    await screen.findByRole('menuitem', { name: 'Test Connection' })
   ).toBeVisible()
-  for (const name of ['Test Connection', 'Query Balance', 'Fetch Models']) {
+  for (const name of ['Query Balance', 'Fetch Models']) {
     expect(screen.queryByRole('menuitem', { name })).not.toBeInTheDocument()
   }
 })

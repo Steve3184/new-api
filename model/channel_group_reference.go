@@ -444,6 +444,21 @@ func ResolvePinnedGroupReference(channel *Channel, model string, retry int, filt
 	return resolveGroupReference(channel, model, retry, filters)
 }
 
+// GroupReferenceModels returns, sorted, the models the group reference
+// channel serves through the enabled channels of its referenced groups.
+func GroupReferenceModels(channel *Channel) ([]string, error) {
+	ref := newGroupReference(channel)
+	abilities, err := referencedGroupAbilities([]groupReference{ref}, true)
+	if err != nil {
+		return nil, err
+	}
+	available := make(map[string]bool, len(abilities))
+	for _, ability := range abilities {
+		available[ability.Model] = true
+	}
+	return slices.Sorted(maps.Keys(ref.routes(available))), nil
+}
+
 // GetGroupModelChannel returns the channel with channelID as group serves
 // model with it: the channel itself when it is in the group, laid over with
 // the settings of the group reference channel it is reached through

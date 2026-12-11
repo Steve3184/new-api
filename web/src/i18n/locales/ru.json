@@ -9217,6 +9217,7 @@
     "Select at least one group to reference": "Выберите хотя бы одну группу для ссылки",
     "A group cannot reference itself": "Группа не может ссылаться на саму себя",
     "A group reference channel cannot reference its own group {{group}}": "Канал-ссылка на группу не может ссылаться на собственную группу {{group}}",
+    "No enabled channel in the referenced groups serves model {{model}}": "Ни один включённый канал в группах-ссылках не обслуживает модель {{model}}",
     "30 minutes / 12 hours": "30 минут / 12 часов",
     "30-day uptime {{percent}}%": "Доступность за 30 дней: {{percent}}%",
     "5 minutes / 1 hour": "5 минут / 1 час",
