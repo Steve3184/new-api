@@ -134,7 +134,6 @@ import {
   getAllModels,
   getChannel,
   getChannelDefaultBaseURLs,
-  getEnabledModels,
   getGroups,
   getPrefillGroups,
   getTaskPluginOptions,
@@ -172,6 +171,7 @@ import {
   REDIRECT_PANEL_MIN_VIEWPORT,
   useRedirectPanelPlacement,
 } from '../../hooks/use-redirect-panel-placement'
+import { useReferencedGroupModels } from '../../hooks/use-referenced-group-models'
 import {
   CHANNEL_FORM_DEFAULT_VALUES,
   CHANNEL_TYPE_ADVANCED_CUSTOM,
@@ -838,26 +838,9 @@ export function ChannelMutateDrawer({
   }, [groupsData, currentGroups])
 
   // A group reference channel offers the models of the groups it references.
-  const referencedGroupsKey = useMemo(
-    () => [...(currentReferenceGroups ?? [])].sort(),
-    [currentReferenceGroups]
-  )
-  const { data: referencedModelsData } = useQuery({
-    queryKey: ['channel', 'reference-group-models', referencedGroupsKey],
-    queryFn: async () => {
-      const lists = await Promise.all(
-        referencedGroupsKey.map(
-          async (group) =>
-            requireServerSuccess(await getEnabledModels(group)).data ?? []
-        )
-      )
-      return [...new Set(lists.flat())]
-    },
-    enabled: open && isGroupReference && referencedGroupsKey.length > 0,
-  })
-  const referencedGroupModels = useMemo(
-    () => (referencedGroupsKey.length > 0 ? (referencedModelsData ?? []) : []),
-    [referencedGroupsKey, referencedModelsData]
+  const referencedGroupModels = useReferencedGroupModels(
+    currentReferenceGroups,
+    open && isGroupReference
   )
 
   // A group reference channel cannot reference the groups it belongs to.

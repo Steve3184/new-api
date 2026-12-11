@@ -95,8 +95,8 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
 
   const isEnabled = isChannelEnabled(channel)
   const isMultiKey = isMultiKeyChannel(channel)
-  // A group reference only reuses other channels: it has nothing to test or
-  // fetch.
+  // A group reference only reuses other channels: it has no upstream to fetch
+  // models from. Its test runs on the channel it would serve with.
   const isGroupReference = channel.type === CHANNEL_TYPE_GROUP_REFERENCE
   const canEditSensitive = hasPermission(
     currentUser,
@@ -193,30 +193,28 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         </Tooltip>
       )}
 
-      {!isGroupReference && (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant='ghost'
-                size='icon-sm'
-                onClick={handleDirectTest}
-                disabled={isTesting}
-                aria-label={t('Test Connection')}
-              />
-            }
-          >
-            {isTesting ? (
-              <Loader2 className='size-4 animate-spin' />
-            ) : (
-              <Gauge className='size-4' />
-            )}
-          </TooltipTrigger>
-          <TooltipContent>{t('Test Connection')}</TooltipContent>
-        </Tooltip>
-      )}
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              variant='ghost'
+              size='icon-sm'
+              onClick={handleDirectTest}
+              disabled={isTesting}
+              aria-label={t('Test Connection')}
+            />
+          }
+        >
+          {isTesting ? (
+            <Loader2 className='size-4 animate-spin' />
+          ) : (
+            <Gauge className='size-4' />
+          )}
+        </TooltipTrigger>
+        <TooltipContent>{t('Test Connection')}</TooltipContent>
+      </Tooltip>
 
-      {layout === 'card' && !isGroupReference && (
+      {layout === 'card' && (
         <Tooltip>
           <TooltipTrigger
             render={
@@ -284,14 +282,12 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
           )}
 
           {/* Test Connection */}
-          {!isGroupReference && (
-            <DropdownMenuItem onClick={handleTest}>
-              {t('Test Connection')}
-              <DropdownMenuShortcut>
-                <PlugZap size={16} />
-              </DropdownMenuShortcut>
-            </DropdownMenuItem>
-          )}
+          <DropdownMenuItem onClick={handleTest}>
+            {t('Test Connection')}
+            <DropdownMenuShortcut>
+              <PlugZap size={16} />
+            </DropdownMenuShortcut>
+          </DropdownMenuItem>
 
           {/* Query Balance */}
           {balanceQueryable && (

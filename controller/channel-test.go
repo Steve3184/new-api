@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -127,6 +128,45 @@ func testChannelWithKey(ctx context.Context, channel *model.Channel, testUserID 
 		ctx = context.Background()
 	}
 	tik := time.Now()
+	testModel = strings.TrimSpace(testModel)
+	if testModel == "" {
+		if channel.TestModel != nil && *channel.TestModel != "" {
+			testModel = strings.TrimSpace(*channel.TestModel)
+		} else {
+			models := channel.GetModels()
+			if len(models) == 0 && channel.IsGroupReference() {
+				// An empty list serves every model of the referenced groups.
+				served, err := model.GroupReferenceModels(channel)
+				if err != nil {
+					return testResult{localErr: err}
+				}
+				models = served
+			}
+			if len(models) > 0 {
+				testModel = strings.TrimSpace(models[0])
+			}
+			if testModel == "" {
+				testModel = "gpt-4o-mini"
+			}
+		}
+	}
+
+	// A group reference channel tests the channel of its referenced groups
+	// that a request for the test model is served with, laid over with the
+	// reference's settings.
+	if channel.IsGroupReference() {
+		served, err := model.ResolvePinnedGroupReference(channel, testModel, 0, nil)
+		if err != nil {
+			return testResult{localErr: err}
+		}
+		if served == nil {
+			return testResult{
+				localErr: common.NewMessage("No enabled channel in the referenced groups serves model {{model}}", map[string]any{"model": testModel}),
+			}
+		}
+		channel = served
+	}
+
 	var unsupportedTestChannelTypes = []int{
 		constant.ChannelTypeMidjourney,
 		constant.ChannelTypeMidjourneyPlus,
@@ -139,7 +179,6 @@ func testChannelWithKey(ctx context.Context, channel *model.Channel, testUserID 
 		constant.ChannelTypeUnrealSpeech,
 		constant.ChannelTypeAgnes,
 		constant.ChannelTypeTaskPlugin,
-		constant.ChannelTypeGroupReference,
 	}
 	// A task plugin channel whose plugin has relay routes tests like an
 	// Advanced Custom channel.
@@ -153,21 +192,6 @@ func testChannelWithKey(ctx context.Context, channel *model.Channel, testUserID 
 	}
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-
-	testModel = strings.TrimSpace(testModel)
-	if testModel == "" {
-		if channel.TestModel != nil && *channel.TestModel != "" {
-			testModel = strings.TrimSpace(*channel.TestModel)
-		} else {
-			models := channel.GetModels()
-			if len(models) > 0 {
-				testModel = strings.TrimSpace(models[0])
-			}
-			if testModel == "" {
-				testModel = "gpt-4o-mini"
-			}
-		}
-	}
 
 	endpointType = normalizeChannelTestEndpoint(channel, endpointType)
 	if channel.Type == constant.ChannelTypeNovelAI {
@@ -1019,6 +1043,10 @@ func TestChannel(c *gin.Context) {
 		}
 		if result.newAPIError != nil {
 			resp["error_code"] = result.newAPIError.GetErrorCode()
+		}
+		var message *common.Message
+		if errors.As(result.localErr, &message) {
+			maps.Copy(resp, message.Fields())
 		}
 		c.JSON(http.StatusOK, resp)
 		return

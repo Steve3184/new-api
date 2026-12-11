@@ -9217,6 +9217,7 @@
     "Select at least one group to reference": "请至少选择一个要引用的分组",
     "A group cannot reference itself": "分组不能引用自身",
     "A group reference channel cannot reference its own group {{group}}": "分组引用渠道不能引用自身所属的分组 {{group}}",
+    "No enabled channel in the referenced groups serves model {{model}}": "被引用的分组中没有启用的渠道提供模型 {{model}}",
     "30 minutes / 12 hours": "30 分钟 / 12 小时",
     "30-day uptime {{percent}}%": "近 30 天可用率 {{percent}}%",
     "5 minutes / 1 hour": "5 分钟 / 1 小时",

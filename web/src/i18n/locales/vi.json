@@ -9217,6 +9217,7 @@
     "Select at least one group to reference": "Chọn ít nhất một nhóm để tham chiếu",
     "A group cannot reference itself": "Nhóm không thể tham chiếu chính nó",
     "A group reference channel cannot reference its own group {{group}}": "Kênh tham chiếu nhóm không thể tham chiếu nhóm {{group}} của chính nó",
+    "No enabled channel in the referenced groups serves model {{model}}": "Không có kênh nào đang bật trong các nhóm được tham chiếu phục vụ mô hình {{model}}",
     "30 minutes / 12 hours": "30 phút / 12 giờ",
     "30-day uptime {{percent}}%": "Uptime 30 ngày: {{percent}}%",
     "5 minutes / 1 hour": "5 phút / 1 giờ",

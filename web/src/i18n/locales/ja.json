@@ -9217,6 +9217,7 @@
     "Select at least one group to reference": "参照するグループを1つ以上選択してください",
     "A group cannot reference itself": "グループは自分自身を参照できません",
     "A group reference channel cannot reference its own group {{group}}": "グループ参照チャネルは自身が属するグループ {{group}} を参照できません",
+    "No enabled channel in the referenced groups serves model {{model}}": "参照先グループに、モデル {{model}} を提供する有効なチャネルがありません",
     "30 minutes / 12 hours": "30分 / 12時間",
     "30-day uptime {{percent}}%": "直近 30 日の稼働率 {{percent}}%",
     "5 minutes / 1 hour": "5分 / 1時間",
