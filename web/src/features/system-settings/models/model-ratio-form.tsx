@@ -307,12 +307,26 @@ export const ModelRatioForm = memo(function ModelRatioForm({
   const editModeLabel =
     editMode === 'visual' ? t('Switch to JSON') : t('Switch to Visual')
   const EditModeIcon = editMode === 'visual' ? Code2 : Eye
+  const discardButton = hasChanges && (
+    <Button
+      type='button'
+      variant='outline'
+      size='sm'
+      onClick={handleDiscard}
+      disabled={isSaving}
+    >
+      <Undo2 data-icon='inline-start' />
+      {t('Discard changes')}
+    </Button>
+  )
 
   return (
     <Form {...form}>
       <div className='flex min-h-0 flex-1 flex-col gap-6'>
-        {!isUnsetVariant && (
-          <div className='flex shrink-0 flex-wrap items-center justify-end gap-2'>
+        {/* The only Save of the page: the open editor stages its edits into
+            this draft, so the editor carries no Save of its own. */}
+        <div className='flex shrink-0 flex-wrap items-center justify-end gap-2'>
+          {!isUnsetVariant && (
             <SettingsPageActionsPortal>
               <FormField
                 control={form.control}
@@ -342,96 +356,87 @@ export const ModelRatioForm = memo(function ModelRatioForm({
                 )}
               />
             </SettingsPageActionsPortal>
-            <FormDirtyIndicator
-              isDirty={hasChanges}
-              message={
-                changeRows.length > 0
-                  ? t('{{count}} unsaved price changes', {
-                      count: changeRows.length,
-                    })
-                  : undefined
+          )}
+          <FormDirtyIndicator
+            isDirty={hasChanges}
+            message={
+              changeRows.length > 0
+                ? t('{{count}} unsaved price changes', {
+                    count: changeRows.length,
+                  })
+                : undefined
+            }
+          />
+          {isUnsetVariant && discardButton}
+          {!isUnsetVariant && isMobile && (
+            // Phones keep Save on the same row and move the rest here.
+            <DataTableRowActionMenu
+              ariaLabel={t('More actions')}
+              trigger={
+                <Button type='button' variant='outline' size='icon-sm'>
+                  <MoreHorizontal aria-hidden='true' />
+                </Button>
               }
-            />
-            {isMobile ? (
-              // Phones keep Save on the same row and move the rest here.
-              <DataTableRowActionMenu
-                ariaLabel={t('More actions')}
-                trigger={
-                  <Button type='button' variant='outline' size='icon-sm'>
-                    <MoreHorizontal aria-hidden='true' />
-                  </Button>
-                }
-              >
-                <DropdownMenuItem
-                  variant='destructive'
-                  onClick={onReset}
-                  disabled={isResetting}
-                >
-                  <RotateCcw />
-                  {t('Reset prices')}
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={toggleEditMode}>
-                  <EditModeIcon />
-                  {editModeLabel}
-                </DropdownMenuItem>
-                {hasChanges && (
-                  <DropdownMenuItem onClick={handleDiscard} disabled={isSaving}>
-                    <Undo2 />
-                    {t('Discard changes')}
-                  </DropdownMenuItem>
-                )}
-              </DataTableRowActionMenu>
-            ) : (
-              <>
-                <Button
-                  type='button'
-                  variant='destructive'
-                  size='sm'
-                  onClick={onReset}
-                  disabled={isResetting}
-                >
-                  <RotateCcw data-icon='inline-start' />
-                  {t('Reset prices')}
-                </Button>
-                <Button
-                  type='button'
-                  variant='outline'
-                  size='sm'
-                  onClick={toggleEditMode}
-                >
-                  <EditModeIcon data-icon='inline-start' />
-                  {editModeLabel}
-                </Button>
-                {hasChanges && (
-                  <Button
-                    type='button'
-                    variant='outline'
-                    size='sm'
-                    onClick={handleDiscard}
-                    disabled={isSaving}
-                  >
-                    <Undo2 data-icon='inline-start' />
-                    {t('Discard changes')}
-                  </Button>
-                )}
-              </>
-            )}
-            <Button
-              type='button'
-              size='sm'
-              onClick={handleSave}
-              disabled={isSaving || !hasChanges}
             >
-              <Save data-icon='inline-start' />
-              {isSaving ? t('Saving...') : t('Save model prices')}
-              {changeRows.length > 0 && (
-                <span className='bg-primary-foreground/20 ml-0.5 rounded-full px-1.5 text-xs tabular-nums'>
-                  {changeRows.length}
-                </span>
+              <DropdownMenuItem
+                variant='destructive'
+                onClick={onReset}
+                disabled={isResetting}
+              >
+                <RotateCcw />
+                {t('Reset prices')}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={toggleEditMode}>
+                <EditModeIcon />
+                {editModeLabel}
+              </DropdownMenuItem>
+              {hasChanges && (
+                <DropdownMenuItem onClick={handleDiscard} disabled={isSaving}>
+                  <Undo2 />
+                  {t('Discard changes')}
+                </DropdownMenuItem>
               )}
-            </Button>
-          </div>
-        )}
+            </DataTableRowActionMenu>
+          )}
+          {!isUnsetVariant && !isMobile && (
+            <>
+              <Button
+                type='button'
+                variant='destructive'
+                size='sm'
+                onClick={onReset}
+                disabled={isResetting}
+              >
+                <RotateCcw data-icon='inline-start' />
+                {t('Reset prices')}
+              </Button>
+              <Button
+                type='button'
+                variant='outline'
+                size='sm'
+                onClick={toggleEditMode}
+              >
+                <EditModeIcon data-icon='inline-start' />
+                {editModeLabel}
+              </Button>
+              {discardButton}
+            </>
+          )}
+          <Button
+            type='button'
+            size='sm'
+            onClick={handleSave}
+            disabled={isSaving || !hasChanges}
+          >
+            <Save data-icon='inline-start' />
+            {isSaving ? t('Saving...') : t('Save model prices')}
+            {changeRows.length > 0 && (
+              <span className='bg-primary-foreground/20 ml-0.5 rounded-full px-1.5 text-xs tabular-nums'>
+                {changeRows.length}
+              </span>
+            )}
+          </Button>
+        </div>
 
         {editMode === 'visual' ? (
           <div className='flex min-h-0 flex-1 flex-col gap-6'>

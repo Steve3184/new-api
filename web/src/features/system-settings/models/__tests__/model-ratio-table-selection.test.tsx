@@ -98,6 +98,7 @@ async function renderEditor(fixture: EditorFixture = {}) {
     defaultOptions: { queries: { retry: false } },
   })
   client = queryClient
+  const onChange = vi.fn()
   const view = render(
     <QueryClientProvider client={client}>
       <ModelRatioVisualEditor
@@ -125,7 +126,7 @@ async function renderEditor(fixture: EditorFixture = {}) {
         pluginBillingExpr={pluginBillingExpr}
         filterMode={fixture.filterMode}
         candidateModelNames={fixture.candidateModelNames}
-        onChange={vi.fn()}
+        onChange={onChange}
         onSave={vi.fn()}
         isSaving={false}
       />
@@ -134,7 +135,7 @@ async function renderEditor(fixture: EditorFixture = {}) {
   // The real page has pricing metadata loaded long before the user drags over
   // a model name, so settle the pricing query before interacting.
   await waitFor(() => expect(queryClient.isFetching()).toBe(0))
-  return { ...view, queryClient }
+  return { ...view, queryClient, onChange }
 }
 
 // A drag-select ends with mousedown/mouseup inside the row and the browser
@@ -355,6 +356,25 @@ it('keeps unpriced candidate models visible on the unset-prices tab', async () =
 
   expect(screen.getByRole('row', { name: /kling-v3/ })).toBeVisible()
   expect(screen.getByRole('row', { name: /unpriced-text-model/ })).toBeVisible()
+})
+
+it('opening an unpriced task model suggests expression pricing without staging it', async () => {
+  const user = userEvent.setup()
+  const { onChange } = await renderEditor({
+    taskModels: ['kling-v3'],
+    filterMode: 'unset',
+    candidateModelNames: ['kling-v3'],
+  })
+
+  await user.click(screen.getByText('kling-v3'))
+
+  await waitFor(() =>
+    expect(screen.getByRole('tab', { name: 'Expression' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
+  )
+  expect(onChange).not.toHaveBeenCalled()
 })
 
 it('reviews the first affected model from page one when started from a later page', async () => {

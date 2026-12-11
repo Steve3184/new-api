@@ -327,7 +327,7 @@ function PricingFormFixture(props: {
 }
 
 it.each(['default', 'unset'] as const)(
-  'keeps the %s pricing workspace shrinkable and saves from its fixed action bar',
+  'keeps the %s pricing workspace shrinkable and saves from the single top bar Save',
   async (variant) => {
     const user = userEvent.setup()
     const save = vi.fn(async () => undefined)
@@ -397,12 +397,14 @@ it.each(['default', 'unset'] as const)(
     const region = screen.getByRole('region', { name: 'Edit model pricing' })
     const editor = region.closest('form')
     if (!editor) throw new Error('Pricing editor form not found')
-    // The page top bar has its own Save; this one is the editor's action bar.
-    const button = within(editor).getByRole('button', {
-      name: 'Save model prices',
+    // The page top bar is the only Save; the editor has none of its own.
+    const [button] = screen.getAllByRole('button', {
+      name: /Save model prices/,
     })
-    expect(region).not.toContainElement(button)
-    expect(button.parentElement?.parentElement).toHaveClass('shrink-0')
+    expect(
+      screen.getAllByRole('button', { name: /Save model prices/ })
+    ).toHaveLength(1)
+    expect(editor).not.toContainElement(button)
     await user.click(button)
     const dialog = await screen.findByRole('alertdialog', {
       name: 'Confirm price changes',

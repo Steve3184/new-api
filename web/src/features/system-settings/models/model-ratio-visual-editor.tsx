@@ -406,10 +406,9 @@ const ModelRatioVisualEditorComponent = forwardRef<
       filter.value.includes(PRICE_ATTENTION_FILTER)
   )
 
-  const handleEdit = useCallback(
+  // Shows a model in the editor as it is, dropping edits still open there.
+  const openEditor = useCallback(
     (model: ModelRow) => {
-      // A pending deletion has no draft to edit; it offers undo instead.
-      if (model.isDraftDeleted) return
       const editableModel = model.draft ?? model.saved ?? model
       let editBillingMode: PricingMode = 'per-token'
       if (editableModel.billingMode === 'tiered_expr') {
@@ -444,13 +443,59 @@ const ModelRatioVisualEditorComponent = forwardRef<
     setSheetOpen(false)
   }, [])
 
+  const persistPricingData = useCallback(
+    (data: ModelRatioData, targetNames: string[] = [data.name]) => {
+      const updated = applyPricingDraft(draftOptions, data, targetNames)
+      for (const [key, value] of Object.entries(updated)) {
+        if (draftOptions[key as keyof typeof draftOptions] !== value) {
+          onChange(key, value)
+        }
+      }
+    },
+    [draftOptions, onChange]
+  )
+
+  // The editor stages each valid edit into the draft as it is made (see
+  // onDraftChange), so leaving it keeps them. An invalid edit has not been
+  // staged: the editor stays open and shows its errors instead.
+  const canLeaveEditor = useCallback(async () => {
+    if (!editorOpen || !panelDirty || !editorPanelRef.current) return true
+    return (await editorPanelRef.current.commitDraft()) !== null
+  }, [editorOpen, panelDirty])
+  // Read through a ref so handleEdit, and with it the table columns, stays
+  // stable while edits come in.
+  const canLeaveEditorRef = useRef(canLeaveEditor)
+  useEffect(() => {
+    canLeaveEditorRef.current = canLeaveEditor
+  }, [canLeaveEditor])
+
+  const handleEdit = useCallback(
+    async (model: ModelRow) => {
+      // A pending deletion has no draft to edit; it offers undo instead.
+      if (model.isDraftDeleted) return
+      const isOpenModel = editingModelNameRef.current === model.name
+      // The desktop panel still shows this model with its edits. A closed
+      // phone sheet reopens it from the draft, which holds the staged edits.
+      if (isOpenModel && !isMobile) return
+      if (!isOpenModel && !(await canLeaveEditorRef.current())) return
+      openEditor(model)
+    },
+    [isMobile, openEditor]
+  )
+
+  const handleSheetOpenChange = useCallback(async (open: boolean) => {
+    if (!open && !(await canLeaveEditorRef.current())) return
+    setSheetOpen(open)
+  }, [])
+
   // The panel does not report when it closes, so only an open one counts.
   const editorShown = isMobile ? sheetOpen : editorOpen
   useEffect(() => {
     onEditorDirtyChange?.(editorShown && panelDirty)
   }, [editorShown, panelDirty, onEditorDirtyChange])
 
-  const handleAdd = useCallback(() => {
+  const handleAdd = useCallback(async () => {
+    if (!(await canLeaveEditorRef.current())) return
     setEditData(null)
     setEditorOpen(true)
     if (isMobile) setSheetOpen(true)
@@ -606,10 +651,10 @@ const ModelRatioVisualEditorComponent = forwardRef<
       }
       if (editingModelNameRef.current !== name) return
       const saved = pricingRows(savedOptions).find((row) => row.name === name)
-      if (saved) handleEdit(buildModelRow(name, saved, saved))
+      if (saved) openEditor(buildModelRow(name, saved, saved))
       else closeEditor()
     },
-    [draftOptions, savedOptions, onChange, handleEdit, closeEditor]
+    [draftOptions, savedOptions, onChange, openEditor, closeEditor]
   )
 
   const columns = useMemo(
@@ -666,14 +711,6 @@ const ModelRatioVisualEditorComponent = forwardRef<
       return row.original.name.toLowerCase().includes(searchValue)
     },
   })
-
-  const persistPricingData = useCallback(
-    (data: ModelRatioData, targetNames: string[] = [data.name]) => {
-      const updated = applyPricingDraft(draftOptions, data, targetNames)
-      for (const [key, value] of Object.entries(updated)) onChange(key, value)
-    },
-    [draftOptions, onChange]
-  )
 
   const handleBatchCopy = useCallback(async () => {
     if (!editData) {
@@ -911,6 +948,7 @@ const ModelRatioVisualEditorComponent = forwardRef<
               editData={editData}
               scrollHeader={scrollHeader}
               onDirtyChange={setPanelDirty}
+              onDraftChange={persistPricingData}
               pluginVariants={
                 pricingConfig.data?.entries.find(
                   (entry) => entry.model_name === editData?.name
@@ -921,8 +959,6 @@ const ModelRatioVisualEditorComponent = forwardRef<
                   (entry) => entry.model_name === editData?.name
                 )?.usage_schema
               }
-              onSave={onSave}
-              isSaving={isSaving}
               className='h-full min-h-0'
             />
           ) : (
@@ -959,10 +995,11 @@ const ModelRatioVisualEditorComponent = forwardRef<
         <ModelPricingSheet
           ref={editorPanelRef}
           open={sheetOpen}
-          onOpenChange={setSheetOpen}
+          onOpenChange={(open) => void handleSheetOpenChange(open)}
           editData={editData}
           scrollHeader={scrollHeader}
           onDirtyChange={setPanelDirty}
+          onDraftChange={persistPricingData}
           pluginVariants={
             pricingConfig.data?.entries.find(
               (entry) => entry.model_name === editData?.name
