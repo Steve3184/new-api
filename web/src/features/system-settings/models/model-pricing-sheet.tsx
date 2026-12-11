@@ -119,6 +119,8 @@ type ModelPricingSheetProps = {
   usageSchema?: BillingUsageSchema
   pluginVariants?: ModelPricingPluginVariant[]
   onDirtyChange?: (dirty: boolean) => void
+  /** Receives each valid edit of an existing model as soon as it is made. */
+  onDraftChange?: (data: ModelRatioData) => void
   scrollHeader?: ReactNode
 }
 
@@ -149,6 +151,7 @@ export const ModelPricingSheet = forwardRef<
     usageSchema,
     pluginVariants,
     onDirtyChange,
+    onDraftChange,
     scrollHeader,
   },
   ref
@@ -173,6 +176,7 @@ export const ModelPricingSheet = forwardRef<
           usageSchema={usageSchema}
           pluginVariants={pluginVariants}
           onDirtyChange={onDirtyChange}
+          onDraftChange={onDraftChange}
           scrollHeader={scrollHeader}
           onSave={onSave}
           isSaving={isSaving}
@@ -195,6 +199,7 @@ export const ModelPricingEditorPanel = forwardRef<
     usageSchema,
     pluginVariants,
     onDirtyChange,
+    onDraftChange,
     embedded = false,
     scrollHeader,
   },
@@ -231,6 +236,18 @@ export const ModelPricingEditorPanel = forwardRef<
     string | null
   >(null)
   const autoSwitchedForRef = useRef<string | null>(null)
+  // The model the editor switched to expression pricing by itself, which is
+  // not an edit of the user's.
+  const [autoExpressionModel, setAutoExpressionModel] = useState<string | null>(
+    null
+  )
+  // The editData the editor state was last loaded from. Until the load effect
+  // runs for new editData, the state still belongs to the previous one.
+  const [loadedEditData, setLoadedEditData] = useState<
+    ModelRatioData | null | undefined
+  >(undefined)
+  // The last edit handed to onDraftChange, so each is reported once.
+  const stagedDraftRef = useRef('')
   const isEditMode = !!editData
   let initialPricingMode: PricingMode = 'per-token'
   if (editData?.billingMode === 'tiered_expr') {
@@ -371,6 +388,9 @@ export const ModelPricingEditorPanel = forwardRef<
     setLaneEnabled(nextLaneState.enabled)
     setEditorReloadToken((token) => token + 1)
     autoSwitchedForRef.current = null
+    setAutoExpressionModel(null)
+    stagedDraftRef.current = ''
+    setLoadedEditData(editData)
   }, [editData, form, initialPricingMode, initialBillingExpr])
 
   useEffect(() => {
@@ -384,27 +404,28 @@ export const ModelPricingEditorPanel = forwardRef<
 
     setPricingMode('tiered_expr')
     autoSwitchedForRef.current = editData.name
+    setAutoExpressionModel(editData.name)
   }, [editData, taskUsageSchema])
 
+  const isLoaded = loadedEditData === editData
+  const hasOtherEdits =
+    form.formState.isDirty ||
+    billingExpr !== initialBillingExpr ||
+    requestRuleExpr !== (editData?.requestRuleExpr ?? '') ||
+    !pluginExpressionsEqual(pluginExpressions, editData?.pluginBillingExpr)
+  // The automatic switch to expression pricing still counts here, so saving
+  // keeps the suggested expression of an unpriced task model.
+  const isDraftDirty =
+    isLoaded && (hasOtherEdits || pricingMode !== initialPricingMode)
+  const loadedPricingMode =
+    autoExpressionModel !== null && autoExpressionModel === editData?.name
+      ? 'tiered_expr'
+      : initialPricingMode
+  const hasUserEdits =
+    isLoaded && (hasOtherEdits || pricingMode !== loadedPricingMode)
   useEffect(() => {
-    onDirtyChange?.(
-      form.formState.isDirty ||
-        pricingMode !== initialPricingMode ||
-        billingExpr !== initialBillingExpr ||
-        requestRuleExpr !== (editData?.requestRuleExpr ?? '') ||
-        !pluginExpressionsEqual(pluginExpressions, editData?.pluginBillingExpr)
-    )
-  }, [
-    onDirtyChange,
-    form.formState.isDirty,
-    pricingMode,
-    billingExpr,
-    requestRuleExpr,
-    editData,
-    initialPricingMode,
-    initialBillingExpr,
-    pluginExpressions,
-  ])
+    onDirtyChange?.(isDraftDirty)
+  }, [onDirtyChange, isDraftDirty])
 
   const setFormValue = (field: keyof ModelPricingFormValues, value: string) => {
     form.setValue(field, value, {
@@ -606,7 +627,11 @@ export const ModelPricingEditorPanel = forwardRef<
     return nextWarnings
   }, [editData, laneEnabled, lanePrices, pricingMode, promptPrice, t])
 
-  const validatePricingValues = useCallback(() => {
+  // The first rule across price fields that the current prices break.
+  const findPricingValueIssue = useCallback((): {
+    field: 'ratio' | 'audioRatio'
+    message: string
+  } | null => {
     if (
       pricingMode === 'per-token' &&
       ((toNumberOrNull(promptPrice) === 0 &&
@@ -618,12 +643,12 @@ export const ModelPricingEditorPanel = forwardRef<
           laneEnabled.audioOutput &&
           (toNumberOrNull(lanePrices.audioOutput) ?? 0) > 0))
     ) {
-      form.setError('ratio', {
+      return {
+        field: 'ratio',
         message: t(
           'Use expression pricing when a dependent price is non-zero and its base price is zero.'
         ),
-      })
-      return false
+      }
     }
     if (
       pricingMode === 'per-token' &&
@@ -632,10 +657,10 @@ export const ModelPricingEditorPanel = forwardRef<
         ({ key }) => laneEnabled[key] && hasValue(lanePrices[key])
       )
     ) {
-      form.setError('ratio', {
+      return {
+        field: 'ratio',
         message: t('Input price is required before saving dependent prices.'),
-      })
-      return false
+      }
     }
 
     if (
@@ -643,14 +668,20 @@ export const ModelPricingEditorPanel = forwardRef<
       laneEnabled.audioOutput &&
       !hasValue(lanePrices.audioInput)
     ) {
-      form.setError('audioRatio', {
+      return {
+        field: 'audioRatio',
         message: t('Audio output price requires an audio input price.'),
-      })
-      return false
+      }
     }
 
-    return true
-  }, [form, laneEnabled, lanePrices, pricingMode, promptPrice, t])
+    return null
+  }, [laneEnabled, lanePrices, pricingMode, promptPrice, t])
+
+  const validatePricingValues = useCallback(() => {
+    const issue = findPricingValueIssue()
+    if (issue) form.setError(issue.field, { message: issue.message })
+    return !issue
+  }, [form, findPricingValueIssue])
 
   const buildSubmitData = useCallback(
     (values: ModelPricingFormValues) => {
@@ -712,6 +743,29 @@ export const ModelPricingEditorPanel = forwardRef<
     }),
     [form, validatePricingValues, buildSubmitData]
   )
+
+  // An existing model hands each valid edit of the user's over at once, so
+  // the page draft follows the editor and opening another model keeps it. A
+  // new model waits for its name to be committed, and an invalid edit is not
+  // handed over.
+  const liveDraftKey =
+    onDraftChange && isEditMode && hasUserEdits
+      ? JSON.stringify(buildSubmitData(watchedValues))
+      : ''
+  useEffect(() => {
+    if (!onDraftChange || !liveDraftKey) return
+    if (liveDraftKey === stagedDraftRef.current) return
+    const formElement = formElementRef.current
+    if (formElement?.querySelector('[data-billing-invalid="true"]')) return
+    const amounts = formElement?.querySelectorAll<HTMLInputElement>(
+      'input[data-pricing-amount]'
+    )
+    if (amounts && [...amounts].some((input) => !input.checkValidity())) return
+    if (!createModelPricingSchema(t).safeParse(form.getValues()).success) return
+    if (findPricingValueIssue()) return
+    stagedDraftRef.current = liveDraftKey
+    onDraftChange(JSON.parse(liveDraftKey) as ModelRatioData)
+  }, [form, liveDraftKey, onDraftChange, findPricingValueIssue, t])
 
   const configureOrdinaryPricing = () => {
     const inheritedExpression = combineBillingExpr(

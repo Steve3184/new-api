@@ -125,7 +125,7 @@ async function renderForm(
   return { onSave }
 }
 
-// The editor panel has its own Save; the page action bar's sits outside it.
+// The page action bar holds the only Save; the editor stages into it.
 const topBar = () => {
   const save = screen
     .getAllByRole('button', { name: /Save model prices/ })
@@ -262,6 +262,64 @@ it('enables save for an edit still open in the editor and confirms it', async ()
   })
   expect(within(dialog).getByRole('row', { name: /gpt-image-2/ })).toBeVisible()
   expect(onSave).not.toHaveBeenCalled()
+})
+
+it('stages an edit at once and keeps it when another model is opened', async () => {
+  const user = userEvent.setup()
+  const { onSave } = await renderForm()
+  expect(
+    screen.getAllByRole('button', { name: /Save model prices/ })
+  ).toHaveLength(1)
+
+  await user.click(screen.getByText('gpt-image-2'))
+  const price = await screen.findByRole('textbox', { name: 'Fixed price' })
+  await user.clear(price)
+  await user.type(price, '0.05')
+
+  await waitFor(() => expect(saveButton()).toHaveTextContent('1'))
+  const row = screen.getByRole('row', { name: /gpt-image-2/ })
+  expect(within(row).getByText('Modified')).toBeVisible()
+
+  await user.click(screen.getByText('deepseek-v4'))
+  await waitFor(() =>
+    expect(screen.getByRole('textbox', { name: 'Model name' })).toHaveValue(
+      'deepseek-v4'
+    )
+  )
+  await user.click(screen.getByText('gpt-image-2'))
+  expect(
+    await screen.findByRole('textbox', { name: 'Fixed price' })
+  ).toHaveValue('0.05')
+
+  await user.click(saveButton())
+  const dialog = await screen.findByRole('alertdialog', {
+    name: 'Confirm price changes',
+  })
+  await user.click(
+    within(dialog).getByRole('button', { name: 'Confirm and save' })
+  )
+  await waitFor(() => expect(onSave).toHaveBeenCalledOnce())
+  expect(JSON.parse(onSave.mock.calls[0][0].ModelPrice)).toEqual({
+    'gpt-image-2': 0.05,
+  })
+})
+
+it('keeps an invalid edit open with its error instead of opening another model', async () => {
+  const user = userEvent.setup()
+  await renderForm()
+
+  await user.click(screen.getByText('deepseek-v4'))
+  await user.clear(await screen.findByRole('textbox', { name: 'Input price' }))
+  await user.click(screen.getByText('gpt-image-2'))
+
+  expect(
+    await screen.findByText(
+      'Input price is required before saving dependent prices.'
+    )
+  ).toBeVisible()
+  expect(screen.getByRole('textbox', { name: 'Model name' })).toHaveValue(
+    'deepseek-v4'
+  )
 })
 
 it('resets the draft to the saved prices when changes are discarded', async () => {
