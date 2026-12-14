@@ -169,8 +169,6 @@ export function useDegradationChecks(channelId: number) {
     for (const controller of controllers.current.values()) controller.abort()
   }, [])
 
-  const reset = useCallback(() => setChecks({}), [])
-
   const isChecking = Object.values(checks).some(
     (check) => check.status === 'checking'
   )
@@ -183,6 +181,5 @@ export function useDegradationChecks(channelId: number) {
     runBatch,
     cancel,
     stopAll,
-    reset,
   }
 }
