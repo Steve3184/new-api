@@ -180,8 +180,12 @@ func UserCheckin(userId int) (*Checkin, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Only a wallet award can lift the balance back above the reminder line.
 	if setting.DeductibleGroups == "" {
-		go func() { _ = cacheIncrUserQuota(userId, int64(checkin.QuotaAwarded)) }()
+		go func() {
+			_ = cacheIncrUserQuota(userId, int64(checkin.QuotaAwarded))
+			rearmWalletQuotaReminderIfRecovered(userId)
+		}()
 	}
 	return checkin, nil
 }

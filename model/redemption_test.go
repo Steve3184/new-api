@@ -1,6 +1,7 @@
 package model
 
 import (
+	"errors"
 	"sync"
 	"testing"
 
@@ -147,6 +148,23 @@ func setupRedeemFixture(t *testing.T, quota int) (userId int, key string) {
 	}
 	require.NoError(t, DB.Create(redemption).Error)
 	return user.Id, key
+}
+
+func TestRedemptionRetriesOnlyLockedDatabaseErrors(t *testing.T) {
+	// Driver errors reach callers wrapped with a public text; the retry check
+	// reads the driver's.
+	for _, tc := range []struct {
+		err   error
+		retry bool
+	}{
+		{protectDatabaseError(errors.New("database is locked (5) (SQLITE_BUSY)")), true},
+		{protectDatabaseError(errors.New("database table is locked")), true},
+		{protectDatabaseError(errors.New("UNIQUE constraint failed: redemptions.key")), false},
+		{ErrRedeemFailed, false},
+		{nil, false},
+	} {
+		assert.Equal(t, tc.retry, isRetryableRedemptionError(tc.err), "%v", tc.err)
+	}
 }
 
 func TestRedeemCreditsQuotaExactlyOnce(t *testing.T) {

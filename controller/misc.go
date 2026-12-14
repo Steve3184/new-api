@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -9,7 +10,6 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
-	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/oauth"
@@ -22,6 +22,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/system_setting"
 
 	"github.com/gin-gonic/gin"
+	"golang.org/x/sync/semaphore"
 )
 
 func TestStatus(c *gin.Context) {
@@ -285,97 +286,121 @@ func GetHomePageContent(c *gin.Context) {
 	return
 }
 
-func SendEmailVerification(c *gin.Context) {
-	email := model.NormalizeEmail(c.Query("email"))
-	if err := common.Validate.Var(email, "required,email"); err != nil {
-		common.ApiErrorT(c, "Invalid parameters")
-		return
-	}
-	parts := strings.Split(email, "@")
-	if len(parts) != 2 {
-		c.JSON(http.StatusOK, gin.H{
-			"success": false,
-			"message": "无效的邮箱地址",
-		})
-		return
-	}
-	localPart := parts[0]
-	domainPart := parts[1]
-	if common.EmailDomainRestrictionEnabled {
-		allowed := false
-		for _, domain := range common.EmailDomainWhitelist {
-			if domainPart == domain {
-				allowed = true
-				break
-			}
-		}
-		if !allowed {
-			c.JSON(http.StatusOK, gin.H{
-				"success": false,
-				"message": "The administrator has enabled the email domain name whitelist, and your email address is not allowed due to special symbols or it's not in the whitelist.",
-			})
-			return
-		}
-	}
-	if common.EmailAliasRestrictionEnabled {
-		containsSpecialSymbols := strings.Contains(localPart, "+") || strings.Contains(localPart, ".")
-		if containsSpecialSymbols {
-			c.JSON(http.StatusOK, gin.H{
-				"success": false,
-				"message": "管理员已启用邮箱地址别名限制，您的邮箱地址由于包含特殊符号而被拒绝。",
-			})
-			return
-		}
-	}
+// Limit anonymous email work independently of the per-IP request limits.
+const maxAccountEmails = 32
 
-	if model.IsEmailAlreadyTaken(email) {
-		common.ApiErrorT(c, "Email address is already in use")
+var accountEmailSlots = semaphore.NewWeighted(maxAccountEmails)
+
+// WaitForAccountEmails drains accepted work after HTTP shutdown, before the DB closes.
+func WaitForAccountEmails(ctx context.Context) error {
+	if err := accountEmailSlots.Acquire(ctx, maxAccountEmails); err != nil {
+		return err
+	}
+	accountEmailSlots.Release(maxAccountEmails)
+	return nil
+}
+
+// Keep both the account lookup and provider latency out of the HTTP response.
+// Never pass a pooled Gin context or the original request to the worker.
+func dispatchAccountEmail(c *gin.Context, email string, deliver func(email, lang, requestID string)) {
+	lang, requestID := i18n.StatedLang(c), c.GetString(common.RequestIdKey)
+	if !accountEmailSlots.TryAcquire(1) {
+		common.ApiErrorStatus(c, http.StatusServiceUnavailable, common.NewMessage("Please try again later."))
+		return
+	}
+	go func() {
+		defer accountEmailSlots.Release(1)
+		defer func() {
+			if recover() != nil {
+				common.SysError(common.LogText("Account email worker panicked (request %s)", requestID))
+			}
+		}()
+		deliver(email, lang, requestID)
+	}()
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": ""})
+}
+
+func SendEmailVerification(c *gin.Context) {
+	requireEmail, err := passwordRegistrationPolicy()
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if !requireEmail {
+		common.ApiErrorT(c, "Email verification for registration is disabled")
+		return
+	}
+	email, err := service.ValidateAccountEmail(c.Query("email"))
+	if err != nil {
+		writeSecurityOperationError(c, err)
+		return
+	}
+	dispatchAccountEmail(c, email, deliverRegistrationEmail)
+}
+
+func deliverRegistrationEmail(email, lang, requestID string) {
+	count, err := model.CountUsersByEmail(email)
+	if err != nil {
+		common.SysError(common.LogText("Registration email lookup failed (request %s)", requestID))
+		return
+	}
+	if count > 0 {
+		return
+	}
+	// Registration may have closed while the lookup was in flight.
+	if requireEmail, err := passwordRegistrationPolicy(); err != nil || !requireEmail {
 		return
 	}
 	code := common.GenerateVerificationCode(6)
 	common.RegisterVerificationCodeWithKey(email, code, common.EmailVerificationPurpose)
-	if err := service.SendVerificationEmail(i18n.StatedLang(c), email, code); err != nil {
-		common.DeleteKey(email, common.EmailVerificationPurpose)
-		common.ApiError(c, err)
-		return
+	if err := service.SendVerificationEmail(lang, email, code); err != nil {
+		// A later delivery may already have replaced this code.
+		common.ConsumeCodeWithKey(email, code, common.EmailVerificationPurpose)
+		common.SysError(common.LogText("Registration email delivery failed (request %s, error %T)", requestID, err))
 	}
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
-	})
-	return
 }
 
 func SendPasswordResetEmail(c *gin.Context) {
+	if !requirePasswordLogin(c) {
+		return
+	}
 	email := model.NormalizeEmail(c.Query("email"))
 	if err := common.Validate.Var(email, "required,email"); err != nil {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
-	if user, err := model.GetUniqueUserByEmail(email); err == nil {
-		storedEmail := model.NormalizeEmail(user.Email)
-		if storedEmail != "" && storedEmail == email {
-			code := common.GenerateVerificationCode(0)
-			common.RegisterVerificationCodeWithKey(storedEmail, code, common.PasswordResetPurpose)
-			link := strings.TrimRight(system_setting.ServerAddress, "/") + "/user/reset?" + url.Values{"email": {storedEmail}, "token": {code}}.Encode()
-			lang := user.GetSetting().Language
-			if lang == "" {
-				lang = i18n.StatedLang(c)
-			}
-			// Keep the mailbox spelling on file for delivery, including legacy mixed-case local parts.
-			if err := service.SendPasswordResetEmail(lang, strings.TrimSpace(user.Email), link); err != nil {
-				// A newer delivery may already have replaced this code.
-				common.ConsumeCodeWithKey(storedEmail, code, common.PasswordResetPurpose)
-				logger.LogError(c.Request.Context(), common.LogText("failed to send password reset email to %s: %s", storedEmail, err.Error()))
-			}
+	dispatchAccountEmail(c, email, deliverPasswordResetEmail)
+}
+
+func deliverPasswordResetEmail(email, lang, requestID string) {
+	user, err := model.GetUniqueUserByEmail(email)
+	if err != nil {
+		if !errors.Is(err, model.ErrEmailNotFound) {
+			common.SysError(common.LogText("Password reset email lookup failed (request %s)", requestID))
 		}
-	} else if err != nil && !errors.Is(err, model.ErrEmailNotFound) {
-		logger.LogWarn(c.Request.Context(), common.LogText("skip password reset email for %s: %s", email, err.Error()))
+		return
 	}
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
-	})
+	storedEmail := model.NormalizeEmail(user.Email)
+	if storedEmail == "" || storedEmail != email {
+		return
+	}
+	common.OptionMapRWMutex.RLock()
+	enabled, serverAddress := common.PasswordLoginEnabled, system_setting.ServerAddress
+	common.OptionMapRWMutex.RUnlock()
+	if !enabled {
+		return
+	}
+	if preferred := user.GetSetting().Language; preferred != "" {
+		lang = preferred
+	}
+	code := common.GenerateVerificationCode(0)
+	link := strings.TrimRight(serverAddress, "/") + "/user/reset?" + url.Values{"email": {storedEmail}, "token": {code}}.Encode()
+	common.RegisterVerificationCodeWithKey(storedEmail, code, common.PasswordResetPurpose)
+	// Keep the mailbox spelling on file for delivery, including legacy mixed-case local parts.
+	if err := service.SendPasswordResetEmail(lang, strings.TrimSpace(user.Email), link); err != nil {
+		common.ConsumeCodeWithKey(storedEmail, code, common.PasswordResetPurpose)
+		common.SysError(common.LogText("Password reset email delivery failed (request %s, error %T)", requestID, err))
+	}
 }
 
 type PasswordResetRequest struct {
@@ -384,6 +409,9 @@ type PasswordResetRequest struct {
 }
 
 func ResetPassword(c *gin.Context) {
+	if !requirePasswordLogin(c) {
+		return
+	}
 	var req PasswordResetRequest
 	err := common.DecodeJson(c.Request.Body, &req)
 	if err != nil {

@@ -44,6 +44,7 @@ import { Label } from '@/components/ui/label'
 import { login, wechatLoginByCode } from '@/features/auth/api'
 import { getBannedLoginResponse } from '@/features/auth/components/banned-login-response'
 import { BannedUserDialog } from '@/features/auth/components/banned-user-dialog'
+import { CaptchaIssueAlert } from '@/features/auth/components/captcha-issue-alert'
 import { LegalConsent } from '@/features/auth/components/legal-consent'
 import { OAuthProviders } from '@/features/auth/components/oauth-providers'
 import { loginFormSchema } from '@/features/auth/constants'
@@ -101,6 +102,8 @@ export function UserAuthForm({
       status?.data?.password_login_encryption_enabled ??
       false) === true
   const {
+    captchaType,
+    captchaIssue,
     isCaptchaEnabled,
     isTurnstileEnabled,
     isHCaptchaEnabled,
@@ -175,7 +178,7 @@ export function UserAuthForm({
       return
     }
 
-    if (!validateCaptcha()) return
+    if (captchaIssue || !validateCaptcha()) return
 
     const captchaPayload: {
       turnstile?: string
@@ -453,13 +456,14 @@ export function UserAuthForm({
             <Button
               type='submit'
               className='mt-2 w-full justify-center gap-2'
-              disabled={isLoading}
+              disabled={isLoading || Boolean(captchaIssue)}
             >
               {isLoading ? <Loader2 className='animate-spin' /> : <LogIn />}
               {t('Sign in')}
             </Button>
 
             {/* Captcha */}
+            <CaptchaIssueAlert issue={captchaIssue} type={captchaType} />
             {isTurnstileEnabled && (
               <div className='mt-2'>
                 <Turnstile

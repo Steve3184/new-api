@@ -33,6 +33,7 @@ import {
   PasswordStrength,
 } from '@/components/password-strength'
 import { Turnstile } from '@/components/turnstile'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
   Form,
@@ -45,6 +46,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { register, wechatLoginByCode } from '@/features/auth/api'
+import { CaptchaIssueAlert } from '@/features/auth/components/captcha-issue-alert'
 import { LegalConsent } from '@/features/auth/components/legal-consent'
 import { OAuthProviders } from '@/features/auth/components/oauth-providers'
 import { registerFormSchema } from '@/features/auth/constants'
@@ -77,6 +79,8 @@ export function SignUpForm({
 
   const { status } = useStatus()
   const {
+    captchaType,
+    captchaIssue,
     isCaptchaEnabled,
     isTurnstileEnabled,
     isHCaptchaEnabled,
@@ -117,7 +121,14 @@ export function SignUpForm({
   })
 
   const emailValue = form.watch('email')
-  const emailVerificationRequired = !!status?.email_verification
+  const registrationEnabled =
+    status?.register_enabled ?? status?.data?.register_enabled ?? true
+  const passwordRegisterEnabled =
+    status?.password_register_enabled ??
+    status?.data?.password_register_enabled ??
+    true
+  const emailVerificationRequired =
+    status?.email_verification ?? status?.data?.email_verification ?? false
   const hasUserAgreement = Boolean(status?.user_agreement_enabled)
   const hasPrivacyPolicy = Boolean(status?.privacy_policy_enabled)
   const requiresLegalConsent = hasUserAgreement || hasPrivacyPolicy
@@ -127,7 +138,7 @@ export function SignUpForm({
     true
   const hasWeChatLogin = Boolean(status?.wechat_login)
   const captchaReadyForEmailVerification =
-    !isCaptchaEnabled || Boolean(captchaToken)
+    !captchaIssue && (!isCaptchaEnabled || Boolean(captchaToken))
   const captchaReadyForRegistration =
     emailVerificationRequired || captchaReadyForEmailVerification
 
@@ -161,6 +172,14 @@ export function SignUpForm({
   }, [])
 
   async function onSubmit(data: z.infer<typeof registerFormSchema>) {
+    if (
+      !registrationEnabled ||
+      !passwordRegisterEnabled ||
+      isSendingCode ||
+      isLoading
+    ) {
+      return
+    }
     if (requiresLegalConsent && !agreedToLegal) {
       toast.error(legalConsentErrorMessage)
       return
@@ -178,7 +197,9 @@ export function SignUpForm({
       }
     }
 
-    if (!emailVerificationRequired && !validateCaptcha()) return
+    if (!emailVerificationRequired && (captchaIssue || !validateCaptcha())) {
+      return
+    }
 
     setIsLoading(true)
     try {
@@ -214,14 +235,21 @@ export function SignUpForm({
       // Errors are handled by global interceptor
     } finally {
       setIsLoading(false)
+      if (!emailVerificationRequired && isCaptchaEnabled) refreshCaptcha()
     }
   }
 
+  // Captcha tokens are single use: the server spends one on every request it
+  // checks, whatever the outcome, so the next attempt needs a new widget.
+  const refreshCaptcha = () => {
+    setCaptchaToken('')
+    setCaptchaWidgetKey((current) => current + 1)
+  }
+
   async function handleSendVerificationCode() {
-    if (await sendCode(emailValue || '')) {
-      setCaptchaToken('')
-      setCaptchaWidgetKey((current) => current + 1)
-    }
+    const spendsCaptcha = isCaptchaEnabled && Boolean(captchaToken)
+    await sendCode(emailValue || '')
+    if (spendsCaptcha) refreshCaptcha()
   }
 
   const handleOpenWeChatDialog = () => {
@@ -266,6 +294,16 @@ export function SignUpForm({
     }
   }
 
+  if (!registrationEnabled) {
+    return (
+      <Alert>
+        <AlertDescription>
+          {t('New user registration has been disabled by administrator')}
+        </AlertDescription>
+      </Alert>
+    )
+  }
+
   let verificationCodeAction: ReactNode = t('Send code')
   if (isActive) {
     verificationCodeAction = t('Resend ({{seconds}}s)', {
@@ -275,23 +313,12 @@ export function SignUpForm({
     verificationCodeAction = <Loader2 className='h-4 w-4 animate-spin' />
   }
 
-  return (
-    <Form {...form}>
-      <form
-        onSubmit={form.handleSubmit(onSubmit)}
-        className={cn('grid gap-4', className)}
-        {...props}
-      >
-        {oauthRegisterEnabled && (
-          <OAuthProviders
-            status={status}
-            showBindRewards
-            disabled={isLoading || (requiresLegalConsent && !agreedToLegal)}
-            onWeChatLogin={hasWeChatLogin ? handleOpenWeChatDialog : undefined}
-            isWeChatLoading={isWeChatSubmitting}
-          />
-        )}
-
+  // The server refuses password registration while it is disabled, so the
+  // form only offers the third-party providers then.
+  let passwordFields: ReactNode
+  if (passwordRegisterEnabled) {
+    passwordFields = (
+      <>
         {/* Username Field */}
         <FormField
           control={form.control}
@@ -417,12 +444,14 @@ export function SignUpForm({
         )}
 
         {/* Captcha */}
+        <CaptchaIssueAlert issue={captchaIssue} type={captchaType} />
         {isTurnstileEnabled && (
           <div className='mt-2'>
             <Turnstile
               key={captchaWidgetKey}
               siteKey={turnstileSiteKey}
               onVerify={setCaptchaToken}
+              onExpire={() => setCaptchaToken('')}
             />
           </div>
         )}
@@ -447,7 +476,38 @@ export function SignUpForm({
             />
           </div>
         )}
+      </>
+    )
+  } else {
+    passwordFields = (
+      <Alert>
+        <AlertDescription>
+          {t(
+            'Password registration has been disabled by administrator, please use third-party account verification'
+          )}
+        </AlertDescription>
+      </Alert>
+    )
+  }
 
+  return (
+    <Form {...form}>
+      <form
+        onSubmit={form.handleSubmit(onSubmit)}
+        className={cn('grid gap-4', className)}
+        {...props}
+      >
+        {oauthRegisterEnabled && (
+          <OAuthProviders
+            status={status}
+            showBindRewards
+            disabled={isLoading || (requiresLegalConsent && !agreedToLegal)}
+            onWeChatLogin={hasWeChatLogin ? handleOpenWeChatDialog : undefined}
+            isWeChatLoading={isWeChatSubmitting}
+          />
+        )}
+
+        {passwordFields}
         <LegalConsent
           status={status}
           checked={agreedToLegal}
@@ -455,19 +515,21 @@ export function SignUpForm({
           className='mt-1'
         />
 
-        {/* Submit Button */}
-        <Button
-          type='submit'
-          className='mt-2 w-full justify-center gap-2'
-          disabled={
-            isLoading ||
-            (requiresLegalConsent && !agreedToLegal) ||
-            !captchaReadyForRegistration
-          }
-        >
-          {isLoading ? <Loader2 className='h-4 w-4 animate-spin' /> : null}
-          {t('Create account')}
-        </Button>
+        {passwordRegisterEnabled && (
+          <Button
+            type='submit'
+            className='mt-2 w-full justify-center gap-2'
+            disabled={
+              isLoading ||
+              isSendingCode ||
+              (requiresLegalConsent && !agreedToLegal) ||
+              !captchaReadyForRegistration
+            }
+          >
+            {isLoading ? <Loader2 className='h-4 w-4 animate-spin' /> : null}
+            {t('Create account')}
+          </Button>
+        )}
       </form>
 
       {hasWeChatLogin && (

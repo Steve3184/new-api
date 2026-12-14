@@ -39,10 +39,11 @@ func quotaDisplayAmount(quota int) float64 {
 	}
 }
 
+// writeOpenAIError hides network and database details of err from the client.
 func writeOpenAIError(c *gin.Context, errorType string, err error) {
 	c.JSON(200, gin.H{
 		"error": types.OpenAIError{
-			Message: err.Error(),
+			Message: common.PublicError(err).Error(),
 			Type:    errorType,
 		},
 	})

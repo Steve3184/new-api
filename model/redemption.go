@@ -304,7 +304,7 @@ func isRetryableRedemptionError(err error) bool {
 	if err == nil {
 		return false
 	}
-	errText := strings.ToLower(err.Error())
+	errText := strings.ToLower(databaseCauseText(err))
 	return strings.Contains(errText, "database is locked") ||
 		strings.Contains(errText, "database table is locked")
 }

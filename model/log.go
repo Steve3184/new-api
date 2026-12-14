@@ -176,7 +176,7 @@ func assignDisplayLogIds(logs []*Log, startIdx int) {
 func formatUserLogs(logs []*Log, startIdx int) {
 	for i := range logs {
 		logs[i].ChannelName = ""
-		logs[i].Other = formatLogOtherJSON(logs[i].Other, logOtherVisibilityUser)
+		logs[i].formatForViewer(logOtherVisibilityUser)
 	}
 	assignDisplayLogIds(logs, startIdx)
 }
@@ -186,7 +186,7 @@ func formatUserLogs(logs []*Log, startIdx int) {
 func FormatAdminLogs(logs []*Log) {
 	for i := range logs {
 		restoreOriginalErrorContent(logs[i])
-		logs[i].Other = formatLogOtherJSON(logs[i].Other, logOtherVisibilityAdmin)
+		logs[i].formatForViewer(logOtherVisibilityAdmin)
 	}
 }
 
@@ -195,8 +195,17 @@ func FormatAdminLogs(logs []*Log) {
 func FormatRootLogs(logs []*Log) {
 	for i := range logs {
 		restoreOriginalErrorContent(logs[i])
-		logs[i].Other = formatLogOtherJSON(logs[i].Other, logOtherVisibilityRoot)
+		logs[i].formatForViewer(logOtherVisibilityRoot)
 	}
+}
+
+// formatForViewer projects a stored log for its viewer: metadata by
+// visibility, and network details in error text replaced.
+func (log *Log) formatForViewer(visibility logOtherVisibility) {
+	if log.Type == LogTypeError || log.Type == LogTypeRefund {
+		log.Content = common.PublicErrorText(log.Content)
+	}
+	log.Other = common.PublicErrorFieldsJSON(formatLogOtherJSON(log.Other, visibility))
 }
 
 func restoreOriginalErrorContent(log *Log) {
@@ -695,11 +704,7 @@ func WriteLogsCSV(writer io.Writer, userId int, logType int, startTimestamp int6
 		if !selfView && visibility != logOtherVisibilityUser {
 			restoreOriginalErrorContent(&entry)
 		}
-		if selfView {
-			entry.Other = formatLogOtherJSON(entry.Other, logOtherVisibilityUser)
-		} else {
-			entry.Other = formatLogOtherJSON(entry.Other, visibility)
-		}
+		entry.formatForViewer(visibility)
 		record := []string{
 			strconv.Itoa(entry.Id), strconv.FormatInt(entry.CreatedAt, 10), strconv.Itoa(entry.Type),
 			strconv.Itoa(entry.UserId), entry.Username, entry.TokenName, entry.ModelName,
@@ -886,7 +891,7 @@ func StreamAllLogs(ctx context.Context, filter LogFilter, role int, fn func(*Log
 			}
 			log.ChannelName = name
 		}
-		log.Other = formatLogOtherJSON(log.Other, visibility)
+		log.formatForViewer(visibility)
 		return fn(log)
 	})
 }
@@ -906,7 +911,7 @@ func StreamUserLogs(ctx context.Context, userId int, filter LogFilter, fn func(*
 		log.ChannelName = ""
 		log.ChannelId = 0
 		log.UpstreamRequestId = ""
-		log.Other = formatLogOtherJSON(log.Other, logOtherVisibilityUser)
+		log.formatForViewer(logOtherVisibilityUser)
 		return fn(log)
 	})
 }
@@ -929,7 +934,10 @@ func streamLogs(tx *gorm.DB, order string, fn func(*Log) error) error {
 			return err
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return reportDirectDatabaseError(tx, err)
+	}
+	return nil
 }
 
 type Stat struct {

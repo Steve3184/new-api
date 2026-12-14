@@ -657,7 +657,7 @@ func TaskToOpenAIAudioSpeech(task *model.Task) ([]byte, error) {
 	case model.TaskStatusFailure:
 		response.Status = "failed"
 		response.Progress = 100
-		response.Error = &kitdto.AudioSpeechTaskError{Code: "generation_failed", Message: task.FailReason}
+		response.Error = &kitdto.AudioSpeechTaskError{Code: "generation_failed", Message: task.PublicFailReason()}
 	}
 	return common.Marshal(response)
 }
@@ -887,7 +887,7 @@ func TaskModel2Dto(task *model.Task) *dto.TaskDto {
 		Quota:      task.Quota,
 		Action:     constant.NormalizeTaskAction(task.Action),
 		Status:     string(task.Status),
-		FailReason: task.FailReason,
+		FailReason: task.PublicFailReason(),
 		ResultURL:  task.GetResultURL(),
 		SubmitTime: task.SubmitTime,
 		StartTime:  task.StartTime,
@@ -895,6 +895,6 @@ func TaskModel2Dto(task *model.Task) *dto.TaskDto {
 		Progress:   task.Progress,
 		Properties: task.Properties,
 		Username:   task.Username,
-		Data:       task.Data,
+		Data:       task.PublicData(),
 	}
 }

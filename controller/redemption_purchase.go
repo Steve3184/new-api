@@ -345,10 +345,7 @@ func requestRedemptionEpayPurchase(c *gin.Context, ctx *redemptionPurchaseContex
 }
 
 func requestRedemptionStripePurchase(c *gin.Context, ctx *redemptionPurchaseContext) {
-	reference := fmt.Sprintf("redemption-ref-%d-%d-%s", ctx.User.Id, time.Now().UnixMilli(), randstr.String(4))
-	referenceID := "ref_" + common.Sha1([]byte(reference))
-	payLink, err := genStripeAmountLink(
-		referenceID,
+	checkout, err := createStripeAmountSession(
 		ctx.User.StripeCustomer,
 		ctx.User.Email,
 		ctx.PayMoney,
@@ -357,16 +354,18 @@ func requestRedemptionStripePurchase(c *gin.Context, ctx *redemptionPurchaseCont
 		"",
 	)
 	if err != nil {
-		logger.LogError(c.Request.Context(), fmt.Sprintf("创建兑换码 Stripe 支付失败 user_id=%d trade_no=%s error=%q", ctx.User.Id, referenceID, err.Error()))
+		logger.LogError(c.Request.Context(), fmt.Sprintf("创建兑换码 Stripe 支付失败 user_id=%d error=%q", ctx.User.Id, err.Error()))
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "拉起支付失败"})
 		return
 	}
-	if err := newRedemptionTopUp(ctx, referenceID, model.PaymentProviderStripe, ctx.Total, ctx.PayMoney).Insert(); err != nil {
+	// The webhook finds the order by the Checkout Session it created.
+	tradeNo := stripeTradeNo(checkout.ID)
+	if err := newRedemptionTopUp(ctx, tradeNo, model.PaymentProviderStripe, ctx.Total, ctx.PayMoney).Insert(); err != nil {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "创建订单失败"})
 		return
 	}
-	_ = model.SaveTopUpPayURL(referenceID, payLink, time.Now().Unix()+23*60*60)
-	c.JSON(http.StatusOK, gin.H{"message": "success", "data": gin.H{"pay_link": payLink}})
+	_ = model.SaveTopUpPayURL(tradeNo, checkout.URL, time.Now().Unix()+23*60*60)
+	c.JSON(http.StatusOK, gin.H{"message": "success", "data": gin.H{"pay_link": checkout.URL}})
 }
 
 func requestRedemptionWaffoPurchase(c *gin.Context, ctx *redemptionPurchaseContext) {

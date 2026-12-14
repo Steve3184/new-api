@@ -85,7 +85,7 @@ func serveTaskPluginSpeechProtocol(c *gin.Context, pinned pluginruntime.PinnedEn
 		}
 	}
 	if task.Status == model.TaskStatusFailure {
-		reason := strings.TrimSpace(task.FailReason)
+		reason := strings.TrimSpace(task.PublicFailReason())
 		if reason == "" {
 			reason = "speech generation failed"
 		}

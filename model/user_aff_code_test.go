@@ -109,7 +109,8 @@ func TestAllocateUniqueAffCodeRetriesAfterUniqueConstraintConflict(t *testing.T)
 		}, func(tx *gorm.DB) error {
 			persistCalls++
 			if persistCalls == 1 {
-				return errors.New("UNIQUE constraint failed: users.aff_code")
+				// A driver error reaches callers wrapped with a public text.
+				return protectDatabaseError(errors.New("UNIQUE constraint failed: users.aff_code"))
 			}
 			return tx.Create(user).Error
 		})

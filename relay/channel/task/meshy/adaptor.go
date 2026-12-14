@@ -229,8 +229,8 @@ func (a *TaskAdaptor) ConvertToThreeD(task *model.Task) ([]byte, error) {
 	case model.TaskStatusFailure:
 		response.Status = "failed"
 		response.Data = nil
-		if task.FailReason != "" {
-			response.Error = &dto.ThreeDError{Code: "generation_failed", Message: task.FailReason}
+		if reason := task.PublicFailReason(); reason != "" {
+			response.Error = &dto.ThreeDError{Code: "generation_failed", Message: reason}
 		}
 	case model.TaskStatusInProgress:
 		response.Status = "in_progress"

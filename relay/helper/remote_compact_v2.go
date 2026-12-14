@@ -183,7 +183,7 @@ func EnableSimulatedRemoteCompactV2(c *gin.Context) {
 
 func interceptSimulatedRemoteCompactV2Stream(c *gin.Context, response dto.ResponsesStreamResponse, data string) (bool, error) {
 	handled, _, err := processSimulatedRemoteCompactV2Stream(c, response, data, func(resp dto.ResponsesStreamResponse, data string) error {
-		return writeResponsesChunkData(c, resp, data)
+		return writeStreamEvent(c, resp.Type, data)
 	})
 	return handled, err
 }
@@ -384,7 +384,7 @@ func writeSimulatedRemoteCompactV2Failure(c *gin.Context, state *simulatedRemote
 	if err != nil {
 		return err
 	}
-	return writeResponsesChunkData(c, dto.ResponsesStreamResponse{Type: "response.failed"}, data)
+	return writeStreamEvent(c, "response.failed", data)
 }
 
 func simulatedRemoteCompactV2FailureData(c *gin.Context, state *simulatedRemoteCompactV2Stream, message string) (string, error) {
