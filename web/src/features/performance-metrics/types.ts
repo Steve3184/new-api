@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { DegradationMethod } from '@/features/status-check/lib/degradation'
+
 export type PerformanceSummary = {
   avg_latency_ms: number
   success_rate: number
@@ -118,6 +120,7 @@ export type StatusDegradationCheck = {
 
 /** Configured model/effort row of a status group's degradation checks. */
 export type StatusDegradationModel = {
+  method?: DegradationMethod
   model: string
   effort: string
   /** Share of passed checks among judged checks; errors are excluded. */

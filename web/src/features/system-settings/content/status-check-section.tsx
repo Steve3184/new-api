@@ -25,18 +25,22 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Textarea } from '@/components/ui/textarea'
+import {
+  DEGRADATION_EFFORTS,
+  DEGRADATION_METHODS,
+  degradationConfig,
+  type DegradationModelConfig,
+} from '@/features/status-check/lib/degradation'
 
 import { SettingsForm } from '../components/settings-form-layout'
 import { SettingsPageFormActions } from '../components/settings-page-context'
 import { SettingsSection } from '../components/settings-section'
 import { useUpdateOption } from '../hooks/use-update-option'
 import {
-  DEGRADATION_EFFORTS,
   DEGRADATION_INTERVAL_MAX,
   DEGRADATION_INTERVAL_MIN,
   DEGRADATION_MAX_MODELS,
   type DegradationGroupConfig,
-  type DegradationModelConfig,
   defaultDegradationGroup,
 } from './status-check-degradation-options'
 import {
@@ -93,6 +97,7 @@ const statusCheckSchema = z.object({
         .array(
           z.object({
             model: z.string().min(1).max(255),
+            method: z.enum(DEGRADATION_METHODS).optional(),
             effort: z
               .string()
               .refine((effort) =>
@@ -181,10 +186,9 @@ function parseDegradationMode(value: string): DegradationModeConfig {
           Number.isInteger(candidate.interval_minutes)
             ? candidate.interval_minutes
             : defaultDegradationGroup.interval_minutes,
-        models: models.map((entry) => ({
-          model: entry.model,
-          effort: entry.effort ?? '',
-        })),
+        models: models.map((entry) =>
+          degradationConfig(entry.model, entry.method, entry.effort ?? '')
+        ),
       }
     }
     return { groups }

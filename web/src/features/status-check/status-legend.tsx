@@ -108,7 +108,7 @@ export function StatusLegend(props: {
       </div>
       {props.hasDegradation && (
         <div className={rowClassName}>
-          <span>{t('Model degradation check: expected answer 21')}</span>
+          <span>{t('Model degradation detection')}</span>
           {Object.values(DEGRADATION_STATUS).map((status) => (
             <span key={status.labelKey} className='flex items-center gap-1.5'>
               <span aria-hidden='true' className='flex h-3 w-1.5'>

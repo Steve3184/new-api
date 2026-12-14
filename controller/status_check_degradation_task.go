@@ -51,9 +51,7 @@ type statusCheckDegradationOutcome struct {
 	err       error
 }
 
-// runStatusCheckDegradationTask asks each configured group/model/effort the
-// candy question at most once per configured interval. All due checks run at
-// once, so a slow model does not make the others wait their turn.
+// All due checks run at once, so a slow model does not make the others wait.
 func runStatusCheckDegradationTask(ctx context.Context) (statusCheckDegradationTaskSummary, error) {
 	summary := statusCheckDegradationTaskSummary{}
 	config := perfmetrics.GetStatusCheckDegradationConfig()
@@ -78,7 +76,7 @@ func runStatusCheckDegradationTask(ctx context.Context) (statusCheckDegradationT
 	for _, group := range groups {
 		groupConfig, _ := config.EnabledGroup(group)
 		for _, entry := range groupConfig.Models {
-			key := model.StatusCheckDegradationKey{Group: group, Model: entry.Model, Effort: entry.Effort}
+			key := entry.Key(group)
 			if time.Now().Unix()-lastCheckedAt[key] < int64(groupConfig.IntervalMinutes)*60 {
 				summary.SkippedRecent++
 				continue
@@ -135,13 +133,13 @@ func runStatusCheckDegradationTask(ctx context.Context) (statusCheckDegradationT
 	return summary, nil
 }
 
-// checkStatusCheckDegradation asks one group/model/effort the candy question
-// and stores the result. A model no channel can serve is stored as a failed
-// check, which keeps the interval in force instead of retrying every minute.
+// Store a failed check even when no channel can serve a model, keeping its
+// interval in force instead of retrying every minute.
 func checkStatusCheckDegradation(ctx context.Context, key model.StatusCheckDegradationKey, testUserID int) statusCheckDegradationOutcome {
 	record := model.StatusCheckDegradationResult{
 		Group:  key.Group,
 		Model:  key.Model,
+		Method: key.Method,
 		Effort: key.Effort,
 		Status: model.StatusCheckDegradationError,
 	}
@@ -149,11 +147,16 @@ func checkStatusCheckDegradation(ctx context.Context, key model.StatusCheckDegra
 	// Streaming yields a real time-to-first-token, which fills the status
 	// page for buckets without real requests.
 	startedAt := time.Now()
+	var verdict degradationVerdict
 	result, lastStartedAt, tested, err := runStatusCheckProbeChain(key.Group, key.Model, func(channel *model.Channel) testResult {
-		endpointType, request := buildStatusCheckCandyRequest(channel, key.Model, key.Effort)
-		return runStatusCheckDegradationChannelTest(ctx, channel, testUserID, key.Model, endpointType, true, -1, request)
+		var attempt testResult
+		verdict, attempt = probeChannelDegradation(ctx, channel, testUserID, key)
+		return attempt
 	})
 	if err != nil {
+		return statusCheckDegradationOutcome{err: err}
+	}
+	if err := ctx.Err(); err != nil {
 		return statusCheckDegradationOutcome{err: err}
 	}
 	if !tested {
@@ -169,23 +172,28 @@ func checkStatusCheckDegradation(ctx context.Context, key model.StatusCheckDegra
 	if result.ttftMs > 0 {
 		ttftMs = lastStartedAt.Sub(startedAt).Milliseconds() + result.ttftMs
 	}
-	perfmetrics.RecordStatusCheckDegradationProbe(key.Group, record.LatencyMs, ttftMs, requestSucceeded)
+	if verdict.Reason != "reference_unavailable" {
+		perfmetrics.RecordStatusCheckDegradationProbe(key.Group, record.LatencyMs, ttftMs, requestSucceeded)
+	}
 	if requestSucceeded {
-		record.Status, record.Answer = judgeStatusCheckCandyAnswer(extractTestResponseText(result.responseBody))
+		record.Status, record.Answer = verdict.Status, verdict.Answer
 	}
 	return statusCheckDegradationOutcome{status: record.Status, err: model.CreateStatusCheckDegradationResult(&record)}
 }
 
-// buildStatusCheckCandyRequest builds the smallest streamed request that
-// carries the candy question and the requested reasoning effort. Responses-only channels
-// receive a Responses request; all others use chat completions so adaptors
-// convert the effort to their native thinking controls.
-func buildStatusCheckCandyRequest(channel *model.Channel, modelName string, effort string) (string, dto.Request) {
+// Responses-only channels and Astra use the Responses API. Other models
+// use chat completions so adaptors can translate the reasoning controls.
+func buildDegradationRequest(channel *model.Channel, key model.StatusCheckDegradationKey, prompt string) (string, dto.Request) {
 	endpointType := normalizeChannelTestEndpoint(channel, "")
-	if endpointType == string(constant.EndpointTypeOpenAIResponse) || strings.Contains(strings.ToLower(modelName), "codex") {
-		input, _ := common.Marshal([]map[string]string{{"role": "user", "content": statusCheckCandyPrompt}})
+	effort := key.Effort
+	if key.Method == perfmetrics.DegradationAstra {
+		effort = "disabled"
+	}
+	if endpointType == string(constant.EndpointTypeOpenAIResponse) ||
+		strings.Contains(strings.ToLower(key.Model), "codex") || perfmetrics.IsAstraModel(key.Model) {
+		input, _ := common.Marshal([]map[string]string{{"role": "user", "content": prompt}})
 		request := &dto.OpenAIResponsesRequest{
-			Model:  modelName,
+			Model:  key.Model,
 			Input:  json.RawMessage(input),
 			Stream: lo.ToPtr(true),
 		}
@@ -195,18 +203,26 @@ func buildStatusCheckCandyRequest(channel *model.Channel, modelName string, effo
 		return string(constant.EndpointTypeOpenAIResponse), request
 	}
 	request := &dto.GeneralOpenAIRequest{
-		Model:           modelName,
+		Model:           key.Model,
 		Stream:          lo.ToPtr(true),
-		Messages:        []dto.Message{{Role: "user", Content: statusCheckCandyPrompt}},
+		Messages:        []dto.Message{{Role: "user", Content: prompt}},
 		ReasoningEffort: effort,
 		StreamOptions:   &dto.StreamOptions{IncludeUsage: true},
 	}
 	return string(constant.EndpointTypeOpenAI), request
 }
 
-// extractTestResponseText returns the visible answer text of a chat
-// completions or Responses body, streamed or not. Reasoning text is ignored.
-func extractTestResponseText(body []byte) string {
+type degradationResponse struct {
+	text      string
+	completed bool
+	failed    bool
+	message   string
+}
+
+// Responses may report failure in an SSE event after HTTP 200. Keep terminal
+// state separate from visible text so a partial sample cannot pass as complete.
+func parseDegradationResponse(body []byte) degradationResponse {
+	var response degradationResponse
 	trimmed := strings.TrimSpace(string(body))
 	payloads := []string{trimmed}
 	if !strings.HasPrefix(trimmed, "{") {
@@ -228,21 +244,56 @@ func extractTestResponseText(body []byte) string {
 		for _, choice := range parsed.Get("choices").Array() {
 			text.WriteString(choice.Get("message.content").String())
 			text.WriteString(choice.Get("delta.content").String())
+			switch choice.Get("finish_reason").String() {
+			case "stop", "end_turn", "completed":
+				response.completed = true
+			case "content_filter", "refusal":
+				response.failed = true
+			}
 		}
 		switch parsed.Get("type").String() {
 		case "response.output_text.delta":
 			text.WriteString(parsed.Get("delta").String())
-		case "response.completed":
-			completedText = responsesOutputText(parsed.Get("response.output"))
+		case "response.output_text.done":
+			completedText = parsed.Get("text").String()
+		case "response.completed", "response.done":
+			status := parsed.Get("response.status").String()
+			response.completed = status == "" || status == "completed"
+			if !response.completed {
+				response.failed = true
+			}
+			if output := responsesOutputText(parsed.Get("response.output")); output != "" {
+				completedText = output
+			}
+		case "response.failed", "response.incomplete", "response.error", "error", "response.refusal.delta", "response.refusal.done":
+			response.failed = true
 		}
 		if parsed.Get("object").String() == "response" {
+			status := parsed.Get("status").String()
+			response.completed = status == "completed"
+			if status != "" && !response.completed {
+				response.failed = true
+			}
 			text.WriteString(responsesOutputText(parsed.Get("output")))
 		}
+		if response.failed {
+			for _, path := range []string{"response.error.message", "error.message", "message"} {
+				if message := parsed.Get(path).String(); message != "" {
+					response.message = message
+					break
+				}
+			}
+			break
+		}
 	}
-	if text.Len() == 0 {
-		return completedText
+	response.text = text.String()
+	if response.text == "" {
+		response.text = completedText
 	}
-	return text.String()
+	if index := strings.LastIndex(response.text, "</think>"); index >= 0 {
+		response.text = response.text[index+len("</think>"):]
+	}
+	return response
 }
 
 func responsesOutputText(output gjson.Result) string {
@@ -264,9 +315,6 @@ func responsesOutputText(output gjson.Result) string {
 // with the expected answer. An empty answer is a failed check, not a
 // degradation, because the model may have spent its output on reasoning.
 func judgeStatusCheckCandyAnswer(text string) (string, string) {
-	if index := strings.LastIndex(text, "</think>"); index >= 0 {
-		text = text[index+len("</think>"):]
-	}
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return model.StatusCheckDegradationError, ""

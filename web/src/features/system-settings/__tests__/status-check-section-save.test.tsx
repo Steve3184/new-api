@@ -15,6 +15,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -91,6 +92,59 @@ function savedFlexibleGroups(): Record<string, unknown> {
 }
 
 describe('StatusCheckSection save', () => {
+  it('defaults Astra aliases to the fixed probe and saves the chosen method per model', async () => {
+    const user = userEvent.setup()
+    renderSection({
+      degradationMode: JSON.stringify({
+        groups: {
+          default: {
+            enabled: true,
+            interval_minutes: 60,
+            models: [
+              { model: 'proxy/gpt-6.3-astra-fast', effort: 'high' },
+              { model: 'gpt-5', effort: 'low', method: 'fingerprint' },
+            ],
+          },
+        },
+      }),
+    })
+    await user.click(
+      await screen.findByRole('button', { name: 'Edit default' })
+    )
+    const sheet = within(await screen.findByRole('dialog'))
+    const astra = sheet.getByRole('combobox', {
+      name: /Detection method for proxy.*gpt-6.3-astra-fast/,
+    })
+    expect(astra).toHaveTextContent('6.3 Astra test')
+    expect(
+      sheet.queryByRole('combobox', { name: /Reasoning effort for proxy/ })
+    ).toBeNull()
+    expect(
+      sheet.getByRole('combobox', { name: 'Detection method for gpt-5' })
+    ).toHaveTextContent('Model fingerprint detection')
+    await user.click(astra)
+    await user.click(await screen.findByRole('option', { name: 'Candy test' }))
+    expect(
+      sheet.queryByRole('combobox', { name: /Reasoning effort for proxy/ })
+    ).toBeNull()
+    await user.click(sheet.getByRole('button', { name: 'Apply' }))
+    await user.click(screen.getByRole('button', { name: /save/i }))
+    await waitFor(() =>
+      expect(mutateAsync).toHaveBeenCalledWith({
+        key: 'StatusCheckDegradationMode',
+        value: expect.any(String),
+      })
+    )
+    const update = mutateAsync.mock.calls.find(
+      ([call]) => call.key === 'StatusCheckDegradationMode'
+    )
+    if (!update) throw new Error('StatusCheckDegradationMode was not saved')
+    expect(JSON.parse(update[0].value).groups.default.models).toEqual([
+      { model: 'proxy/gpt-6.3-astra-fast', method: 'candy', effort: '' },
+      { model: 'gpt-5', method: 'fingerprint', effort: 'low' },
+    ])
+  })
+
   it('saves a probe toggled in the group table', async () => {
     renderSection()
     fireEvent.click(

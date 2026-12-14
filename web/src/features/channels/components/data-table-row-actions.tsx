@@ -23,6 +23,7 @@ import {
   Boxes,
   Pencil,
   PlugZap,
+  ScanSearch,
   Gauge,
   DollarSign,
   Download,
@@ -98,6 +99,13 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   // A group reference only reuses other channels: it has no upstream to fetch
   // models from. Its test runs on the channel it would serve with.
   const isGroupReference = channel.type === CHANNEL_TYPE_GROUP_REFERENCE
+  const canCheckDegradation =
+    channel.type === 1 &&
+    hasPermission(
+      currentUser,
+      ADMIN_PERMISSION_RESOURCES.CHANNEL,
+      ADMIN_PERMISSION_ACTIONS.OPERATE
+    )
   const canEditSensitive = hasPermission(
     currentUser,
     ADMIN_PERMISSION_RESOURCES.CHANNEL,
@@ -288,6 +296,20 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
               <PlugZap size={16} />
             </DropdownMenuShortcut>
           </DropdownMenuItem>
+
+          {canCheckDegradation && (
+            <DropdownMenuItem
+              onClick={() => {
+                setCurrentRow(channel)
+                setOpen('channel-degradation')
+              }}
+            >
+              {t('Degradation detection')}
+              <DropdownMenuShortcut>
+                <ScanSearch size={16} />
+              </DropdownMenuShortcut>
+            </DropdownMenuItem>
+          )}
 
           {/* Query Balance */}
           {balanceQueryable && (

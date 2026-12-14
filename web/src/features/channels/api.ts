@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { StatusDegradationCheckStatus } from '@/features/performance-metrics/types'
+import type { DegradationModelConfig } from '@/features/status-check/lib/degradation'
 import type {
   RequestPluginConfigSchema,
   RequestPluginSample,
@@ -350,6 +352,29 @@ export async function testChannel(
     channelActionConfig({ params })
   )
   return res.data
+}
+
+export type ChannelDegradationResult = {
+  status: StatusDegradationCheckStatus
+  answer?: string
+  confidence?: number
+  reason?:
+    | 'sampling_failed'
+    | 'reference_unavailable'
+    | 'unknown_model'
+    | 'unscorable'
+}
+
+export async function testChannelDegradation(
+  id: number,
+  entry: DegradationModelConfig,
+  signal: AbortSignal
+): Promise<ChannelDegradationResult> {
+  const response = await api.post<{
+    success: boolean
+    data: ChannelDegradationResult
+  }>(`/api/channel/${id}/degradation`, entry, { signal })
+  return requireServerSuccess(response.data).data
 }
 
 /**

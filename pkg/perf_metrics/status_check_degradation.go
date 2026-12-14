@@ -11,6 +11,10 @@ import (
 )
 
 const (
+	DegradationCandy       = "candy"
+	DegradationAstra       = "astra"
+	DegradationFingerprint = "fingerprint"
+
 	// StatusCheckDegradationProbeModel stores degradation check samples so the
 	// status page can use them for hours without real requests.
 	StatusCheckDegradationProbeModel             = "__status_check_degradation__"
@@ -29,7 +33,49 @@ var StatusCheckDegradationEfforts = []string{"", "none", "minimal", "low", "medi
 
 type StatusCheckDegradationModel struct {
 	Model  string `json:"model"`
+	Method string `json:"method"`
 	Effort string `json:"effort"`
+}
+
+func IsAstraModel(name string) bool {
+	return strings.Contains(strings.ToLower(name), "gpt-6.3-astra")
+}
+
+// Normalize applies the same defaults and restrictions to old settings and
+// on-demand checks. Match the advertised name, before channel model mapping.
+func (entry *StatusCheckDegradationModel) Normalize() error {
+	entry.Model = strings.TrimSpace(entry.Model)
+	entry.Method = strings.TrimSpace(entry.Method)
+	entry.Effort = strings.TrimSpace(entry.Effort)
+	if entry.Model == "" || len(entry.Model) > 255 {
+		return fmt.Errorf("model names must be non-empty and at most 255 characters")
+	}
+	astra := IsAstraModel(entry.Model)
+	if astra {
+		entry.Effort = ""
+	}
+	switch entry.Method {
+	case "":
+		entry.Method = DegradationCandy
+		if astra {
+			entry.Method = DegradationAstra
+		}
+	case DegradationAstra:
+		if !astra {
+			return fmt.Errorf("Astra checks require a gpt-6.3-astra model")
+		}
+	case DegradationCandy, DegradationFingerprint:
+	default:
+		return fmt.Errorf("unsupported degradation check method %q", entry.Method)
+	}
+	if !slices.Contains(StatusCheckDegradationEfforts, entry.Effort) {
+		return fmt.Errorf("effort %q for model %q is not supported", entry.Effort, entry.Model)
+	}
+	return nil
+}
+
+func (entry StatusCheckDegradationModel) Key(group string) model.StatusCheckDegradationKey {
+	return model.StatusCheckDegradationKey{Group: group, Model: entry.Model, Method: entry.Method, Effort: entry.Effort}
 }
 
 type StatusCheckDegradationGroupConfig struct {
@@ -75,13 +121,8 @@ func ParseStatusCheckDegradationConfig(value string) (StatusCheckDegradationConf
 		}
 		models := make([]StatusCheckDegradationModel, 0, len(groupConfig.Models))
 		for _, entry := range groupConfig.Models {
-			entry.Model = strings.TrimSpace(entry.Model)
-			entry.Effort = strings.TrimSpace(entry.Effort)
-			if entry.Model == "" || len(entry.Model) > 255 {
-				return StatusCheckDegradationConfig{}, fmt.Errorf("model names for group %q must be non-empty and at most 255 characters", group)
-			}
-			if !slices.Contains(StatusCheckDegradationEfforts, entry.Effort) {
-				return StatusCheckDegradationConfig{}, fmt.Errorf("effort %q for model %q is not supported", entry.Effort, entry.Model)
+			if err := entry.Normalize(); err != nil {
+				return StatusCheckDegradationConfig{}, fmt.Errorf("group %q: %w", group, err)
 			}
 			if slices.Contains(models, entry) {
 				continue
@@ -157,7 +198,7 @@ func AttachStatusCheckDegradation(result *StatusResult, hours int) error {
 	}
 	checksByKey := make(map[model.StatusCheckDegradationKey][]StatusDegradationCheck)
 	for _, row := range rows {
-		key := model.StatusCheckDegradationKey{Group: row.Group, Model: row.Model, Effort: row.Effort}
+		key := model.StatusCheckDegradationKey{Group: row.Group, Model: row.Model, Method: row.Method, Effort: row.Effort}
 		checksByKey[key] = append(checksByKey[key], StatusDegradationCheck{
 			Ts:        row.CheckedAt,
 			Status:    row.Status,
@@ -172,7 +213,7 @@ func AttachStatusCheckDegradation(result *StatusResult, hours int) error {
 		}
 		items := make([]StatusDegradationModel, 0, len(groupConfig.Models))
 		for _, entry := range groupConfig.Models {
-			checks := checksByKey[model.StatusCheckDegradationKey{Group: result.Groups[i].Group, Model: entry.Model, Effort: entry.Effort}]
+			checks := checksByKey[entry.Key(result.Groups[i].Group)]
 			recentChecks := checks[max(0, len(checks)-statusCheckDegradationHistoryLimit):]
 			if recentChecks == nil {
 				// A model not checked yet still sends a list; the status page iterates it.
@@ -180,6 +221,7 @@ func AttachStatusCheckDegradation(result *StatusResult, hours int) error {
 			}
 			item := StatusDegradationModel{
 				Model:  entry.Model,
+				Method: entry.Method,
 				Effort: entry.Effort,
 				Checks: recentChecks,
 			}

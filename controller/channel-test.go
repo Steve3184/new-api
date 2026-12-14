@@ -332,7 +332,18 @@ func testChannelWithKey(ctx context.Context, channel *model.Channel, testUserID 
 		}
 	}
 
+	// The Astra probe tests a specific wire value. An effort suffix on the
+	// advertised model may otherwise replace it during request conversion.
+	probe, ok := customRequest.(*dto.OpenAIResponsesRequest)
+	astraProbe := ok && probe.Reasoning != nil && probe.Reasoning.Effort == "disabled"
 	request := customRequest
+	if astraProbe {
+		// "disabled" is specific to this probe and is not a normal effort
+		// understood by the model suffix parser. Apply it after conversion.
+		base := *probe
+		base.Reasoning = nil
+		request = &base
+	}
 	if request == nil {
 		request = buildTestRequest(testModel, endpointType, channel, isStream)
 	}
@@ -539,6 +550,12 @@ func testChannelWithKey(ctx context.Context, channel *model.Channel, testUserID 
 	//	}
 	//}
 
+	if astraProbe {
+		jsonData, err = ojson.SetBytes(jsonData, "reasoning.effort", "disabled")
+		if err != nil {
+			return testResult{localErr: err}
+		}
+	}
 	if len(info.ParamOverride) > 0 {
 		jsonData, err = relaycommon.ApplyParamOverrideWithRelayInfo(jsonData, info)
 		if err != nil {
@@ -567,6 +584,9 @@ func testChannelWithKey(ctx context.Context, channel *model.Channel, testUserID 
 		}
 	}
 
+	if astraProbe && ojson.GetBytes(jsonData, "reasoning.effort").String() != "disabled" {
+		return testResult{localErr: errors.New("channel override changed the Astra probe effort")}
+	}
 	requestBody := bytes.NewBuffer(jsonData)
 	c.Request.Body = io.NopCloser(bytes.NewBuffer(jsonData))
 	resp, err := adaptor.DoRequest(c, info, requestBody)
@@ -651,7 +671,9 @@ func testChannelWithKey(ctx context.Context, channel *model.Channel, testUserID 
 		Group:            info.UsingGroup,
 		Other:            other,
 	})
-	common.SysLog(common.LogText("testing channel #%d, response: \n%s", channel.Id, string(respBody)))
+	if customRequest == nil {
+		common.SysLog(common.LogText("testing channel #%d, response: \n%s", channel.Id, string(respBody)))
+	}
 	ttftMs := int64(0)
 	if info.IsStream && info.HasSendResponse() {
 		ttftMs = info.FirstResponseTime.Sub(info.StartTime).Milliseconds()
