@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/relay/helper"
@@ -50,7 +49,17 @@ func TestChannelDegradation(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	if channel.Type != constant.ChannelTypeOpenAI || !slices.ContainsFunc(channel.GetModels(), func(name string) bool {
+	// Every channel type can be checked; the probe goes through the normal
+	// channel test, which converts the request for the channel. A group
+	// reference with an empty list serves its referenced groups' models.
+	served := channel.GetModels()
+	if len(served) == 0 && channel.IsGroupReference() {
+		if served, err = model.GroupReferenceModels(channel); err != nil {
+			common.ApiError(c, err)
+			return
+		}
+	}
+	if !slices.ContainsFunc(served, func(name string) bool {
 		return strings.TrimSpace(name) == entry.Model
 	}) {
 		common.ApiErrorT(c, "Invalid parameters")

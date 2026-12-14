@@ -1049,6 +1049,47 @@ func TestChannelDegradationAstraWireAndVerdict(t *testing.T) {
 	assert.EqualValues(t, 5, requests.Load())
 }
 
+func TestChannelDegradationAcceptsEveryChannelType(t *testing.T) {
+	user, _ := setupResponsesWSRequestTest(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.StatusCheckDegradationResult{}))
+	previousChannelTest := runStatusCheckDegradationChannelTest
+	t.Cleanup(func() { runStatusCheckDegradationChannelTest = previousChannelTest })
+	var testedModels []string
+	runStatusCheckDegradationChannelTest = func(_ context.Context, _ *model.Channel, _ int, testModel string, _ string, _ bool, _ int, _ dto.Request) testResult {
+		testedModels = append(testedModels, testModel)
+		return testResult{responseBody: []byte(`{"object":"chat.completion","choices":[{"message":{"content":"21"}}]}`)}
+	}
+	claude := &model.Channel{Type: constant.ChannelTypeAnthropic, Status: common.ChannelStatusEnabled, Name: "claude", Key: "fixture-key", Models: "claude-fixture", Group: "default"}
+	require.NoError(t, claude.Insert())
+	ordinary := &model.Channel{Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Name: "ordinary", Key: "fixture-key", Models: "gpt-4.1-mini", Group: "default"}
+	require.NoError(t, ordinary.Insert())
+	// An empty model list serves every model of the referenced groups.
+	reference := &model.Channel{Type: constant.ChannelTypeGroupReference, Status: common.ChannelStatusEnabled, Name: "reference", Group: "vip", OtherSettings: `{"reference_groups":["default"]}`}
+	require.NoError(t, reference.Insert())
+	router := gin.New()
+	router.POST("/:id/degradation", func(c *gin.Context) { c.Set("id", user.Id); TestChannelDegradation(c) })
+	for _, tc := range []struct {
+		channelID int
+		body      string
+		status    string
+	}{
+		{claude.Id, `{"model":"claude-fixture","method":"candy"}`, "passed"},
+		{reference.Id, `{"model":"gpt-4.1-mini","method":"candy"}`, "passed"},
+		{reference.Id, `{"model":"not-served","method":"candy"}`, ""},
+	} {
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/"+strconv.Itoa(tc.channelID)+"/degradation", strings.NewReader(tc.body)))
+		var got struct {
+			Success bool               `json:"success"`
+			Data    degradationVerdict `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &got))
+		assert.Equal(t, tc.status != "", got.Success, tc.body)
+		assert.Equal(t, tc.status, got.Data.Status, tc.body)
+	}
+	assert.Equal(t, []string{"claude-fixture", "gpt-4.1-mini"}, testedModels)
+}
+
 func TestDegradationAstraStreamErrors(t *testing.T) {
 	for _, tc := range []struct{ payload, status string }{
 		{`{"type":"response.failed","response":{"error":{"message":"Unsupported value: ‘disabled’ is not supported with the ‘gpt-6.3-astra’ model."}}}`, "degraded"},
