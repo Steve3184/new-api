@@ -116,14 +116,14 @@ async function openDialog(type: number, models: string) {
   return user
 }
 
-test('only OpenAI channels offer degradation detection', async () => {
-  await openDialog(3, 'gpt-5')
+test('channels of any type offer degradation detection for their models', async () => {
+  const user = await openDialog(14, 'claude-fixture')
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Degradation detection' })
+  )
   expect(
-    await screen.findByRole('menuitem', { name: 'Test Connection' })
+    await screen.findByRole('row', { name: /claude-fixture/ })
   ).toBeVisible()
-  expect(
-    screen.queryByRole('menuitem', { name: 'Degradation detection' })
-  ).toBeNull()
 })
 
 test('a channel without models has nothing to check', async () => {

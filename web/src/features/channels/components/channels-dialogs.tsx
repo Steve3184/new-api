@@ -64,7 +64,7 @@ export function ChannelsDialogs() {
         onOpenChange={(v) => !v && setOpen(null)}
       />
 
-      {open === 'channel-degradation' && currentRow?.type === 1 && (
+      {open === 'channel-degradation' && currentRow && (
         <ChannelDegradationDialog
           key={currentRow.id}
           channel={currentRow}

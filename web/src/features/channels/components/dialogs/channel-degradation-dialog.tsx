@@ -48,10 +48,13 @@ import {
   type DegradationModelConfig,
 } from '@/features/status-check/lib/degradation'
 
+import { CHANNEL_TYPE_GROUP_REFERENCE } from '../../constants'
 import {
   useDegradationChecks,
   type DegradationCheck,
 } from '../../hooks/use-degradation-checks'
+import { useReferencedGroupModels } from '../../hooks/use-referenced-group-models'
+import { parseChannelOtherSettings } from '../../lib'
 import { parseModelsList } from '../../lib/channel-utils'
 import type { Channel } from '../../types'
 import {
@@ -82,10 +85,26 @@ export function ChannelDegradationDialog(props: {
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 30 })
 
-  const channelModels = useMemo(
+  const configuredModels = useMemo(
     () => [...new Set(parseModelsList(props.channel.models))],
     [props.channel.models]
   )
+  // A group reference with an empty list serves its referenced groups'
+  // models, as in the channel test dialog.
+  const servesReferencedGroupModels =
+    props.channel.type === CHANNEL_TYPE_GROUP_REFERENCE &&
+    configuredModels.length === 0
+  const referenceGroups = useMemo(
+    () => parseChannelOtherSettings(props.channel.settings).reference_groups,
+    [props.channel.settings]
+  )
+  const referencedGroupModels = useReferencedGroupModels(
+    referenceGroups,
+    servesReferencedGroupModels
+  )
+  const channelModels = servesReferencedGroupModels
+    ? referencedGroupModels
+    : configuredModels
   const hasAstraModels = channelModels.some(isAstraModel)
   const method = settings.method ?? 'auto'
   // The Astra test only applies to 6.3 Astra models.
