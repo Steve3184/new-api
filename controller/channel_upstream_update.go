@@ -374,30 +374,31 @@ func sendFetchModelsRequest(method string, requestURL string, channel *model.Cha
 	return client.Do(request)
 }
 
+// agnesModelsURL is the model list of an Agnes channel. It is the one Agnes
+// call that generates nothing, so the channel test checks the key with it.
+func agnesModelsURL(channel *model.Channel) string {
+	baseURL := strings.TrimRight(strings.TrimSpace(channel.GetBaseURL()), "/")
+	if strings.HasSuffix(strings.ToLower(baseURL), "/v1") {
+		baseURL = strings.TrimRight(baseURL[:len(baseURL)-len("/v1")], "/")
+	}
+	if baseURL == "" {
+		baseURL = constant.GetChannelBaseURL(channel.Type)
+	}
+	return baseURL + "/v1/models"
+}
+
 func fetchChannelUpstreamModelIDs(channel *model.Channel) ([]string, error) {
 	if channel.Type == constant.ChannelTypeAgnes {
-		baseURL := constant.GetChannelBaseURL(channel.Type)
-		if channel.GetBaseURL() != "" {
-			baseURL = channel.GetBaseURL()
-		}
 		key, _, apiErr := channel.GetNextEnabledKey()
 		if apiErr != nil {
 			return nil, fmt.Errorf("获取渠道密钥失败: %w", apiErr)
 		}
 		key = strings.TrimSpace(key)
-		baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
-		if strings.HasSuffix(strings.ToLower(baseURL), "/v1") {
-			baseURL = strings.TrimRight(baseURL[:len(baseURL)-len("/v1")], "/")
-		}
-		if baseURL == "" {
-			baseURL = constant.GetChannelBaseURL(channel.Type)
-		}
-		url := baseURL + "/v1/models"
 		headers, err := buildFetchModelsHeaders(channel, key)
 		if err != nil {
 			return nil, sanitizeFetchModelsError(err, key)
 		}
-		body, err := getFetchModelsResponseBody(http.MethodGet, url, channel, headers)
+		body, err := getFetchModelsResponseBody(http.MethodGet, agnesModelsURL(channel), channel, headers)
 		if err != nil {
 			return nil, sanitizeFetchModelsError(err, key)
 		}

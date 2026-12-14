@@ -272,6 +272,40 @@ func TestGroupReferenceChannelTestServesThroughReferencedChannel(t *testing.T) {
 	})
 }
 
+func TestAgnesChannelTestListsModelsWithTheTestedKey(t *testing.T) {
+	var paths, keys []string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		keys = append(keys, r.Header.Get("Authorization"))
+		if r.Header.Get("Authorization") != "Bearer agnes-good" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":[{"id":"agnes-video-2.5"}]}`)
+	}))
+	defer upstream.Close()
+	// A base URL ending in /v1 lists the same models.
+	channel := &model.Channel{Type: constant.ChannelTypeAgnes, Name: "agnes", Key: "agnes-good\nagnes-revoked",
+		BaseURL: common.GetPointer(upstream.URL + "/v1"), ChannelInfo: model.ChannelInfo{IsMultiKey: true, MultiKeySize: 2}}
+
+	result := testChannelWithKey(context.Background(), channel, 0, "agnes-video-2.5", "", false, 0, nil)
+	require.NoError(t, result.localErr)
+	require.Nil(t, result.newAPIError)
+	assert.Equal(t, "agnes-good", common.GetContextKeyString(result.context, constant.ContextKeyChannelKey))
+
+	// Key recovery tests the exact key it was given and reports the upstream status.
+	result = testChannelWithKey(context.Background(), channel, 0, "", "", false, 1, nil)
+	require.Error(t, result.localErr)
+	require.NotNil(t, result.newAPIError)
+	assert.Equal(t, http.StatusUnauthorized, result.newAPIError.StatusCode)
+	assert.Equal(t, "agnes-revoked", common.GetContextKeyString(result.context, constant.ContextKeyChannelKey))
+
+	// The test never generates a video.
+	assert.Equal(t, []string{"GET /v1/models", "GET /v1/models"}, paths)
+	assert.Equal(t, []string{"Bearer agnes-good", "Bearer agnes-revoked"}, keys)
+}
+
 func TestTypeSafeChannelTestDefaultsToSystemOne(t *testing.T) {
 	channel := &model.Channel{Type: constant.ChannelTypeTypeSafe}
 
