@@ -191,6 +191,11 @@ func testChannelWithKey(ctx context.Context, channel *model.Channel, testUserID 
 		channel = served
 	}
 
+	// Agnes only generates videos, which a connection test must not pay for.
+	if channel.Type == constant.ChannelTypeAgnes {
+		return testAgnesChannel(ctx, channel, forcedKeyIndex)
+	}
+
 	var unsupportedTestChannelTypes = []int{
 		constant.ChannelTypeMidjourney,
 		constant.ChannelTypeMidjourneyPlus,
@@ -201,7 +206,6 @@ func testChannelWithKey(ctx context.Context, channel *model.Channel, testUserID 
 		constant.ChannelTypeVidu,
 		constant.ChannelTypeMeshy2API,
 		constant.ChannelTypeUnrealSpeech,
-		constant.ChannelTypeAgnes,
 		constant.ChannelTypeTaskPlugin,
 	}
 	// A task plugin channel whose plugin has relay routes tests like an
@@ -713,6 +717,45 @@ func testChannelWithKey(ctx context.Context, channel *model.Channel, testUserID 
 		responseBody: respBody,
 		ttftMs:       ttftMs,
 	}
+}
+
+// testAgnesChannel checks an Agnes channel's key and endpoint by listing its
+// models. The context carries the key it used, for the health check's channel
+// error handling.
+func testAgnesChannel(ctx context.Context, channel *model.Channel, forcedKeyIndex int) testResult {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequestWithContext(ctx, http.MethodGet, "/v1/models", nil)
+	key, keyIndex := "", forcedKeyIndex
+	if keys := channel.GetKeys(); forcedKeyIndex >= 0 && forcedKeyIndex < len(keys) {
+		key = keys[forcedKeyIndex]
+	} else {
+		var apiErr *types.NewAPIError
+		if key, keyIndex, apiErr = channel.GetNextEnabledKey(); apiErr != nil {
+			return testResult{context: c, localErr: apiErr, newAPIError: apiErr}
+		}
+	}
+	key = strings.TrimSpace(key)
+	common.SetContextKey(c, constant.ContextKeyChannelKey, key)
+	common.SetContextKey(c, constant.ContextKeyChannelMultiKeyIndex, keyIndex)
+	headers, err := buildFetchModelsHeaders(channel, key)
+	if err != nil {
+		err = sanitizeFetchModelsError(err, key)
+		return testResult{context: c, localErr: err, newAPIError: types.NewOpenAIError(err, types.ErrorCodeDoRequestFailed, http.StatusInternalServerError)}
+	}
+	response, err := sendFetchModelsRequest(http.MethodGet, agnesModelsURL(channel), channel, headers)
+	if err != nil {
+		err = sanitizeFetchModelsError(err, key)
+		return testResult{context: c, localErr: err, newAPIError: types.NewOpenAIError(err, types.ErrorCodeDoRequestFailed, http.StatusInternalServerError)}
+	}
+	defer response.Body.Close()
+	body, err := readFetchModelsResponse(response)
+	if err != nil {
+		return testResult{context: c, localErr: err, newAPIError: types.NewOpenAIError(err, types.ErrorCodeBadResponseStatusCode, response.StatusCode)}
+	}
+	if _, err := parseOpenAIModelIDs(body); err != nil {
+		return testResult{context: c, localErr: err, newAPIError: types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)}
+	}
+	return testResult{context: c}
 }
 
 func attachTestBillingRequestInput(info *relaycommon.RelayInfo, request dto.Request) error {
