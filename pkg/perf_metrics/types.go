@@ -86,9 +86,10 @@ type StatusBeat struct {
 	ProbeFilled  bool    `json:"probe_filled"`
 }
 
-// StatusDegradationModel is one configured model/effort row of a status
+// StatusDegradationModel is one configured model/method/effort row of a status
 // group. PassRate covers judged checks only; request errors are excluded.
 type StatusDegradationModel struct {
+	Method      string                   `json:"method"`
 	Model       string                   `json:"model"`
 	Effort      string                   `json:"effort"`
 	PassRate    float64                  `json:"pass_rate"`

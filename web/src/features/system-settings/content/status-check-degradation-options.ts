@@ -7,10 +7,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 
-export type DegradationModelConfig = {
-  model: string
-  effort: string
-}
+import type { DegradationModelConfig } from '@/features/status-check/lib/degradation'
 
 export type DegradationGroupConfig = {
   enabled: boolean
@@ -27,14 +24,3 @@ export const defaultDegradationGroup: DegradationGroupConfig = {
 export const DEGRADATION_INTERVAL_MIN = 5
 export const DEGRADATION_INTERVAL_MAX = 10080
 export const DEGRADATION_MAX_MODELS = 20
-// Mirrors perfmetrics.StatusCheckDegradationEfforts; '' keeps the model default.
-export const DEGRADATION_EFFORTS = [
-  '',
-  'none',
-  'minimal',
-  'low',
-  'medium',
-  'high',
-  'xhigh',
-  'max',
-] as const

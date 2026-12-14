@@ -297,7 +297,7 @@ const StatusGroupRow = memo(function StatusGroupRow(props: {
         >
           {degradation.map((item) => (
             <StatusDegradationLine
-              key={`${item.model}:${item.effort}`}
+              key={`${item.model}:${item.method ?? 'candy'}:${item.effort}`}
               item={item}
               startTs={slots[0]?.ts ?? 0}
               slotSeconds={props.slotSeconds}

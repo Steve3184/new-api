@@ -265,7 +265,8 @@ describe('StatusGroupList', () => {
             group: 'vip',
             degradation: [
               {
-                model: 'gpt-5',
+                model: 'gpt-5.5',
+                method: 'fingerprint',
                 effort: 'high',
                 pass_rate: 50,
                 judged_count: 2,
@@ -273,19 +274,20 @@ describe('StatusGroupList', () => {
                   {
                     ts: LAST_HOUR - 2 * HOUR + 60,
                     status: 'passed',
-                    answer: '21',
+                    answer: 'gpt-5.5',
                     latency_ms: 900,
                   },
                   {
                     ts: LAST_HOUR + 60,
                     status: 'degraded',
-                    answer: '29',
+                    answer: 'gpt-5.4',
                     latency_ms: 400,
                   },
                 ],
               },
               {
-                model: 'claude-opus',
+                model: 'gpt-6.3-astra',
+                method: 'astra',
                 effort: '',
                 pass_rate: 0,
                 judged_count: 0,
@@ -305,7 +307,7 @@ describe('StatusGroupList', () => {
     })
     const lines = within(modelList).getAllByRole('listitem')
     expect(lines).toHaveLength(2)
-    expect(within(lines[0]).getByText('gpt-5')).toBeVisible()
+    expect(within(lines[0]).getByText('gpt-5.5')).toBeVisible()
     expect(within(lines[0]).getByText('(high)')).toBeVisible()
     expect(within(lines[0]).getByText('50.0%')).toBeVisible()
     expect(within(lines[0]).getByText('Not degraded')).toBeInTheDocument()
@@ -315,7 +317,11 @@ describe('StatusGroupList', () => {
     expect(
       within(lines[0]).getByLabelText(/^Not degraded: /)
     ).toBeInTheDocument()
-    expect(within(lines[1]).getByText('(Model default)')).toBeVisible()
+    expect(
+      within(lines[0]).getByText('Model fingerprint detection')
+    ).toBeVisible()
+    expect(within(lines[1]).getByText('6.3 Astra test')).toBeVisible()
+    expect(within(lines[1]).queryByText('(Model default)')).toBeNull()
     expect(within(lines[1]).getByText('—')).toBeVisible()
     expect(within(modelList).queryByRole('button')).toBeNull()
     expect(

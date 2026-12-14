@@ -169,6 +169,7 @@ require (
 
 require (
 	github.com/ClickHouse/clickhouse-go/v2 v2.46.0
+	github.com/Ikaleio/dubias/sdk/go v0.2.2
 	github.com/MoeForge/moego v0.1.0-alpha.5
 	github.com/MoeForge/moejs v0.1.0
 	github.com/QuantumNous/new-api/pluginkit v0.0.0

@@ -13,29 +13,19 @@ import { useTranslation } from 'react-i18next'
 import { MultiSelect } from '@/components/multi-select'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { getEnabledModels } from '@/features/channels/api'
+import { DegradationControls } from '@/features/status-check/degradation-controls'
+import { degradationConfig } from '@/features/status-check/lib/degradation'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
 import { SettingsSwitchField } from '../components/settings-form-layout'
 import {
-  DEGRADATION_EFFORTS,
   DEGRADATION_INTERVAL_MAX,
   DEGRADATION_INTERVAL_MIN,
   DEGRADATION_MAX_MODELS,
   type DegradationGroupConfig,
 } from './status-check-degradation-options'
-
-// Select items cannot use an empty value, so the model default uses a sentinel.
-const DEFAULT_EFFORT_VALUE = 'default'
 
 export function StatusCheckDegradationConfig(props: {
   group: string
@@ -61,10 +51,6 @@ export function StatusCheckDegradationConfig(props: {
     ])
     return [...names].sort().map((name) => ({ label: name, value: name }))
   }, [modelsQuery.data, props.value.models])
-  const effortItems = DEGRADATION_EFFORTS.map((effort) => ({
-    value: effort || DEFAULT_EFFORT_VALUE,
-    label: effort || t('Model default'),
-  }))
   const controlId = `status-check-degradation-${props.group}`
 
   return (
@@ -75,7 +61,7 @@ export function StatusCheckDegradationConfig(props: {
         onCheckedChange={(enabled) => props.onChange({ enabled })}
         label={t('Model degradation detection')}
         description={t(
-          'Periodically asks each selected model a reasoning question whose correct answer is 21. Degraded models usually answer 29 or another number.'
+          'Choose a detection method for each model. Models containing gpt-6.3-astra default to the Astra test.'
         )}
       />
       <div className='grid gap-4 sm:grid-cols-2'>
@@ -102,7 +88,7 @@ export function StatusCheckDegradationConfig(props: {
           />
           <p className='text-muted-foreground text-xs'>
             {t(
-              'Each check spends reasoning tokens. Longer intervals reduce cost.'
+              'Checks use upstream tokens. Fingerprinting takes three samples and retries each failed sample once.'
             )}
           </p>
           {props.intervalError && (
@@ -118,13 +104,13 @@ export function StatusCheckDegradationConfig(props: {
             options={modelOptions}
             selected={selectedModels}
             onChange={(models) => {
-              const next = models.slice(0, DEGRADATION_MAX_MODELS).map(
-                (model) =>
-                  props.value.models.find((entry) => entry.model === model) ?? {
-                    model,
-                    effort: '',
-                  }
-              )
+              const next = models
+                .slice(0, DEGRADATION_MAX_MODELS)
+                .map(
+                  (model) =>
+                    props.value.models.find((entry) => entry.model === model) ??
+                    degradationConfig(model)
+                )
               props.onChange({ models: next })
             }}
             placeholder={t('Select models in this group')}
@@ -135,56 +121,29 @@ export function StatusCheckDegradationConfig(props: {
         </div>
       </div>
       {props.value.models.length > 0 && (
-        <div className='space-y-2'>
-          <Label>{t('Reasoning effort')}</Label>
-          <ul className='divide-y rounded-md border'>
-            {props.value.models.map((entry) => (
-              <li
-                key={entry.model}
-                className='flex items-center justify-between gap-3 px-3 py-2'
+        <ul className='divide-y rounded-md border'>
+          {props.value.models.map((entry, index) => (
+            <li key={entry.model} className='space-y-2 px-3 py-3'>
+              <span
+                className='block truncate font-mono text-sm'
+                title={entry.model}
               >
-                <span className='min-w-0 truncate font-mono text-sm'>
-                  {entry.model}
-                </span>
-                <Select
-                  items={effortItems}
-                  value={entry.effort || DEFAULT_EFFORT_VALUE}
-                  disabled={!props.value.enabled}
-                  onValueChange={(value) => {
-                    const effort =
-                      value === DEFAULT_EFFORT_VALUE ? '' : String(value)
-                    props.onChange({
-                      models: props.value.models.map((candidate) =>
-                        candidate.model === entry.model
-                          ? { ...candidate, effort }
-                          : candidate
-                      ),
-                    })
-                  }}
-                >
-                  <SelectTrigger
-                    size='sm'
-                    className='w-36 shrink-0'
-                    aria-label={t('Reasoning effort for {{model}}', {
-                      model: entry.model,
-                    })}
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent alignItemWithTrigger={false}>
-                    <SelectGroup>
-                      {effortItems.map((item) => (
-                        <SelectItem key={item.value} value={item.value}>
-                          {item.label}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              </li>
-            ))}
-          </ul>
-        </div>
+                {entry.model}
+              </span>
+              <DegradationControls
+                value={entry}
+                disabled={!props.value.enabled}
+                onChange={(value) =>
+                  props.onChange({
+                    models: props.value.models.map((candidate, i) =>
+                      i === index ? value : candidate
+                    ),
+                  })
+                }
+              />
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   )

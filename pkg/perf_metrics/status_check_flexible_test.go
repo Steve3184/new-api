@@ -76,7 +76,7 @@ func TestParseStatusCheckDegradationConfigValidatesEntries(t *testing.T) {
 	groupConfig, enabled := config.EnabledGroup("default")
 	require.True(t, enabled)
 	assert.Equal(t, 60, groupConfig.IntervalMinutes)
-	assert.Equal(t, []StatusCheckDegradationModel{{Model: "gpt-5", Effort: "high"}, {Model: "gpt-5", Effort: ""}}, groupConfig.Models)
+	assert.Equal(t, []StatusCheckDegradationModel{{Model: "gpt-5", Method: "candy", Effort: "high"}, {Model: "gpt-5", Method: "candy", Effort: ""}}, groupConfig.Models)
 
 	config, err = ParseStatusCheckDegradationConfig(`{"groups":{"default":{"enabled":true,"interval_minutes":30,"models":[]}}}`)
 	require.NoError(t, err)
@@ -91,4 +91,25 @@ func TestParseStatusCheckDegradationConfigValidatesEntries(t *testing.T) {
 
 	_, err = ParseStatusCheckDegradationConfig(`{"groups":{"auto":{"enabled":true,"models":[{"model":"gpt-5"}]}}}`)
 	require.ErrorContains(t, err, "automatic group")
+}
+
+func TestDegradationMethodsNormalizeAdvertisedAstraModels(t *testing.T) {
+	config, err := ParseStatusCheckDegradationConfig(`{"groups":{"g":{"enabled":true,"models":[
+		{"model":"provider/gpt-6.3-astra-fast","effort":"high"},
+		{"model":"provider/gpt-6.3-astra-fast","effort":"low","method":"astra"},
+		{"model":"provider/gpt-6.3-astra-fast","method":"candy","effort":"medium"},
+		{"model":"provider/gpt-6.3-astra-fast","method":"fingerprint","effort":"max"},
+		{"model":"gpt-6.2-astra","method":"fingerprint","effort":"low"}
+	]}}}`)
+	require.NoError(t, err)
+	assert.Equal(t, []StatusCheckDegradationModel{
+		{Model: "provider/gpt-6.3-astra-fast", Method: "astra"},
+		{Model: "provider/gpt-6.3-astra-fast", Method: "candy"},
+		{Model: "provider/gpt-6.3-astra-fast", Method: "fingerprint"},
+		{Model: "gpt-6.2-astra", Method: "fingerprint", Effort: "low"},
+	}, config.Groups["g"].Models)
+	for _, method := range []string{"astra", "invalid"} {
+		_, err = ParseStatusCheckDegradationConfig(`{"groups":{"g":{"models":[{"model":"gpt-6.2-astra","method":"` + method + `"}]}}}`)
+		require.Error(t, err)
+	}
 }

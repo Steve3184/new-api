@@ -21,6 +21,7 @@ import {
   DEGRADATION_STATUS,
   NO_CHECK_MARK,
 } from './constants'
+import { degradationLabel, isAstraModel } from './lib/degradation'
 import { formatStatusBucketRange } from './lib/status-buckets'
 
 /**
@@ -35,6 +36,8 @@ export function StatusDegradationLine(props: {
   slotCount: number
 }) {
   const { t } = useTranslation()
+  const method = props.item.method ?? 'candy'
+  const showEffort = method !== 'astra' && !isAstraModel(props.item.model)
   const slots = Array.from(
     { length: props.slotCount },
     (): StatusDegradationCheck[] => []
@@ -74,9 +77,10 @@ export function StatusDegradationLine(props: {
               <span className='opacity-70'>
                 {formatTimestampToDate(check.ts)}
               </span>
-              {check.answer && (
+              {method !== 'astra' && check.answer && (
                 <span className='opacity-70'>
-                  {t('Answer')}: {check.answer}
+                  {method === 'fingerprint' ? t('Closest match') : t('Answer')}:{' '}
+                  {check.answer}
                 </span>
               )}
               {check.latency_ms > 0 && (
@@ -95,8 +99,14 @@ export function StatusDegradationLine(props: {
     <li className='col-span-full grid grid-cols-subgrid items-center gap-y-1 text-xs'>
       <span className='col-start-1 row-start-1 min-w-0 truncate pl-4.5'>
         <span className='font-mono'>{props.item.model}</span>{' '}
-        <span className='text-muted-foreground'>
-          ({props.item.effort || t('Model default')})
+        <span
+          className='text-muted-foreground block truncate'
+          title={degradationLabel(method, t)}
+        >
+          {degradationLabel(method, t)}{' '}
+          {showEffort && (
+            <span>({props.item.effort || t('Model default')})</span>
+          )}
         </span>
       </span>
       <div className='relative z-10 col-span-full row-start-2 md:col-span-1 md:col-start-2 md:row-start-1'>

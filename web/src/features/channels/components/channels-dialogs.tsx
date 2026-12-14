@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { CHANNEL_TYPE_VLLM, CHANNEL_TYPE_SGLANG } from '../constants'
 import { useChannels } from './channels-provider'
 import { BalanceQueryDialog } from './dialogs/balance-query-dialog'
+import { ChannelDegradationDialog } from './dialogs/channel-degradation-dialog'
 import { ChannelTestDialog } from './dialogs/channel-test-dialog'
 import { CopyChannelDialog } from './dialogs/copy-channel-dialog'
 import { EditTagDialog } from './dialogs/edit-tag-dialog'
@@ -62,6 +63,14 @@ export function ChannelsDialogs() {
         open={open === 'test-channel'}
         onOpenChange={(v) => !v && setOpen(null)}
       />
+
+      {open === 'channel-degradation' && currentRow?.type === 1 && (
+        <ChannelDegradationDialog
+          key={currentRow.id}
+          channel={currentRow}
+          onClose={() => setOpen(null)}
+        />
+      )}
 
       {/* Balance Query Dialog */}
       <BalanceQueryDialog
