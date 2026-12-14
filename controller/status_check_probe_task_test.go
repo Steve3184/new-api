@@ -1131,4 +1131,15 @@ func TestFingerprintRequiresCompleteRankingAndKnownTarget(t *testing.T) {
 	}
 	analysis.Decision = "partial"
 	assert.Equal(t, "error", judgeModelFingerprint("gpt-6.3-astra", analysis).Status)
+
+	// gpt-6.1-sol has the weights of gpt-6-astra, which Dubias lists for both.
+	analysis = &lmfpd.Analysis{Decision: "scored", UsedOutputs: 3, Prediction: "gpt-6-astra",
+		Results: []lmfpd.AnalysisResult{{Model: "gpt-6-astra"}, {Model: "gpt-6.2-sol"}}}
+	for _, tc := range []struct{ modelName, status string }{
+		{"vendor/gpt-6.1-sol", "passed"},
+		{"gpt-6.1-sol-high", "passed"},
+		{"gpt-6.2-sol", "degraded"},
+	} {
+		assert.Equal(t, tc.status, judgeModelFingerprint(tc.modelName, analysis).Status, tc.modelName)
+	}
 }

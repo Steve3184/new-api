@@ -233,6 +233,31 @@ test('auto is the default and falls back to a fingerprint when the Astra test fa
   })
 })
 
+test('changing the method keeps the results of earlier checks', async () => {
+  const stream = eventStream()
+  mockFetch(stream.response)
+  const user = await openDialog(1, 'gpt-5.5,proxy/gpt-6.3-astra-fast')
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Degradation detection' })
+  )
+  await user.click(screen.getByRole('button', { name: 'Run check: gpt-5.5' }))
+  stream.finish({
+    status: 'passed',
+    answer: 'gpt-5.5',
+    confidence: 0.9,
+    method: 'fingerprint',
+  })
+  const row = screen.getByRole('row', { name: /gpt-5\.5/ })
+  expect(await within(row).findByText('Not degraded')).toBeVisible()
+
+  await user.click(screen.getByRole('combobox', { name: 'Detection method' }))
+  await user.click(await screen.findByRole('option', { name: 'Candy test' }))
+  expect(within(row).getByText('Not degraded')).toBeVisible()
+  expect(
+    within(row).getByText('Closest match: gpt-5.5 · Confidence: 90%')
+  ).toBeVisible()
+})
+
 test('the Astra test lists only Astra models and checks them without an effort', async () => {
   const stream = eventStream()
   const fetchMock = mockFetch(stream.response)

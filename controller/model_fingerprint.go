@@ -216,6 +216,11 @@ func judgeModelFingerprint(name string, analysis *lmfpd.Analysis) degradationVer
 		name = name[strings.LastIndex(name, "/")+1:]
 		name = strings.TrimSuffix(name, "-latest")
 	}
+	// gpt-6.1-sol shares the weights of gpt-6-astra and only reasons for
+	// fewer rounds; Dubias lists both as gpt-6-astra ("gpt-6-astra/6.1-sol").
+	if name == "gpt-6.1-sol" {
+		name = "gpt-6-astra"
+	}
 	for _, candidate := range analysis.Results {
 		if !strings.EqualFold(name, candidate.Model) {
 			continue

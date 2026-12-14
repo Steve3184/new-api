@@ -245,11 +245,7 @@ export function ChannelDegradationDialog(props: {
             value={settings}
             astraAvailable={hasAstraModels}
             disabled={checks.isChecking}
-            onChange={(value) => {
-              checks.reset()
-              setRowSelection({})
-              setSettings(value)
-            }}
+            onChange={setSettings}
           />
           <p className='text-muted-foreground text-xs'>{hint}</p>
         </div>
