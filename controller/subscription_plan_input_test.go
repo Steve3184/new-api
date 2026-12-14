@@ -296,15 +296,21 @@ func TestSubscriptionStripeCheckoutDoesNotSetGlobalKey(t *testing.T) {
 		stripe.SetBackend(stripe.APIBackend, backend)
 		stripe.Key, setting.StripeApiSecret = global, configured
 	})
-	stripe.Key, setting.StripeApiSecret = "fixture-global", "fixture-checkout"
+	stripe.Key, setting.StripeApiSecret = "fixture-global", "sk_fixture_checkout"
+	sessions := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		assert.Equal(t, "Bearer fixture-checkout", r.Header.Get("Authorization"))
+		assert.Equal(t, "Bearer sk_fixture_checkout", r.Header.Get("Authorization"))
 		switch r.URL.Path {
 		case "/v1/prices/price_fixture":
 			_, _ = io.WriteString(w, `{"currency":"eur","unit_amount":1200}`)
 		case "/v1/checkout/sessions":
-			_, _ = io.WriteString(w, `{"url":"https://example.test/checkout"}`)
+			sessions++
+			// Orders are keyed by the session ID, never by a payer-visible reference.
+			if assert.NoError(t, r.ParseForm()) {
+				assert.Empty(t, r.PostForm.Get("client_reference_id"))
+			}
+			_, _ = io.WriteString(w, `{"id":"cs_fixture","url":"https://example.test/checkout"}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -316,9 +322,17 @@ func TestSubscriptionStripeCheckoutDoesNotSetGlobalKey(t *testing.T) {
 	assert.Equal(t, 12.0, price.Amount)
 	assert.Equal(t, "EUR", price.Currency)
 	assert.Equal(t, "fixture-global", stripe.Key)
-	link, err := genStripeSubscriptionLink("ref_fixture", "cus_fixture", "", "price_fixture")
+
+	checkout, err := createStripeCheckoutSession(&stripe.CheckoutSessionParams{
+		LineItems: []*stripe.CheckoutSessionLineItemParams{{Price: stripe.String("price_fixture"), Quantity: stripe.Int64(1)}},
+		Mode:      stripe.String(string(stripe.CheckoutSessionModeSubscription)),
+	}, "cus_fixture", "")
 	require.NoError(t, err)
-	assert.Equal(t, "https://example.test/checkout", link)
+	assert.Equal(t, "https://example.test/checkout", checkout.URL)
+	checkout, err = createStripeAmountSession("cus_fixture", "", 12, "Plan", "", "")
+	require.NoError(t, err)
+	assert.Equal(t, "cs_fixture", checkout.ID)
+	assert.Equal(t, 2, sessions)
 	assert.Equal(t, "fixture-global", stripe.Key)
 }
 

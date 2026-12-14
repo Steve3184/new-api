@@ -38,6 +38,7 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { sendPasswordResetEmail } from '@/features/auth/api'
+import { CaptchaIssueAlert } from '@/features/auth/components/captcha-issue-alert'
 import {
   forgotPasswordFormSchema,
   PASSWORD_RESET_COUNTDOWN,
@@ -52,8 +53,11 @@ export function ForgotPasswordForm({
 }: React.HTMLAttributes<HTMLFormElement>) {
   const { t } = useTranslation()
   const [isLoading, setIsLoading] = useState(false)
+  const [captchaWidgetKey, setCaptchaWidgetKey] = useState(0)
 
   const {
+    captchaType,
+    captchaIssue,
     isCaptchaEnabled,
     isTurnstileEnabled,
     isHCaptchaEnabled,
@@ -76,10 +80,11 @@ export function ForgotPasswordForm({
     resolver: zodResolver(forgotPasswordFormSchema),
     defaultValues: { email: '' },
   })
-  const captchaReady = !isCaptchaEnabled || Boolean(captchaToken)
+  const captchaReady =
+    !captchaIssue && (!isCaptchaEnabled || Boolean(captchaToken))
 
   async function onSubmit(data: z.infer<typeof forgotPasswordFormSchema>) {
-    if (!validateCaptcha()) return
+    if (isLoading || isActive || captchaIssue || !validateCaptcha()) return
 
     setIsLoading(true)
     try {
@@ -91,7 +96,9 @@ export function ForgotPasswordForm({
       if (res?.success) {
         form.reset()
         startCountdown()
-        toast.success(t('Reset email sent, please check your inbox'))
+        toast.success(
+          t('If this email is registered, we will send a password reset link.')
+        )
       } else {
         toast.error(res?.message || t('Failed to send reset email'))
       }
@@ -99,6 +106,11 @@ export function ForgotPasswordForm({
       // Errors are handled by global interceptor
     } finally {
       setIsLoading(false)
+      // The server spent the single-use captcha token whatever the outcome.
+      if (isCaptchaEnabled) {
+        setCaptchaToken('')
+        setCaptchaWidgetKey((current) => current + 1)
+      }
     }
   }
 
@@ -116,7 +128,7 @@ export function ForgotPasswordForm({
             <FormItem>
               <FormLabel>{t('Email')}</FormLabel>
               <FormControl>
-                <Input placeholder='name@example.com' {...field} />
+                <Input placeholder={t('name@example.com')} {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -134,14 +146,21 @@ export function ForgotPasswordForm({
           {isLoading ? <Loader2 className='animate-spin' /> : <ArrowRight />}
         </Button>
 
+        <CaptchaIssueAlert issue={captchaIssue} type={captchaType} />
         {isTurnstileEnabled && (
           <div className='mt-2'>
-            <Turnstile siteKey={turnstileSiteKey} onVerify={setCaptchaToken} />
+            <Turnstile
+              key={captchaWidgetKey}
+              siteKey={turnstileSiteKey}
+              onVerify={setCaptchaToken}
+              onExpire={() => setCaptchaToken('')}
+            />
           </div>
         )}
         {isHCaptchaEnabled && (
           <div className='mt-2'>
             <HCaptcha
+              key={captchaWidgetKey}
               siteKey={hCaptchaSiteKey}
               onVerify={setCaptchaToken}
               onExpire={() => setCaptchaToken('')}
@@ -152,6 +171,7 @@ export function ForgotPasswordForm({
         {isCapEnabled && (
           <div className='mt-2'>
             <Cap
+              key={captchaWidgetKey}
               apiEndpoint={capApiEndpoint}
               onVerify={setCaptchaToken}
               onReset={() => setCaptchaToken('')}

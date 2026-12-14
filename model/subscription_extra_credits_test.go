@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
@@ -270,14 +271,15 @@ func TestSubscriptionExtraCreditsDatabaseMatrix(t *testing.T) {
 				r := SubscriptionPreConsumeRecord{RequestId: "quarantine-cleanup", Status: "settled", BillingLog: string(raw), BillingLogPending: true}
 				require.NoError(t, db.Create(&r).Error)
 				const hook = "test:reject_quarantine"
+				auditUnavailable := errors.New("audit unavailable")
 				require.NoError(t, db.Callback().Create().Before("gorm:create").Register(hook, func(tx *gorm.DB) {
 					if entry, ok := tx.Statement.Dest.(*Log); ok && entry.Type == LogTypeSystem {
-						tx.AddError(fmt.Errorf("audit unavailable"))
+						tx.AddError(auditUnavailable)
 					}
 				}))
 				err = FlushSubscriptionTaskBillingLogs()
 				require.NoError(t, db.Callback().Create().Remove(hook))
-				require.ErrorContains(t, err, "audit unavailable")
+				require.ErrorIs(t, err, auditUnavailable)
 				require.NoError(t, db.First(&r, r.Id).Error)
 				require.True(t, r.BillingLogPending)
 				for range 2 {
@@ -351,12 +353,15 @@ func TestSubscriptionExtraCreditsDatabaseMatrix(t *testing.T) {
 			_, err = SettleSubscriptionTaskQuota(&task, 3, RecordTaskBillingLogParams{ModelName: matrixRequest})
 			require.NoError(t, err)
 			const failAck = "test:reject_receipt_ack"
+			// The database layer hides a failure's text from callers but keeps it
+			// as the cause.
+			lostAck := errors.New("lost receipt ack")
 			require.NoError(t, db.Callback().Update().Before("gorm:update").Register(failAck, func(tx *gorm.DB) {
-				tx.AddError(fmt.Errorf("lost receipt ack"))
+				tx.AddError(lostAck)
 			}))
 			err = FlushSubscriptionTaskBillingLogs()
 			require.NoError(t, db.Callback().Update().Remove(failAck))
-			require.ErrorContains(t, err, "lost receipt ack")
+			require.ErrorIs(t, err, lostAck)
 			var exports, logCount int64
 			require.NoError(t, logDB.Model(&Log{}).Where("user_id = ?", user.Id).Count(&logCount).Error)
 			require.EqualValues(t, 1, logCount, "separate log commit survived lost ack")

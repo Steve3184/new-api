@@ -30,7 +30,7 @@ type CaptchaPurpose =
   | 'checkin'
   | 'redemption'
 
-type CaptchaType = 'none' | 'turnstile' | 'hcaptcha' | 'cap'
+export type CaptchaType = 'none' | 'turnstile' | 'hcaptcha' | 'cap'
 
 /** Why a required captcha cannot run, so a caller can name the missing part. */
 export type CaptchaIssue = 'provider-disabled' | 'configuration-incomplete'

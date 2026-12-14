@@ -53,9 +53,9 @@ export async function getUserModels(group?: string): Promise<{
   message?: string
   data?: string[]
 }> {
-  const res = await api.get('/api/user/models', {
-    params: group ? { group } : undefined,
-  })
+  const res = group
+    ? await api.get('/api/user/models', { params: { group } })
+    : await api.get('/api/user/models')
   return res.data
 }
 

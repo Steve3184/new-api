@@ -11,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -254,7 +255,9 @@ func TestSubscriptionGroupAutoCreateKeyMigrationMatrix(t *testing.T) {
 					require.NoError(t, CreateSubscriptionPlanWithBinding(&fresh))
 					group := "new-bound-group"
 					_, err := CheckSubscriptionPlanGroupChangeTx(stale, binding.Id, &group)
-					require.ErrorContains(t, err, "40001", "structural writes must not commit a stale catalog")
+					var pgErr *pgconn.PgError
+					require.ErrorAs(t, err, &pgErr, "structural writes must not commit a stale catalog")
+					assert.Equal(t, "40001", pgErr.Code, "structural writes must not commit a stale catalog")
 				})
 				t.Run("unchanged_binding_does_not_lock_unrelated_plans", func(t *testing.T) {
 					busy := db.Begin()
@@ -281,7 +284,9 @@ func TestSubscriptionGroupAutoCreateKeyMigrationMatrix(t *testing.T) {
 					require.NoError(t, lockForUpdate(stale).Select("id").First(&user, 77).Error)
 					require.NoError(t, CreateSubscriptionPlanWithBinding(&SubscriptionPlan{Title: "First binding", SubscriptionGroup: "Go Plan"}))
 					_, err := syncSubscriptionPlanEntitlementTx(stale, legacyPlan.Id)
-					require.ErrorContains(t, err, "40001", "a stale checkout cannot continue after the first binding commits")
+					var pgErr *pgconn.PgError
+					require.ErrorAs(t, err, &pgErr, "a stale checkout cannot continue after the first binding commits")
+					assert.Equal(t, "40001", pgErr.Code, "a stale checkout cannot continue after the first binding commits")
 				})
 			}
 		})

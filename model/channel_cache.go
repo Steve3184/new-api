@@ -226,12 +226,10 @@ func pickCachedChannel(channels []int, retry int) (*Channel, int, error) {
 	targetPriority := int64(sortedUniquePriorities[tier])
 
 	// get the priority for the given retry number
-	var sumWeight = 0
 	var targetChannels []*Channel
 	for _, channelId := range channels {
 		if channel, ok := channelsIDM[channelId]; ok {
 			if channel.GetPriority() == targetPriority {
-				sumWeight += channel.GetWeight()
 				targetChannels = append(targetChannels, channel)
 			}
 		} else {
@@ -243,6 +241,20 @@ func pickCachedChannel(channels []int, retry int) (*Channel, int, error) {
 		return nil, 0, errors.New(fmt.Sprintf("no channel found, priority: %d", targetPriority))
 	}
 
+	channel, err := PickWeightedChannel(targetChannels)
+	return channel, tier, err
+}
+
+// PickWeightedChannel selects among channels at the same priority. A set
+// with only zero weights is distributed uniformly.
+func PickWeightedChannel(targetChannels []*Channel) (*Channel, error) {
+	if len(targetChannels) == 0 {
+		return nil, errors.New("no channel found")
+	}
+	sumWeight := 0
+	for _, channel := range targetChannels {
+		sumWeight += channel.GetWeight()
+	}
 	// smoothing factor and adjustment
 	smoothingFactor := 1
 	smoothingAdjustment := 0
@@ -267,11 +279,11 @@ func pickCachedChannel(channels []int, retry int) (*Channel, int, error) {
 	for _, channel := range targetChannels {
 		randomWeight -= channel.GetWeight()*smoothingFactor + smoothingAdjustment
 		if randomWeight < 0 {
-			return channel, tier, nil
+			return channel, nil
 		}
 	}
 	// return null if no channel is not found
-	return nil, tier, errors.New("channel not found")
+	return nil, errors.New("channel not found")
 }
 
 func CacheGetChannel(id int) (*Channel, error) {

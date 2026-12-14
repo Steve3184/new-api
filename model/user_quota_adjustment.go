@@ -104,5 +104,9 @@ return 1`
 			common.SysError(common.LogText("failed to sync manual quota adjustment for user %d: %s", userID, errors.Join(cacheErr, err)))
 		}
 	}
+	// A credit can lift the balance back above the low-quota reminder line.
+	if adjustment.After > adjustment.Before {
+		rearmWalletQuotaReminderIfRecovered(userID)
+	}
 	return &adjustment, nil
 }

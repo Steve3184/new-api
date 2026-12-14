@@ -361,6 +361,7 @@ const SENSITIVE_FORM_FIELDS = [
   'stream_first_response_timeout',
   'max_retry_times',
   'tls_insecure_skip_verify',
+  'no_charge_empty_failure',
   'pass_through_body_enabled',
   'responses_websocket_enabled',
   'system_prompt',

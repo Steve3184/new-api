@@ -755,7 +755,11 @@ func (user *User) TransferAffQuotaToQuota(quota int) error {
 	}
 
 	// 提交事务
-	return tx.Commit().Error
+	if err := tx.Commit().Error; err != nil {
+		return err
+	}
+	rearmWalletQuotaReminderIfRecovered(user.Id)
+	return nil
 }
 
 func (user *User) prepareForInsert(tx *gorm.DB) error {
@@ -824,7 +828,7 @@ func isAffCodeUniqueConstraintError(err error) bool {
 	if err == nil {
 		return false
 	}
-	message := strings.ToLower(err.Error())
+	message := strings.ToLower(databaseCauseText(err))
 	if !strings.Contains(message, "aff_code") {
 		return false
 	}
@@ -1633,12 +1637,12 @@ func IncreaseUserQuota(id int, quota int, db bool) (err error) {
 	}
 	if !db && common.BatchUpdateEnabled {
 		addNewRecord(BatchUpdateTypeUserQuota, id, quota)
+		// Synchronous, so the settled balance the low-quota reminder reads
+		// already includes this credit.
 		if common.RedisEnabled {
-			gopool.Go(func() {
-				if _, err := cacheApplyUserQuotaDelta(id, int64(quota)); err != nil {
-					common.SysLog(common.LogText("failed to increase user quota cache: %s", err.Error()))
-				}
-			})
+			if _, err := cacheApplyUserQuotaDelta(id, int64(quota)); err != nil {
+				common.SysLog(common.LogText("failed to increase user quota cache: %s", err.Error()))
+			}
 		}
 		return nil
 	}
@@ -1654,12 +1658,12 @@ func DecreaseUserQuota(id int, quota int, db bool) (err error) {
 	}
 	if !db && common.BatchUpdateEnabled {
 		addNewRecord(BatchUpdateTypeUserQuota, id, -quota)
+		// Synchronous, so the settled balance the low-quota reminder reads
+		// already includes this charge.
 		if common.RedisEnabled {
-			gopool.Go(func() {
-				if _, err := cacheApplyUserQuotaDelta(id, -int64(quota)); err != nil {
-					common.SysLog(common.LogText("failed to decrease user quota cache: %s", err.Error()))
-				}
-			})
+			if _, err := cacheApplyUserQuotaDelta(id, -int64(quota)); err != nil {
+				common.SysLog(common.LogText("failed to decrease user quota cache: %s", err.Error()))
+			}
 		}
 		return nil
 	}

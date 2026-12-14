@@ -41,6 +41,10 @@ type ChannelSettings struct {
 	// MaxRetryTimes retries a failed request on this same channel up to N
 	// times before the normal retry path moves to another channel.
 	MaxRetryTimes int `json:"max_retry_times,omitempty"`
+	// NoChargeEmptyFailure refunds a stream the upstream ends without sending
+	// a single event, for upstreams that do not bill such failures. Off keeps
+	// charging the estimate.
+	NoChargeEmptyFailure bool `json:"no_charge_empty_failure,omitempty"`
 	// RequestPlugins lists the request plugin instances the channel binds,
 	// by instance id, in run order.
 	RequestPlugins []string `json:"request_plugins,omitempty"`

@@ -192,7 +192,7 @@ func (a *TaskAdaptor) ConvertToOpenAIAudioTask(task *model.Task) ([]byte, error)
 	if createdAt == 0 {
 		createdAt = task.SubmitTime
 	}
-	response := newPublicResponse(task.TaskID, task.Properties.OriginModelName, createdAt, task.Status, task.Progress, task.FailReason)
+	response := newPublicResponse(task.TaskID, task.Properties.OriginModelName, createdAt, task.Status, task.Progress, task.PublicFailReason())
 	if task.Status == model.TaskStatusSuccess {
 		var envelope provider.SynthesisTaskEnvelope
 		if common.Unmarshal(task.Data, &envelope) == nil && provider.FirstURI(envelope.SynthesisTask.TimestampsURI) != "" {
