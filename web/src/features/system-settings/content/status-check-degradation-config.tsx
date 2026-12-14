@@ -61,7 +61,7 @@ export function StatusCheckDegradationConfig(props: {
         onCheckedChange={(enabled) => props.onChange({ enabled })}
         label={t('Model degradation detection')}
         description={t(
-          'Choose a detection method for each model. Models containing gpt-6.3-astra default to the Astra test.'
+          'Choose a detection method for each model. New models start on Auto: the Astra test first for gpt-6.3-astra models, fingerprinting for the rest.'
         )}
       />
       <div className='grid gap-4 sm:grid-cols-2'>
@@ -109,7 +109,7 @@ export function StatusCheckDegradationConfig(props: {
                 .map(
                   (model) =>
                     props.value.models.find((entry) => entry.model === model) ??
-                    degradationConfig(model)
+                    degradationConfig(model, 'auto')
                 )
               props.onChange({ models: next })
             }}

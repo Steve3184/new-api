@@ -9,7 +9,14 @@ the Free Software Foundation, either version 3 of the License, or
 
 import type { TFunction } from 'i18next'
 
-export const DEGRADATION_METHODS = ['candy', 'astra', 'fingerprint'] as const
+// auto runs the Astra test on 6.3 Astra models, falling back to a
+// fingerprint when that check fails, and a fingerprint on other models.
+export const DEGRADATION_METHODS = [
+  'auto',
+  'candy',
+  'astra',
+  'fingerprint',
+] as const
 export type DegradationMethod = (typeof DEGRADATION_METHODS)[number]
 
 export type DegradationModelConfig = {
@@ -38,6 +45,8 @@ export function degradationConfig(
 
 export function degradationLabel(method: DegradationMethod, t: TFunction) {
   switch (method) {
+    case 'auto':
+      return t('Auto')
     case 'astra':
       return t('6.3 Astra test')
     case 'fingerprint':

@@ -29,17 +29,23 @@ import {
   isAstraModel,
 } from './lib/degradation'
 
+/**
+ * The method and effort of a model's check. Without a model it sets them for
+ * many models at once; astraAvailable then decides whether the Astra test is
+ * offered.
+ */
 export function DegradationControls(props: {
   value: DegradationModelConfig
   disabled: boolean
   onChange: (value: DegradationModelConfig) => void
+  astraAvailable?: boolean
 }) {
   const { t } = useTranslation()
   const id = useId()
   const { model, method, effort } = props.value
   const astra = isAstraModel(model)
   const methods = DEGRADATION_METHODS.filter(
-    (value) => value !== 'astra' || astra
+    (value) => value !== 'astra' || (props.astraAvailable ?? astra)
   ).map((value) => ({ value, label: degradationLabel(value, t) }))
   const efforts = DEGRADATION_EFFORTS.map((value) => ({
     value: value || 'default',
@@ -61,7 +67,9 @@ export function DegradationControls(props: {
           <SelectTrigger
             id={id}
             className='w-full'
-            aria-label={t('Detection method for {{model}}', { model })}
+            aria-label={
+              model ? t('Detection method for {{model}}', { model }) : undefined
+            }
           >
             <SelectValue />
           </SelectTrigger>
@@ -82,7 +90,7 @@ export function DegradationControls(props: {
           <Select
             items={efforts}
             value={effort || 'default'}
-            disabled={props.disabled}
+            disabled={props.disabled || method === 'astra'}
             onValueChange={(value) => {
               if (!value) return
               props.onChange({
@@ -94,7 +102,11 @@ export function DegradationControls(props: {
             <SelectTrigger
               id={`${id}-effort`}
               className='w-full'
-              aria-label={t('Reasoning effort for {{model}}', { model })}
+              aria-label={
+                model
+                  ? t('Reasoning effort for {{model}}', { model })
+                  : undefined
+              }
             >
               <SelectValue />
             </SelectTrigger>

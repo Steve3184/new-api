@@ -150,7 +150,7 @@ func checkStatusCheckDegradation(ctx context.Context, key model.StatusCheckDegra
 	var verdict degradationVerdict
 	result, lastStartedAt, tested, err := runStatusCheckProbeChain(key.Group, key.Model, func(channel *model.Channel) testResult {
 		var attempt testResult
-		verdict, attempt = probeChannelDegradation(ctx, channel, testUserID, key)
+		verdict, attempt = probeDegradationCheck(ctx, channel, testUserID, key, nil)
 		return attempt
 	})
 	if err != nil {

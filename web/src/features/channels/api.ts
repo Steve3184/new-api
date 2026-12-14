@@ -17,15 +17,21 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { StatusDegradationCheckStatus } from '@/features/performance-metrics/types'
-import type { DegradationModelConfig } from '@/features/status-check/lib/degradation'
+import type {
+  DegradationMethod,
+  DegradationModelConfig,
+} from '@/features/status-check/lib/degradation'
 import type {
   RequestPluginConfigSchema,
   RequestPluginSample,
 } from '@/features/task-plugins/types'
 import { getGroups as getUserGroups } from '@/features/users/api'
-import { api, type ApiRequestConfig } from '@/lib/api'
+import { api, getFreshAuthHeaders, type ApiRequestConfig } from '@/lib/api'
 import type { LocalizedTextValue } from '@/lib/localized-text'
-import { requireServerSuccess } from '@/lib/server-error-message'
+import {
+  createServerError,
+  requireServerSuccess,
+} from '@/lib/server-error-message'
 
 import type { PriorityMove, PriorityOrder } from './lib/channel-priority-order'
 import type { InferenceStatus } from './lib/inference-status'
@@ -363,18 +369,81 @@ export type ChannelDegradationResult = {
     | 'reference_unavailable'
     | 'unknown_model'
     | 'unscorable'
+  /** The test that decided the check. */
+  method?: Exclude<DegradationMethod, 'auto'>
+  /** An auto check fingerprinted the model after the Astra test failed. */
+  fallback?: boolean
 }
 
+/** One fingerprint reply: count is the numbers received so far. */
+export type DegradationSampleProgress = {
+  index: number
+  state: 'waiting' | 'streaming' | 'done' | 'failed'
+  count: number
+  expected: number
+  attempt: number
+}
+
+/** fallback: the Astra test of an auto check failed; a fingerprint follows. */
+export type ChannelDegradationProgress = {
+  stage: 'fallback' | 'loading' | 'sampling'
+  sample?: DegradationSampleProgress
+}
+
+/**
+ * Run one degradation check. The server streams the progress of a fingerprint
+ * check as events and ends with the API response as the last event; a stream
+ * that ends without a successful one is a failed check.
+ */
 export async function testChannelDegradation(
   id: number,
   entry: DegradationModelConfig,
-  signal: AbortSignal
+  options: {
+    signal: AbortSignal
+    onProgress: (progress: ChannelDegradationProgress) => void
+  }
 ): Promise<ChannelDegradationResult> {
-  const response = await api.post<{
-    success: boolean
-    data: ChannelDegradationResult
-  }>(`/api/channel/${id}/degradation`, entry, { signal })
-  return requireServerSuccess(response.data).data
+  const response = await fetch(`/api/channel/${id}/degradation`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      ...(await getFreshAuthHeaders()),
+      Accept: 'text/event-stream',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(entry),
+    signal: options.signal,
+  })
+  const contentType = response.headers.get('Content-Type') ?? ''
+  if (!response.ok || !response.body || !contentType.includes('event-stream')) {
+    const body: unknown = await response.json().catch(() => null)
+    throw createServerError(body ?? { status: response.status })
+  }
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let result: {
+    success?: unknown
+    data?: ChannelDegradationResult
+  } | null = null
+  for (;;) {
+    const { done, value } = await reader.read()
+    buffer += done ? decoder.decode() : decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = done ? '' : (lines.pop() ?? '')
+    for (const line of lines) {
+      if (!line.startsWith('data: ')) continue
+      const event = JSON.parse(line.slice(6))
+      if (typeof event.success === 'boolean') result = event
+      else options.onProgress(event as ChannelDegradationProgress)
+    }
+    if (done) break
+  }
+  if (result?.success !== true || !result.data) {
+    throw createServerError(result)
+  }
+  return result.data
 }
 
 /**

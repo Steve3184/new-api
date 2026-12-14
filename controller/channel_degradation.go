@@ -7,12 +7,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
+	"github.com/QuantumNous/new-api/relay/helper"
 
 	"github.com/gin-gonic/gin"
 )
@@ -24,6 +26,10 @@ type degradationVerdict struct {
 	Answer     string   `json:"answer,omitempty"`
 	Confidence *float64 `json:"confidence,omitempty"`
 	Reason     string   `json:"reason,omitempty"`
+	// Method is the test that decided the check, and Fallback says an auto
+	// check fingerprinted the model after the Astra test failed.
+	Method   string `json:"method,omitempty"`
+	Fallback bool   `json:"fallback,omitempty"`
 }
 
 // TestChannelDegradation tests just this channel, without touching the group's
@@ -55,13 +61,53 @@ func TestChannelDegradation(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	verdict, _ := probeChannelDegradation(c.Request.Context(), channel, testUserID, entry.Key(""))
-	common.ApiSuccess(c, verdict)
+	// A client that accepts an event stream gets each progress update as an
+	// event and the API response as the last one. The check outlives the
+	// response only until the client disconnects.
+	if !strings.Contains(c.GetHeader("Accept"), "text/event-stream") {
+		verdict, _ := probeDegradationCheck(c.Request.Context(), channel, testUserID, entry.Key(""), nil)
+		common.ApiSuccess(c, verdict)
+		return
+	}
+	helper.SetEventStreamHeaders(c)
+	var mu sync.Mutex
+	verdict, _ := probeDegradationCheck(c.Request.Context(), channel, testUserID, entry.Key(""), func(update degradationProgress) {
+		mu.Lock()
+		defer mu.Unlock()
+		_ = helper.ObjectData(c, update)
+	})
+	_ = helper.ObjectData(c, gin.H{"success": true, "message": "", "data": verdict})
+}
+
+// probeDegradationCheck runs one check on a channel, choosing the test of an
+// auto check: Astra on a 6.3 Astra model, a fingerprint on any other. When
+// that Astra test fails, it reports the fallback stage and fingerprints the
+// model on the same channel. The verdict names the test that decided it.
+func probeDegradationCheck(ctx context.Context, channel *model.Channel, userID int, key model.StatusCheckDegradationKey, progress func(degradationProgress)) (degradationVerdict, testResult) {
+	auto := key.Method == perfmetrics.DegradationAuto
+	if auto {
+		key.Method = perfmetrics.DegradationFingerprint
+		if perfmetrics.IsAstraModel(key.Model) {
+			key.Method = perfmetrics.DegradationAstra
+		}
+	}
+	verdict, result := probeChannelDegradation(ctx, channel, userID, key, progress)
+	if auto && key.Method == perfmetrics.DegradationAstra && verdict.Status == model.StatusCheckDegradationError && ctx.Err() == nil {
+		if progress != nil {
+			progress(degradationProgress{Stage: "fallback"})
+		}
+		key.Method = perfmetrics.DegradationFingerprint
+		verdict, result = probeChannelDegradation(ctx, channel, userID, key, progress)
+		verdict.Fallback = true
+	}
+	verdict.Method = key.Method
+	return verdict, result
 }
 
 // A conclusive mismatch ends the priority chain just like a correct answer.
 // Only actual transport/relay failures should try a lower-priority channel.
-func probeChannelDegradation(ctx context.Context, channel *model.Channel, userID int, key model.StatusCheckDegradationKey) (degradationVerdict, testResult) {
+// progress, when not nil, receives the live state of a fingerprint check.
+func probeChannelDegradation(ctx context.Context, channel *model.Channel, userID int, key model.StatusCheckDegradationKey, progress func(degradationProgress)) (degradationVerdict, testResult) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	failed := degradationVerdict{Status: model.StatusCheckDegradationError}
@@ -69,7 +115,10 @@ func probeChannelDegradation(ctx context.Context, channel *model.Channel, userID
 		return failed, testResult{localErr: err}
 	}
 	if key.Method == perfmetrics.DegradationFingerprint {
-		return probeModelFingerprint(ctx, channel, userID, key)
+		if progress == nil {
+			progress = func(degradationProgress) {}
+		}
+		return probeModelFingerprint(ctx, channel, userID, key, progress)
 	}
 	prompt := statusCheckCandyPrompt
 	if key.Method == perfmetrics.DegradationAstra {

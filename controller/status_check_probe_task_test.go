@@ -237,6 +237,56 @@ func TestRunStatusCheckDegradationTaskJudgesAnswersAndHonorsInterval(t *testing.
 	assert.Len(t, sentEfforts, 2)
 }
 
+func TestScheduledAutoCheckRunsTheAstraTestAndKeepsItsOwnHistory(t *testing.T) {
+	db := setupModelListControllerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.StatusCheckDegradationResult{}))
+	previousGroups := common.StatusCheckGroups
+	previousDegradationMode := common.StatusCheckDegradationMode
+	previousMemoryCache := common.MemoryCacheEnabled
+	previousChannelTest := runStatusCheckDegradationChannelTest
+	common.StatusCheckGroups = `["default"]`
+	common.StatusCheckDegradationMode = `{"groups":{"default":{"enabled":true,"interval_minutes":30,"models":[{"model":"gpt-6.3-astra","method":"auto"}]}}}`
+	common.MemoryCacheEnabled = false
+	calls := 0
+	runStatusCheckDegradationChannelTest = func(_ context.Context, _ *model.Channel, _ int, _ string, _ string, _ bool, _ int, request dto.Request) testResult {
+		calls++
+		responses, ok := request.(*dto.OpenAIResponsesRequest)
+		require.True(t, ok)
+		require.NotNil(t, responses.Reasoning)
+		assert.Equal(t, "disabled", responses.Reasoning.Effort)
+		return testResult{localErr: errors.New("Unsupported value: 'disabled' is not supported with the 'gpt-6.3-astra' model.")}
+	}
+	t.Cleanup(func() {
+		common.StatusCheckGroups = previousGroups
+		common.StatusCheckDegradationMode = previousDegradationMode
+		common.MemoryCacheEnabled = previousMemoryCache
+		runStatusCheckDegradationChannelTest = previousChannelTest
+	})
+	require.NoError(t, db.Create(&model.User{Username: "status-auto-root", Password: "unused", Role: common.RoleRootUser, Status: common.UserStatusEnabled, Group: "default"}).Error)
+	channel := &model.Channel{Name: "status-auto-channel", Key: "status-auto-key", Group: "default", Models: "gpt-6.3-astra", Status: common.ChannelStatusEnabled}
+	require.NoError(t, db.Create(channel).Error)
+	require.NoError(t, db.Create(&model.Ability{Group: "default", Model: "gpt-6.3-astra", ChannelId: channel.Id, Enabled: true}).Error)
+
+	summary, err := runStatusCheckDegradationTask(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 1, summary.Degraded)
+	var results []model.StatusCheckDegradationResult
+	require.NoError(t, db.Find(&results).Error)
+	require.Len(t, results, 1)
+	assert.Equal(t, "auto", results[0].Method)
+	assert.Equal(t, "disabled", results[0].Answer)
+
+	summary, err = runStatusCheckDegradationTask(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 1, summary.SkippedRecent)
+	assert.Equal(t, 1, calls)
+	page := perfmetrics.StatusResult{Groups: []perfmetrics.StatusGroup{{Group: "default"}}}
+	require.NoError(t, perfmetrics.AttachStatusCheckDegradation(&page, 24))
+	require.Len(t, page.Groups[0].Degradation, 1)
+	assert.Equal(t, "auto", page.Groups[0].Degradation[0].Method)
+	assert.Equal(t, 1, page.Groups[0].Degradation[0].JudgedCount)
+}
+
 func TestDegradationMethodsKeepIndependentHistoryAndIntervals(t *testing.T) {
 	db := setupModelListControllerTestDB(t)
 	require.NoError(t, db.AutoMigrate(&model.StatusCheckDegradationResult{}))
@@ -930,7 +980,7 @@ func TestChannelDegradationAstraWireAndVerdict(t *testing.T) {
 		assert.Equal(t, "gpt-6.3-astra", body.Model)
 		assert.NotContains(t, string(body.Input), "糖果")
 		switch requests.Add(1) {
-		case 1:
+		case 1, 4:
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = io.WriteString(w, `{"error":{"message":"Unsupported value: 'disabled' is not supported with the 'gpt-6.3-astra' model. Supported values are: 'none', 'low', 'medium', 'high', 'xhigh', and 'max'.","param":"reasoning.effort","code":"unsupported_value"}}`)
@@ -948,12 +998,15 @@ func TestChannelDegradationAstraWireAndVerdict(t *testing.T) {
 	require.NoError(t, model.DB.Create(channel).Error)
 	router := gin.New()
 	router.POST("/:id/degradation", func(c *gin.Context) { c.Set("id", user.Id); TestChannelDegradation(c) })
-	for _, tc := range []struct{ body, status string }{
-		{`{"model":"unknown-model"}`, ""},
-		{`{"model":"provider/gpt-6.3-astra-high","method":"bad"}`, ""},
-		{`{"model":"provider/gpt-6.3-astra-high","effort":"high"}`, "degraded"},
-		{`{"model":"provider/gpt-6.3-astra-high","method":"astra"}`, "passed"},
-		{`{"model":"provider/gpt-6.3-astra-high","method":"astra"}`, "error"},
+	// An auto check runs the Astra test on an Astra model and keeps its
+	// conclusive verdict.
+	for _, tc := range []struct{ body, status, method string }{
+		{`{"model":"unknown-model"}`, "", ""},
+		{`{"model":"provider/gpt-6.3-astra-high","method":"bad"}`, "", ""},
+		{`{"model":"provider/gpt-6.3-astra-high","effort":"high"}`, "degraded", "astra"},
+		{`{"model":"provider/gpt-6.3-astra-high","method":"astra"}`, "passed", "astra"},
+		{`{"model":"provider/gpt-6.3-astra-high","method":"astra"}`, "error", "astra"},
+		{`{"model":"provider/gpt-6.3-astra-high","method":"auto"}`, "degraded", "astra"},
 	} {
 		recorder := httptest.NewRecorder()
 		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/"+strconv.Itoa(channel.Id)+"/degradation", strings.NewReader(tc.body)))
@@ -964,13 +1017,36 @@ func TestChannelDegradationAstraWireAndVerdict(t *testing.T) {
 		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &got))
 		assert.Equal(t, tc.status != "", got.Success)
 		assert.Equal(t, tc.status, got.Data.Status)
+		assert.Equal(t, tc.method, got.Data.Method)
+		assert.False(t, got.Data.Fallback)
 		assert.NotContains(t, recorder.Body.String(), "fixture-key")
 		assert.NotContains(t, recorder.Body.String(), "Supported values")
 	}
-	assert.EqualValues(t, 3, requests.Load())
+	assert.EqualValues(t, 4, requests.Load())
 	var count int64
 	require.NoError(t, model.DB.Model(&model.StatusCheckDegradationResult{}).Count(&count).Error)
 	assert.Zero(t, count)
+
+	// A client that accepts an event stream gets the progress events and then
+	// the API response as the last event. When the Astra test of an auto check
+	// fails, the check falls back to a fingerprint.
+	t.Setenv("LMFPD_DATA_DIR", t.TempDir())
+	request := httptest.NewRequest(http.MethodPost, "/"+strconv.Itoa(channel.Id)+"/degradation", strings.NewReader(`{"model":"provider/gpt-6.3-astra-high","method":"auto"}`))
+	request.Header.Set("Accept", "text/event-stream")
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+	assert.Equal(t, "text/event-stream", recorder.Header().Get("Content-Type"))
+	var events []string
+	for line := range strings.SplitSeq(recorder.Body.String(), "\n") {
+		if event, ok := strings.CutPrefix(line, "data: "); ok {
+			events = append(events, event)
+		}
+	}
+	require.Len(t, events, 3)
+	assert.JSONEq(t, `{"stage":"fallback"}`, events[0])
+	assert.JSONEq(t, `{"stage":"loading"}`, events[1])
+	assert.JSONEq(t, `{"success":true,"message":"","data":{"status":"error","reason":"reference_unavailable","method":"fingerprint","fallback":true}}`, events[2])
+	assert.EqualValues(t, 5, requests.Load())
 }
 
 func TestDegradationAstraStreamErrors(t *testing.T) {
@@ -990,38 +1066,51 @@ func TestDegradationAstraStreamErrors(t *testing.T) {
 	}
 }
 
-func TestFingerprintRetriesOnlyFailedSamplesOnce(t *testing.T) {
+func TestFingerprintRetriesOnlyFailedSamplesOnceAndReportsProgress(t *testing.T) {
 	previous := runStatusCheckDegradationChannelTest
 	t.Cleanup(func() { runStatusCheckDegradationChannelTest = previous })
 	valid := testResult{responseBody: []byte(`{"choices":[{"message":{"content":"` + strings.Repeat("21 333 ", 90) + `"},"finish_reason":"stop"}]}`)}
 	insufficient := testResult{responseBody: []byte(`{"choices":[{"message":{"content":"21 333"}}]}`)}
 	failed := testResult{responseBody: []byte("data: " + `{"type":"response.output_text.delta","delta":"` + strings.Repeat("21 333 ", 150) + `"}` +
 		"\n\ndata: " + `{"type":"response.done","response":{"status":"failed","error":{"message":"overloaded"}}}`)}
+	// Reports read state:count:attempt. Only complete SSE lines are counted
+	// while a reply streams.
 	for _, tc := range []struct {
 		name    string
 		replies []testResult
 		success bool
+		reports []string
 	}{
-		{"valid", []testResult{valid}, true},
-		{"too few numbers", []testResult{insufficient, valid}, true},
-		{"failed after all numbers arrived", []testResult{failed, valid}, true},
-		{"interrupted stream", []testResult{{responseBody: []byte("data: " + `{"choices":[{"delta":{"content":"` + strings.Repeat("21 333 ", 90) + `"}}]}`)}, valid}, true},
-		{"transport failure", []testResult{{localErr: errors.New("upstream unavailable")}, valid}, true},
-		{"exhausted", []testResult{insufficient, insufficient}, false},
+		{"valid", []testResult{valid}, true, []string{"waiting:0:1", "done:180:1"}},
+		{"too few numbers", []testResult{insufficient, valid}, true, []string{"waiting:0:1", "waiting:0:2", "done:180:2"}},
+		{"failed after all numbers arrived", []testResult{failed, valid}, true, []string{"waiting:0:1", "streaming:300:1", "waiting:0:2", "done:180:2"}},
+		{"interrupted stream", []testResult{{responseBody: []byte("data: " + `{"choices":[{"delta":{"content":"` + strings.Repeat("21 333 ", 90) + `"}}]}` + "\n\ndata: " + `{"choices":[{"delta":{"content":"21 3"}}]}`)}, valid}, true,
+			[]string{"waiting:0:1", "streaming:180:1", "waiting:0:2", "done:180:2"}},
+		{"transport failure", []testResult{{localErr: errors.New("upstream unavailable")}, valid}, true, []string{"waiting:0:1", "waiting:0:2", "done:180:2"}},
+		{"exhausted", []testResult{insufficient, insufficient}, false, []string{"waiting:0:1", "waiting:0:2", "failed:2:2"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
-			runStatusCheckDegradationChannelTest = func(_ context.Context, _ *model.Channel, _ int, _ string, _ string, _ bool, _ int, req dto.Request) testResult {
+			runStatusCheckDegradationChannelTest = func(ctx context.Context, _ *model.Channel, _ int, _ string, _ string, _ bool, _ int, req dto.Request) testResult {
 				require.Less(t, calls, len(tc.replies))
 				chat := req.(*dto.GeneralOpenAIRequest)
 				assert.Equal(t, "sample", chat.Messages[0].Content)
 				assert.Equal(t, "low", chat.ReasoningEffort)
 				calls++
-				return tc.replies[calls-1]
+				reply := tc.replies[calls-1]
+				observe, ok := ctx.Value(testStreamObserverKey{}).(func([]byte))
+				require.True(t, ok)
+				observe(reply.responseBody)
+				return reply
 			}
-			output, _ := sampleFingerprint(t.Context(), &model.Channel{}, 1, model.StatusCheckDegradationKey{Model: "gpt-5.5", Method: "fingerprint", Effort: "low"}, lmfpd.Challenge{ExpectedCount: 300, Prompt: "sample"}, time.Now())
+			var reports []string
+			report := func(state string, count, attempt int) {
+				reports = append(reports, fmt.Sprintf("%s:%d:%d", state, count, attempt))
+			}
+			output, _ := sampleFingerprint(t.Context(), &model.Channel{}, 1, model.StatusCheckDegradationKey{Model: "gpt-5.5", Method: "fingerprint", Effort: "low"}, lmfpd.Challenge{ExpectedCount: 300, Prompt: "sample"}, time.Now(), report)
 			assert.Equal(t, len(tc.replies), calls)
 			assert.Equal(t, tc.success, output.Text != "")
+			assert.Equal(t, tc.reports, reports)
 		})
 	}
 }
