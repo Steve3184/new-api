@@ -77,12 +77,17 @@ export function StatusDegradationLine(props: {
               <span className='opacity-70'>
                 {formatTimestampToDate(check.ts)}
               </span>
-              {method !== 'astra' && check.answer && (
-                <span className='opacity-70'>
-                  {method === 'fingerprint' ? t('Closest match') : t('Answer')}:{' '}
-                  {check.answer}
-                </span>
-              )}
+              {/* An auto check decided by the Astra test stores "disabled",
+                  which the Astra test never shows; else a fingerprint
+                  decided it. */}
+              {method !== 'astra' &&
+                check.answer &&
+                !(method === 'auto' && check.answer === 'disabled') && (
+                  <span className='opacity-70'>
+                    {method === 'candy' ? t('Answer') : t('Closest match')}:{' '}
+                    {check.answer}
+                  </span>
+                )}
               {check.latency_ms > 0 && (
                 <span className='opacity-70'>
                   {formatLatency(check.latency_ms)}

@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"strings"
@@ -20,9 +21,29 @@ import (
 // data is fetched by the SDK, never channel credentials or model answers.
 var fingerprintLoads singleflight.Group
 
-func probeModelFingerprint(ctx context.Context, channel *model.Channel, userID int, key model.StatusCheckDegradationKey) (degradationVerdict, testResult) {
+// degradationProgress is one live update of a manual check: an auto check
+// falls back to a fingerprint, the reference data is loading, or a sample
+// changed.
+type degradationProgress struct {
+	Stage  string             `json:"stage"`
+	Sample *fingerprintSample `json:"sample,omitempty"`
+}
+
+// fingerprintSample is the state of one challenge reply: waiting for numbers,
+// streaming, done or failed. Count is the numbers received so far, capped at
+// Expected; Attempt is 2 while the retry runs.
+type fingerprintSample struct {
+	Index    int    `json:"index"`
+	State    string `json:"state"`
+	Count    int    `json:"count"`
+	Expected int    `json:"expected"`
+	Attempt  int    `json:"attempt"`
+}
+
+func probeModelFingerprint(ctx context.Context, channel *model.Channel, userID int, key model.StatusCheckDegradationKey, progress func(degradationProgress)) (degradationVerdict, testResult) {
 	start := time.Now()
 	failed := degradationVerdict{Status: model.StatusCheckDegradationError}
+	progress(degradationProgress{Stage: "loading"})
 	dir := os.Getenv("LMFPD_DATA_DIR")
 	loaded := fingerprintLoads.DoChan(dir, func() (any, error) {
 		loadCtx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -67,7 +88,12 @@ func probeModelFingerprint(ctx context.Context, channel *model.Channel, userID i
 		gopool.Go(func() {
 			defer wg.Done()
 			sampleChannel := *channel
-			outputs[i], results[i] = sampleFingerprint(ctx, &sampleChannel, userID, key, challenge, start)
+			report := func(state string, count, attempt int) {
+				progress(degradationProgress{Stage: "sampling", Sample: &fingerprintSample{
+					Index: i, State: state, Count: count, Expected: challenge.ExpectedCount, Attempt: attempt,
+				}})
+			}
+			outputs[i], results[i] = sampleFingerprint(ctx, &sampleChannel, userID, key, challenge, start, report)
 		})
 	}
 	wg.Wait()
@@ -97,18 +123,24 @@ func probeModelFingerprint(ctx context.Context, channel *model.Channel, userID i
 	return judgeModelFingerprint(key.Model, analysis), result
 }
 
-func sampleFingerprint(ctx context.Context, channel *model.Channel, userID int, key model.StatusCheckDegradationKey, challenge lmfpd.Challenge, startedAt time.Time) (lmfpd.Output, testResult) {
+// report receives the sample's state, numbers received and attempt as the
+// reply streams in.
+func sampleFingerprint(ctx context.Context, channel *model.Channel, userID int, key model.StatusCheckDegradationKey, challenge lmfpd.Challenge, startedAt time.Time, report func(state string, count, attempt int)) (lmfpd.Output, testResult) {
 	var result testResult
+	count := 0
 	// Match Dubias' minimumNumbers: at least 80 and 55% of the requested
 	// count. Retry only this failed sample once, keeping the other replies.
 	minimum := max(80, (challenge.ExpectedCount*55+99)/100)
-	for range 2 {
+	for attempt := 1; attempt <= 2; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return lmfpd.Output{}, testResult{localErr: err}
 		}
+		report("waiting", 0, attempt)
+		stream := &fingerprintStream{expected: challenge.ExpectedCount, report: func(count int) { report("streaming", count, attempt) }}
 		endpoint, request := buildDegradationRequest(channel, key, challenge.Prompt)
 		offset := time.Since(startedAt).Milliseconds()
-		result = runStatusCheckDegradationChannelTest(ctx, channel, userID, key.Model, endpoint, true, -1, request)
+		result = runStatusCheckDegradationChannelTest(withTestStreamObserver(ctx, stream.observe), channel, userID, key.Model, endpoint, true, -1, request)
+		count = stream.settle()
 		if result.localErr != nil || result.newAPIError != nil {
 			continue
 		}
@@ -116,12 +148,55 @@ func sampleFingerprint(ctx context.Context, channel *model.Channel, userID int, 
 			result.ttftMs += offset
 		}
 		response := parseDegradationResponse(result.responseBody)
-		count := len(lmfpd.ParseNumbers(response.text))
+		count = len(lmfpd.ParseNumbers(response.text))
 		if !response.failed && count >= minimum && (response.completed || count >= challenge.ExpectedCount) {
+			report("done", min(count, challenge.ExpectedCount), attempt)
 			return lmfpd.Output{Text: response.text, ExpectedCount: challenge.ExpectedCount}, result
 		}
 	}
+	report("failed", min(count, challenge.ExpectedCount), 2)
 	return lmfpd.Output{}, result
+}
+
+// fingerprintStream counts the numbers of a reply while the relay writes it,
+// reading the body again at most every 200 ms.
+type fingerprintStream struct {
+	mu       sync.Mutex
+	body     []byte
+	parsedAt time.Time
+	count    int
+	expected int
+	report   func(count int)
+}
+
+func (s *fingerprintStream) observe(chunk []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.body = append(s.body, chunk...)
+	if time.Since(s.parsedAt) < 200*time.Millisecond {
+		return
+	}
+	s.parsedAt = time.Now()
+	// Read complete lines only, and drop a trailing number that the next
+	// chunk may extend (3 -> 355).
+	end := bytes.LastIndexByte(s.body, '\n')
+	if end < 0 {
+		return
+	}
+	text := strings.TrimRight(parseDegradationResponse(s.body[:end]).text, "0123456789")
+	count := min(len(lmfpd.ParseNumbers(text)), s.expected)
+	if count > s.count {
+		s.count = count
+		s.report(count)
+	}
+}
+
+// settle returns the last count reported. The relay has stopped writing once
+// the test returns.
+func (s *fingerprintStream) settle() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.count
 }
 
 func judgeModelFingerprint(name string, analysis *lmfpd.Analysis) degradationVerdict {

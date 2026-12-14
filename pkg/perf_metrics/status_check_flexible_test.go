@@ -99,14 +99,18 @@ func TestDegradationMethodsNormalizeAdvertisedAstraModels(t *testing.T) {
 		{"model":"provider/gpt-6.3-astra-fast","effort":"low","method":"astra"},
 		{"model":"provider/gpt-6.3-astra-fast","method":"candy","effort":"medium"},
 		{"model":"provider/gpt-6.3-astra-fast","method":"fingerprint","effort":"max"},
-		{"model":"gpt-6.2-astra","method":"fingerprint","effort":"low"}
+		{"model":"provider/gpt-6.3-astra-fast","method":"auto","effort":"high"},
+		{"model":"gpt-6.2-astra","method":"fingerprint","effort":"low"},
+		{"model":"gpt-6.2-astra","method":"auto","effort":"low"}
 	]}}}`)
 	require.NoError(t, err)
 	assert.Equal(t, []StatusCheckDegradationModel{
 		{Model: "provider/gpt-6.3-astra-fast", Method: "astra"},
 		{Model: "provider/gpt-6.3-astra-fast", Method: "candy"},
 		{Model: "provider/gpt-6.3-astra-fast", Method: "fingerprint"},
+		{Model: "provider/gpt-6.3-astra-fast", Method: "auto"},
 		{Model: "gpt-6.2-astra", Method: "fingerprint", Effort: "low"},
+		{Model: "gpt-6.2-astra", Method: "auto", Effort: "low"},
 	}, config.Groups["g"].Models)
 	for _, method := range []string{"astra", "invalid"} {
 		_, err = ParseStatusCheckDegradationConfig(`{"groups":{"g":{"models":[{"model":"gpt-6.2-astra","method":"` + method + `"}]}}}`)

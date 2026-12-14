@@ -115,6 +115,30 @@ func resolveChannelTestUserID(c *gin.Context) (int, error) {
 	return rootUser.Id, nil
 }
 
+type testStreamObserverKey struct{}
+
+// withTestStreamObserver makes a channel test run with ctx pass each part of
+// the client response to observe as the relay writes it.
+func withTestStreamObserver(ctx context.Context, observe func([]byte)) context.Context {
+	return context.WithValue(ctx, testStreamObserverKey{}, observe)
+}
+
+// observedRecorder records a test response and shows each write to observe.
+type observedRecorder struct {
+	*httptest.ResponseRecorder
+	observe func([]byte)
+}
+
+func (r observedRecorder) Write(data []byte) (int, error) {
+	r.observe(data)
+	return r.ResponseRecorder.Write(data)
+}
+
+func (r observedRecorder) WriteString(data string) (int, error) {
+	r.observe([]byte(data))
+	return r.ResponseRecorder.WriteString(data)
+}
+
 func testChannel(ctx context.Context, channel *model.Channel, testUserID int, testModel string, endpointType string, isStream bool) testResult {
 	return testChannelWithKey(ctx, channel, testUserID, testModel, endpointType, isStream, -1, nil)
 }
@@ -191,7 +215,11 @@ func testChannelWithKey(ctx context.Context, channel *model.Channel, testUserID 
 		}
 	}
 	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
+	var writer http.ResponseWriter = w
+	if observe, ok := ctx.Value(testStreamObserverKey{}).(func([]byte)); ok {
+		writer = observedRecorder{ResponseRecorder: w, observe: observe}
+	}
+	c, _ := gin.CreateTestContext(writer)
 
 	endpointType = normalizeChannelTestEndpoint(channel, endpointType)
 	if channel.Type == constant.ChannelTypeNovelAI {

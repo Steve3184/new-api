@@ -14,6 +14,10 @@ const (
 	DegradationCandy       = "candy"
 	DegradationAstra       = "astra"
 	DegradationFingerprint = "fingerprint"
+	// DegradationAuto runs the Astra test on 6.3 Astra models, falling back to
+	// a fingerprint when that check fails, and a fingerprint on other models.
+	// Its history is kept under auto, whichever test decided a check.
+	DegradationAuto = "auto"
 
 	// StatusCheckDegradationProbeModel stores degradation check samples so the
 	// status page can use them for hours without real requests.
@@ -64,7 +68,7 @@ func (entry *StatusCheckDegradationModel) Normalize() error {
 		if !astra {
 			return fmt.Errorf("Astra checks require a gpt-6.3-astra model")
 		}
-	case DegradationCandy, DegradationFingerprint:
+	case DegradationCandy, DegradationFingerprint, DegradationAuto:
 	default:
 		return fmt.Errorf("unsupported degradation check method %q", entry.Method)
 	}

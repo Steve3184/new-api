@@ -329,6 +329,56 @@ describe('StatusGroupList', () => {
     ).toHaveLength(1)
   })
 
+  it('labels an auto row and shows only the answers a fingerprint decided', async () => {
+    const user = userEvent.setup()
+    render(
+      <StatusGroupList
+        groups={[
+          buildGroup({
+            degradation: [
+              {
+                model: 'gpt-6.3-astra',
+                method: 'auto',
+                effort: '',
+                pass_rate: 50,
+                judged_count: 2,
+                checks: [
+                  {
+                    ts: LAST_HOUR - HOUR + 60,
+                    status: 'degraded',
+                    answer: 'disabled',
+                    latency_ms: 900,
+                  },
+                  {
+                    ts: LAST_HOUR + 60,
+                    status: 'passed',
+                    answer: 'gpt-6.3-astra',
+                    latency_ms: 400,
+                  },
+                ],
+              },
+            ],
+          }),
+        ]}
+        bucketSeconds={HOUR}
+        onSelectGroup={vi.fn()}
+      />
+    )
+
+    const checks = screen.getByRole('img', {
+      name: 'Degradation checks for gpt-6.3-astra',
+    })
+    expect(screen.getByText('Auto')).toBeVisible()
+    await user.hover(within(checks).getByLabelText(/^Model degraded: /))
+    expect(await screen.findByText('Model degraded')).toBeVisible()
+    expect(screen.queryByText(/disabled/)).toBeNull()
+    await user.unhover(within(checks).getByLabelText(/^Model degraded: /))
+    await user.hover(within(checks).getByLabelText(/^Not degraded: /))
+    expect(
+      await screen.findByText('Closest match: gpt-6.3-astra')
+    ).toBeVisible()
+  })
+
   it('places checks on the group timeline, drops older ones and shows the worst check of an hour', () => {
     render(
       <StatusGroupList

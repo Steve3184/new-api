@@ -92,7 +92,7 @@ function savedFlexibleGroups(): Record<string, unknown> {
 }
 
 describe('StatusCheckSection save', () => {
-  it('defaults Astra aliases to the fixed probe and saves the chosen method per model', async () => {
+  it('keeps saved methods, starts a newly added model on Auto and saves the chosen method per model', async () => {
     const user = userEvent.setup()
     renderSection({
       degradationMode: JSON.stringify({
@@ -127,6 +127,21 @@ describe('StatusCheckSection save', () => {
     expect(
       sheet.queryByRole('combobox', { name: /Reasoning effort for proxy/ })
     ).toBeNull()
+    await user.click(
+      sheet.getByRole('combobox', { name: 'Detection method for gpt-5' })
+    )
+    await user.click(await screen.findByRole('option', { name: 'Auto' }))
+    expect(
+      sheet.getByRole('combobox', { name: 'Reasoning effort for gpt-5' })
+    ).toHaveTextContent('low')
+    await user.click(
+      sheet.getByRole('combobox', { name: 'Select models in this group' })
+    )
+    await user.click(await screen.findByRole('option', { name: 'gpt-5-mini' }))
+    await user.keyboard('{Escape}')
+    expect(
+      sheet.getByRole('combobox', { name: 'Detection method for gpt-5-mini' })
+    ).toHaveTextContent('Auto')
     await user.click(sheet.getByRole('button', { name: 'Apply' }))
     await user.click(screen.getByRole('button', { name: /save/i }))
     await waitFor(() =>
@@ -141,7 +156,8 @@ describe('StatusCheckSection save', () => {
     if (!update) throw new Error('StatusCheckDegradationMode was not saved')
     expect(JSON.parse(update[0].value).groups.default.models).toEqual([
       { model: 'proxy/gpt-6.3-astra-fast', method: 'candy', effort: '' },
-      { model: 'gpt-5', method: 'fingerprint', effort: 'low' },
+      { model: 'gpt-5', method: 'auto', effort: 'low' },
+      { model: 'gpt-5-mini', method: 'auto', effort: '' },
     ])
   })
 
