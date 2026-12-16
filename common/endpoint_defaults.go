@@ -33,6 +33,16 @@ var defaultEndpointInfoMap = map[constant.EndpointType]EndpointInfo{
 	constant.EndpointTypeEmbeddings:            {Path: "/v1/embeddings", Method: "POST"},
 	constant.EndpointTypeSystemOne:             {Path: "/v1/systemone", Method: "POST"},
 	constant.EndpointType3D:                    {Path: "/v1/3d", Method: "POST"},
+	constant.EndpointTypeModerations:           {Path: "/v1/moderations", Method: "POST"},
+	constant.EndpointTypePredictions:           {Path: "/v1/predictions", Method: "POST"},
+	constant.EndpointTypeOCR:                   {Path: "/v1/ocr", Method: "POST"},
+	constant.EndpointTypeParse:                 {Path: "/v1/parse", Method: "POST"},
+	constant.EndpointTypeLayout:                {Path: "/v1/layout", Method: "POST"},
+	constant.EndpointTypeCuOpt:                 {Path: "/v1/cuopt", Method: "POST"},
+	constant.EndpointTypeTranslate:             {Path: "/v1/translate", Method: "POST"},
+	constant.EndpointTypeAudioEnhance:          {Path: "/v1/audio/enhance", Method: "POST"},
+	constant.EndpointTypeAudioSpeech:           {Path: "/v1/audio/speech", Method: "POST"},
+	constant.EndpointTypeAudioTranscriptions:   {Path: "/v1/audio/transcriptions", Method: "POST"},
 }
 
 // GetDefaultEndpointInfo 返回指定端点类型的默认信息以及是否存在

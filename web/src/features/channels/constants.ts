@@ -48,6 +48,8 @@ export const CHANNEL_TYPE_NOVELAI = 68
 // Never relays: its groups reuse the channels of the groups it references.
 export const CHANNEL_TYPE_GROUP_REFERENCE = 69
 
+export const CHANNEL_TYPE_NVIDIA_NIM = 70
+
 export const CHANNEL_TYPES = {
   0: 'Unknown',
   1: 'OpenAI',
@@ -113,6 +115,7 @@ export const CHANNEL_TYPES = {
   65: 'vLLM',
   66: 'SGLang',
   [CHANNEL_TYPE_TYPESAFE]: 'TypeSafe',
+  [CHANNEL_TYPE_NVIDIA_NIM]: 'NVIDIA NIM',
   [CHANNEL_TYPE_NOVELAI]: 'NovelAI',
   [CHANNEL_TYPE_GROUP_REFERENCE]: 'Group Reference',
 } as const
@@ -205,6 +208,9 @@ export const CHANNEL_PROVIDER_PRESENTATION: Partial<
   [CHANNEL_TYPE_SGLANG]: {
     descriptionKey: 'Connect to self-hosted models served by SGLang',
   },
+  [CHANNEL_TYPE_NVIDIA_NIM]: {
+    descriptionKey: 'Connect to NVIDIA NIM models',
+  },
   [CHANNEL_TYPE_TYPESAFE]: {
     descriptionKey: 'Connect to TypeSafe decision models',
   },
@@ -275,6 +281,7 @@ const CHANNEL_TYPE_DISPLAY_ORDER: number[] = [
   63,
   64,
   CHANNEL_TYPE_VLLM,
+  CHANNEL_TYPE_NVIDIA_NIM,
   CHANNEL_TYPE_TYPESAFE,
   CHANNEL_TYPE_SGLANG,
   CHANNEL_TYPE_NOVELAI,
@@ -691,6 +698,7 @@ export const TYPE_TO_KEY_PROMPT: Record<number, string> = {
   [CHANNEL_TYPE_SGLANG]:
     'SGLang API key, or EMPTY if authentication is disabled',
   [CHANNEL_TYPE_TYPESAFE]: 'OpenCode Zen API key',
+  [CHANNEL_TYPE_NVIDIA_NIM]: 'Enter API key for this channel',
 }
 
 export const CHANNEL_TYPE_WARNINGS: Record<number, string> = {

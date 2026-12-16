@@ -2,6 +2,7 @@ package constant
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -62,7 +63,16 @@ const (
 	RelayModeToolsOCR
 	RelayModeToolsASR
 	RelayModeToolsTTS
+	RelayModeNvidiaNIM
 )
+
+// NvidiaNIMPaths contains only the new native endpoints. Shared OpenAI,
+// System One and 3D routes retain their own authentication and dispatch.
+var NvidiaNIMPaths = []string{
+	"/v1/predictions", "/v1/ocr", "/v1/parse", "/v1/layout", "/v1/cuopt", "/v1/translate", "/v1/audio/enhance",
+}
+
+func IsNvidiaNIMPath(path string) bool { return slices.Contains(NvidiaNIMPaths, path) }
 
 func Path2RelayMode(path string) int {
 	if strings.HasPrefix(path, "/pg/") {
@@ -70,6 +80,9 @@ func Path2RelayMode(path string) int {
 	}
 	if parsed, err := url.Parse(path); err == nil {
 		path = parsed.Path
+	}
+	if IsNvidiaNIMPath(path) {
+		return RelayModeNvidiaNIM
 	}
 	relayMode := RelayModeUnknown
 	if path == "/v1/systemone" {

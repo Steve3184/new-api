@@ -103,6 +103,8 @@ export const STATIC_I18N_KEYS = [
   'Connect to New API model services with support for multiple task plugins',
   'SGLang',
   'Connect to self-hosted models served by SGLang',
+  'NVIDIA NIM',
+  'Connect to NVIDIA NIM models',
   'TypeSafe',
   'Connect to TypeSafe decision models',
   'SGLang server address, without /v1',

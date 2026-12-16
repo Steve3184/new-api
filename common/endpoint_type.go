@@ -70,6 +70,12 @@ func GetEndpointTypesByChannelType(channelType int, modelName string) []constant
 			constant.EndpointTypeOpenAIResponseCompact,
 			constant.EndpointTypeOpenAIAlphaSearch,
 		}
+	case constant.ChannelTypeNvidiaNIM:
+		_, endpoint := NvidiaNIMEndpoint(modelName)
+		if endpoint == "" {
+			return nil
+		}
+		return []constant.EndpointType{endpoint}
 	case constant.ChannelTypeTypeSafe:
 		endpointTypes = []constant.EndpointType{constant.EndpointTypeSystemOne}
 	case constant.ChannelTypeNovelAI:

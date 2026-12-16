@@ -28,6 +28,23 @@ func GetAndValidateRequest(c *gin.Context, format types.RelayFormat) (request dt
 	relayMode := relayconstant.Path2RelayMode(c.Request.URL.Path)
 
 	switch format {
+	case types.RelayFormatNvidiaNIM:
+		req := &dto.NvidiaNIMRequest{}
+		if c.Request.URL.Path == "/v1/parse" || c.Request.URL.Path == "/v1/audio/enhance" {
+			if c.ContentType() != gin.MIMEMultipartPOSTForm {
+				return nil, errors.New("multipart/form-data body required")
+			}
+			err = common.UnmarshalBodyReusable(c, req)
+		} else {
+			if c.ContentType() != gin.MIMEJSON {
+				return nil, errors.New("application/json body required")
+			}
+			err = common.UnmarshalBodyReusableNoCopy(c, req)
+		}
+		if err == nil && strings.TrimSpace(req.Model) == "" {
+			return nil, errors.New("model is required")
+		}
+		request = req
 	case types.RelayFormatSystemOne:
 		request, err = GetAndValidateSystemOneRequest(c)
 	case types.RelayFormatOpenAI:

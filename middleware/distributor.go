@@ -561,6 +561,12 @@ func getModelRequest(c *gin.Context) (*ModelRequest, bool, error) {
 			modelRequest.Model = modelName
 		}
 		c.Set("relay_mode", relayMode)
+	} else if relayPath == "/v1/parse" || relayPath == "/v1/audio/enhance" {
+		req, err := getModelFromRequest(c)
+		if err != nil {
+			return nil, false, err
+		}
+		modelRequest = *req
 	} else if !strings.HasPrefix(relayPath, "/v1/audio/transcriptions") && !strings.Contains(c.Request.Header.Get("Content-Type"), "multipart/form-data") {
 		req, err := getModelFromRequest(c)
 		if err != nil {
@@ -608,7 +614,7 @@ func getModelRequest(c *gin.Context) (*ModelRequest, bool, error) {
 			}
 		}
 	}
-	if strings.HasPrefix(relayPath, "/v1/audio") &&
+	if strings.HasPrefix(relayPath, "/v1/audio") && relayPath != "/v1/audio/enhance" &&
 		relayPath != "/v1/audio/speech/websocket" &&
 		relayPath != "/v1/audio/speech/tasks" &&
 		!strings.HasPrefix(relayPath, "/v1/audio/speech/tasks/") {

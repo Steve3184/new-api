@@ -8,6 +8,7 @@ import (
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relay"
+	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 
@@ -148,6 +149,9 @@ func SetRelayRouter(router *gin.Engine) {
 			controller.Relay(c, types.RelayFormatOpenAIImage)
 		})
 		httpRouter.GET("/ai/generate-image/suggest-tags", controller.NovelAIProxy)
+		for _, path := range relayconstant.NvidiaNIMPaths {
+			httpRouter.POST(strings.TrimPrefix(path, "/v1"), func(c *gin.Context) { controller.Relay(c, types.RelayFormatNvidiaNIM) })
+		}
 		httpRouter.POST("/systemone", func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatSystemOne)
 		})

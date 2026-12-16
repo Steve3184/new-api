@@ -16,6 +16,7 @@ const (
 	RelayFormatUnrealSpeechWebSocket                 = "unrealspeech_websocket"
 	RelayFormatRerank                                = "rerank"
 	RelayFormatEmbedding                             = "embedding"
+	RelayFormatNvidiaNIM                             = "nvidia_nim"
 	RelayFormatSystemOne                             = "systemone"
 
 	RelayFormatTask    = "task"

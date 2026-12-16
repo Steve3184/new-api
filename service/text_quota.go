@@ -248,6 +248,11 @@ func calculateTextQuotaSummary(ctx *gin.Context, relayInfo *relaycommon.RelayInf
 		CacheCreationRatio12h: relayInfo.PriceData.CacheCreation12hRatio,
 		UsageSemantic:         usageSemanticFromUsage(relayInfo, usage),
 	}
+	// NIM services without countable text (e.g. OCR) settle on a zero token
+	// estimate. Charge a configured call price regardless of tokens.
+	if relayInfo.ChannelMeta != nil && relayInfo.ChannelType == constant.ChannelTypeNvidiaNIM && relayInfo.PriceData.UsePrice {
+		summary.FixedPriceBilling = true
+	}
 	summary.IsClaudeUsageSemantic = summary.UsageSemantic == "anthropic"
 
 	if usage == nil {

@@ -8,6 +8,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
+	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 )
 
@@ -155,9 +156,13 @@ func channelMatchesFilter(ch *Channel, modelName string, filter dto.ChannelFilte
 		if ch.Type == constant.ChannelTypeNovelAI {
 			return filter.RequestPath == "/v1/images/generations"
 		}
-		// TypeSafe exposes only the System One protocol. Keep it out of
-		// ordinary endpoint selection, and make System One select it even
-		// when another channel serves the same model.
+		if ch.Type == constant.ChannelTypeNvidiaNIM {
+			return common.NvidiaNIMSupportsPath(ch.NvidiaNIMModel(modelName), filter.RequestPath)
+		}
+		if relayconstant.IsNvidiaNIMPath(filter.RequestPath) {
+			return false
+		}
+		// Apart from NVIDIA, only TypeSafe accepts System One.
 		if ch.Type == constant.ChannelTypeTypeSafe || filter.RequestPath == "/v1/systemone" {
 			return ch.Type == constant.ChannelTypeTypeSafe && filter.RequestPath == "/v1/systemone"
 		}
@@ -233,4 +238,24 @@ func providerChannelServes(ch *Channel, requestPath, modelName string) bool {
 	}
 	_, ok = plugin.Meta.ChannelRelayRoute(ch.GetOtherSettings().PluginRoutes, requestPath, modelName)
 	return ok
+}
+
+// NvidiaNIMModel resolves aliases for endpoint selection. The relay checks
+// mappings again, including cycle detection, before any upstream request.
+func (ch *Channel) NvidiaNIMModel(model string) string {
+	mapping := ch.GetModelMapping()
+	if mapping != "" && mapping != "{}" {
+		var names map[string]string
+		if common.UnmarshalJsonStr(mapping, &names) == nil {
+			for range len(names) {
+				next := names[model]
+				if next == "" {
+					break
+				}
+				model = next
+			}
+		}
+	}
+	name, _ := common.NvidiaNIMEndpoint(model)
+	return name
 }

@@ -129,7 +129,7 @@ func (h *relayHarness) waitIdle(t *testing.T) {
 	}
 }
 
-func newRelayHarness(t *testing.T) *relayHarness {
+func newRelayHarness(t *testing.T, extraRoutes ...func(*gin.Engine)) *relayHarness {
 	t.Helper()
 	setupRelayRouterTestDB(t)
 	require.NoError(t, i18n.Init())
@@ -149,6 +149,9 @@ func newRelayHarness(t *testing.T) *relayHarness {
 	engine := gin.New()
 	SetRelayRouter(engine)
 	SetTaskPluginProtocolRouter(engine)
+	for _, register := range extraRoutes {
+		register(engine)
+	}
 	harness := &relayHarness{upstream: newFakeUpstream(t), userID: user.Id, tokenID: token.Id}
 	harness.gateway = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		harness.active.Add(1)
