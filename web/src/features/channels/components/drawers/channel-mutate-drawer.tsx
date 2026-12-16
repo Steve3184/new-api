@@ -134,6 +134,7 @@ import {
   getAllModels,
   getChannel,
   getChannelDefaultBaseURLs,
+  getChannelTypeModels,
   getGroups,
   getPrefillGroups,
   getTaskPluginOptions,
@@ -148,6 +149,7 @@ import {
   CHANNEL_TYPE_GROUP_REFERENCE,
   CHANNEL_TYPE_NEW_API,
   CHANNEL_TYPE_NOVELAI,
+  CHANNEL_TYPE_NVIDIA_NIM,
   CHANNEL_TYPE_OLLAMA,
   CHANNEL_TYPE_OPTIONS,
   CHANNEL_TYPE_TASK_PLUGIN,
@@ -810,8 +812,22 @@ export function ChannelMutateDrawer({
     [allModelsData]
   )
 
+  const isNvidiaNIM = currentType === CHANNEL_TYPE_NVIDIA_NIM
+  // NIM serves only its built-in models; the global list would add models
+  // the channel rejects.
+  const { data: channelTypeModelsData } = useQuery({
+    queryKey: ['channel_type_models'],
+    queryFn: async () => requireServerSuccess(await getChannelTypeModels()),
+    enabled: open && !showProviderPicker && isNvidiaNIM,
+  })
+
   // Get basic models for the current channel type
   const basicModels = useMemo(() => {
+    if (isNvidiaNIM) {
+      return (
+        channelTypeModelsData?.data?.[String(CHANNEL_TYPE_NVIDIA_NIM)] ?? []
+      )
+    }
     if (!allModelsList.length) return []
     // Filter models based on common patterns for specific types
     if (currentType === 1) {
@@ -820,7 +836,7 @@ export function ChannelMutateDrawer({
       )
     }
     return allModelsList
-  }, [allModelsList, currentType])
+  }, [allModelsList, channelTypeModelsData, currentType, isNvidiaNIM])
 
   // Get prefill groups
   const prefillGroups = useMemo(
@@ -4034,7 +4050,9 @@ export function ChannelMutateDrawer({
                   disabled={!basicModels.length}
                 >
                   <FileText className='mr-2 h-4 w-4' aria-hidden='true' />
-                  {t('Fill Related Models')}
+                  {isNvidiaNIM
+                    ? t('Fill NVIDIA NIM Models')
+                    : t('Fill Related Models')}
                 </Button>
                 {modelFetchable && (
                   <>

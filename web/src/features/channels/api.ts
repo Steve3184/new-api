@@ -916,6 +916,18 @@ export async function getAllModels(): Promise<{
 }
 
 /**
+ * Get the built-in model list of each channel type, keyed by type
+ */
+export async function getChannelTypeModels(): Promise<{
+  success: boolean
+  message?: string
+  data?: Record<string, string[]>
+}> {
+  const res = await api.get('/api/models')
+  return res.data
+}
+
+/**
  * Get all enabled models, or only those enabled in one group
  */
 export async function getEnabledModels(group?: string): Promise<{

@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/relay/channel/nvidianim/rpc"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -64,10 +66,23 @@ func (a *Adaptor) grpcRequest(c *gin.Context, info *relaycommon.RelayInfo, model
 		}
 		host = u.Host
 	}
-	if info.ChannelSetting.Proxy != "" {
-		return nil, errors.New("NIM gRPC requires direct TLS or a process HTTPS proxy")
+	if u, err := url.Parse("//" + host); err == nil && u.Port() == "" {
+		host = net.JoinHostPort(u.Hostname(), "443")
 	}
-	conn, err := grpc.NewClient("dns:///"+host, grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12})), grpc.WithDisableRetry(), grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(maxResponseSize)))
+	target := "dns:///" + host
+	options := []grpc.DialOption{grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12})), grpc.WithDisableRetry(), grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(maxResponseSize))}
+	if info.ChannelSetting.Proxy != "" {
+		dial, err := service.ProxyDialContext(info.ChannelSetting.Proxy)
+		if err != nil {
+			return nil, err
+		}
+		// Hand the host name to the proxy so socks5h and CONNECT resolve it there.
+		target = "passthrough:///" + host
+		options = append(options, grpc.WithContextDialer(func(ctx context.Context, address string) (net.Conn, error) {
+			return dial(ctx, "tcp", address)
+		}))
+	}
+	conn, err := grpc.NewClient(target, options...)
 	if err != nil {
 		return nil, err
 	}

@@ -16,8 +16,6 @@ import (
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/setting/system_setting"
-
-	"golang.org/x/net/proxy"
 )
 
 var (
@@ -299,19 +297,11 @@ func configureProxyTransport(transport *http.Transport, proxyURL *url.URL) error
 		return nil
 	case "socks5", "socks5h":
 		transport.Proxy = nil
-		forwardDialer := &net.Dialer{
-			Timeout:   30 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}
-		dialer, err := proxy.FromURL(proxyURL, forwardDialer)
+		dialContext, err := socksDialContext(proxyURL)
 		if err != nil {
 			return err
 		}
-		contextDialer, ok := dialer.(proxy.ContextDialer)
-		if !ok {
-			return fmt.Errorf("SOCKS proxy dialer does not support context cancellation")
-		}
-		transport.DialContext = contextDialer.DialContext
+		transport.DialContext = dialContext
 		return nil
 	default:
 		return fmt.Errorf("unsupported proxy scheme")
