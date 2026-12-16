@@ -46,6 +46,7 @@ import type { TaskPluginOption } from '../../api'
 import {
   CHANNEL_TYPE_NEW_API,
   CHANNEL_TYPE_NOVELAI,
+  CHANNEL_TYPE_NVIDIA_NIM,
   CHANNEL_TYPE_OLLAMA,
   CHANNEL_TYPE_SGLANG,
   CHANNEL_TYPE_SUB2API,
@@ -1989,6 +1990,46 @@ test('ordinary edits discover models with saved settings and keep removed draft 
   expect(screen.getAllByRole('dialog')).toHaveLength(1)
   expect(post).not.toHaveBeenCalled()
   expect(put).not.toHaveBeenCalled()
+})
+
+test('an NVIDIA NIM channel fills only the models of its channel type', async () => {
+  editingChannel = {
+    ...editingChannel,
+    type: CHANNEL_TYPE_NVIDIA_NIM,
+    models: 'nvidia/kumo-tabular',
+  }
+  const originalGet = vi.mocked(api.get).getMockImplementation()
+  vi.mocked(api.get).mockImplementation(async (url, config) => {
+    if (url === '/api/models') {
+      return {
+        data: {
+          success: true,
+          data: { 1: ['gpt-one'], 70: ['nvidia/cuopt', 'z-ai/glm-5.3-flash'] },
+        },
+      }
+    }
+    return originalGet?.(url, config)
+  })
+  const user = userEvent.setup()
+  render(<ConfigurationHarness currentRow={editingChannel} />)
+  await screen.findByDisplayValue('Existing channel')
+
+  expect(
+    screen.queryByRole('button', { name: 'Fill Related Models' })
+  ).not.toBeInTheDocument()
+  const fill = screen.getByRole('button', { name: 'Fill NVIDIA NIM Models' })
+  await waitFor(() => expect(fill).toBeEnabled())
+  await user.click(fill)
+
+  const models = screen.getByRole('group', { name: 'Models' })
+  for (const model of ['nvidia/cuopt', 'z-ai/glm-5.3-flash']) {
+    expect(within(models).getByRole('button', { name: model })).toBeVisible()
+  }
+  for (const model of ['nvidia/kumo-tabular', 'custom-model', 'gpt-one']) {
+    expect(
+      within(models).queryByRole('button', { name: model })
+    ).not.toBeInTheDocument()
+  }
 })
 
 test('model configuration replaces the selected-count badge at the right of the model field header', async () => {

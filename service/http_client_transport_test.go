@@ -1,10 +1,12 @@
 package service
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -706,6 +708,82 @@ func TestRelayHTTP2HealthCheck(t *testing.T) {
 				assert.Equal(t, "startend", string(body))
 				assert.Equal(t, int32(2), connections.Load(), "the next request must establish a fresh connection")
 			}
+		})
+	}
+}
+
+func TestProxyDialContextTunnelsThroughHTTPConnect(t *testing.T) {
+	target, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = target.Close() })
+	go func() {
+		for {
+			conn, err := target.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				_, _ = io.Copy(conn, conn)
+			}()
+		}
+	}()
+
+	for _, tc := range []struct {
+		name, status, wantErr string
+	}{
+		{name: "an accepted tunnel carries bytes both ways", status: "200 Connection established"},
+		{name: "a rejected tunnel fails the dial", status: "407 Proxy Authentication Required", wantErr: "407"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			proxyListener, err := net.Listen("tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = proxyListener.Close() })
+			seen := make(chan *http.Request, 1)
+			go func() {
+				conn, err := proxyListener.Accept()
+				if err != nil {
+					return
+				}
+				defer conn.Close()
+				request, err := http.ReadRequest(bufio.NewReader(conn))
+				if err != nil {
+					return
+				}
+				seen <- request
+				if tc.wantErr != "" {
+					_, _ = io.WriteString(conn, "HTTP/1.1 "+tc.status+"\r\n\r\n")
+					return
+				}
+				upstream, err := net.Dial("tcp", request.Host)
+				if err != nil {
+					return
+				}
+				defer upstream.Close()
+				_, _ = io.WriteString(conn, "HTTP/1.1 "+tc.status+"\r\n\r\n")
+				go func() { _, _ = io.Copy(upstream, conn) }()
+				_, _ = io.Copy(conn, upstream)
+			}()
+
+			dial, err := ProxyDialContext("http://user:secret@" + proxyListener.Addr().String())
+			require.NoError(t, err)
+			conn, err := dial(context.Background(), "tcp", target.Addr().String())
+			request := <-seen
+			assert.Equal(t, http.MethodConnect, request.Method)
+			assert.Equal(t, target.Addr().String(), request.Host)
+			assert.Equal(t, "Basic "+base64.StdEncoding.EncodeToString([]byte("user:secret")), request.Header.Get("Proxy-Authorization"))
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			defer conn.Close()
+			_, err = io.WriteString(conn, "ping")
+			require.NoError(t, err)
+			reply := make([]byte, 4)
+			_, err = io.ReadFull(conn, reply)
+			require.NoError(t, err)
+			assert.Equal(t, "ping", string(reply))
 		})
 	}
 }
