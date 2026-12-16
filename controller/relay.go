@@ -36,6 +36,9 @@ import (
 
 func relayHandler(c *gin.Context, info *relaycommon.RelayInfo) *types.NewAPIError {
 	var err *types.NewAPIError
+	if common.GetContextKeyInt(c, constant.ContextKeyChannelType) == constant.ChannelTypeNvidiaNIM && info.RelayMode != relayconstant.RelayModeChatCompletions {
+		return relay.NvidiaNIMHelper(c, info)
+	}
 	switch info.RelayMode {
 	case relayconstant.RelayModeImagesGenerations, relayconstant.RelayModeImagesEdits:
 		err = relay.ImageHelper(c, info)
@@ -238,8 +241,12 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		}
 		service.AppendUsedChannel(c, channel.Id)
 		channelType := common.GetContextKeyInt(c, constant.ContextKeyChannelType)
-		if (channelType == constant.ChannelTypeTypeSafe) != (relayInfo.RelayMode == relayconstant.RelayModeSystemOne) {
-			newAPIError = types.NewErrorWithStatusCode(errors.New("TypeSafe channels support only /v1/systemone; /v1/systemone requires a TypeSafe channel"), types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+		if channelType != constant.ChannelTypeNvidiaNIM && relayFormat == types.RelayFormatNvidiaNIM {
+			newAPIError = types.NewErrorWithStatusCode(errors.New("this endpoint requires an NVIDIA NIM channel"), types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+			break
+		}
+		if channelType != constant.ChannelTypeNvidiaNIM && (channelType == constant.ChannelTypeTypeSafe) != (relayInfo.RelayMode == relayconstant.RelayModeSystemOne) {
+			newAPIError = types.NewErrorWithStatusCode(errors.New("TypeSafe channels support only /v1/systemone; /v1/systemone requires a TypeSafe or NVIDIA NIM channel"), types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 			break
 		}
 		if billingErr := service.PrepareTieredBillingForSelectedGroup(c, relayInfo); billingErr != nil {

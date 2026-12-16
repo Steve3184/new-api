@@ -23,6 +23,16 @@ const (
 	EndpointTypeOpenAIVideo           EndpointType = "openai-video"
 	EndpointType3D                    EndpointType = "3d"
 	EndpointTypeSystemOne             EndpointType = "systemone"
+	EndpointTypeModerations           EndpointType = "moderations"
+	EndpointTypePredictions           EndpointType = "predictions"
+	EndpointTypeOCR                   EndpointType = "ocr"
+	EndpointTypeParse                 EndpointType = "parse"
+	EndpointTypeLayout                EndpointType = "layout"
+	EndpointTypeCuOpt                 EndpointType = "cuopt"
+	EndpointTypeTranslate             EndpointType = "translate"
+	EndpointTypeAudioEnhance          EndpointType = "audio-enhance"
+	EndpointTypeAudioSpeech           EndpointType = "audio-speech"
+	EndpointTypeAudioTranscriptions   EndpointType = "audio-transcriptions"
 )
 
 // Finish reasons shared by the OpenAI-compatible response formats.

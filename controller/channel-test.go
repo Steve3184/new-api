@@ -23,6 +23,7 @@ import (
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relay"
+	"github.com/QuantumNous/new-api/relay/channel/nvidianim"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
@@ -226,6 +227,14 @@ func testChannelWithKey(ctx context.Context, channel *model.Channel, testUserID 
 	c, _ := gin.CreateTestContext(writer)
 
 	endpointType = normalizeChannelTestEndpoint(channel, endpointType)
+	if channel.Type == constant.ChannelTypeNvidiaNIM {
+		_, ep := common.NvidiaNIMEndpoint(channel.NvidiaNIMModel(testModel))
+		if ep == "" {
+			return testResult{localErr: errors.New("unknown NVIDIA NIM model")}
+		}
+		endpointType = string(ep)
+		isStream = false
+	}
 	if channel.Type == constant.ChannelTypeNovelAI {
 		// NovelAI can use MessagePack upstream, but the image test returns JSON, not SSE.
 		isStream = false
@@ -323,6 +332,10 @@ func testChannelWithKey(ctx context.Context, channel *model.Channel, testUserID 
 			relayFormat = types.RelayFormatOpenAIResponses
 		case constant.EndpointTypeOpenAIResponseCompact:
 			relayFormat = types.RelayFormatOpenAIResponsesCompaction
+		case constant.EndpointTypePredictions, constant.EndpointTypeOCR, constant.EndpointTypeLayout, constant.EndpointTypeParse, constant.EndpointTypeCuOpt, constant.EndpointTypeTranslate, constant.EndpointTypeAudioEnhance, constant.EndpointType3D:
+			relayFormat = types.RelayFormatNvidiaNIM
+		case constant.EndpointTypeAudioSpeech, constant.EndpointTypeAudioTranscriptions:
+			relayFormat = types.RelayFormatOpenAIAudio
 		case constant.EndpointTypeSystemOne:
 			relayFormat = types.RelayFormatSystemOne
 		case constant.EndpointTypeAnthropic:
@@ -459,7 +472,13 @@ func testChannelWithKey(ctx context.Context, channel *model.Channel, testUserID 
 
 	var convertedRequest any
 	// 根据 RelayMode 选择正确的转换函数
-	switch info.RelayMode {
+	conversionMode := info.RelayMode
+	if channel.Type == constant.ChannelTypeNvidiaNIM && conversionMode != relayconstant.RelayModeChatCompletions {
+		conversionMode = relayconstant.RelayModeNvidiaNIM
+	}
+	switch conversionMode {
+	case relayconstant.RelayModeNvidiaNIM:
+		convertedRequest, err = nvidianim.Payload(c, info)
 	case relayconstant.RelayModeEmbeddings:
 		// Embedding 请求 - request 已经是正确的类型
 		if embeddingReq, ok := request.(*dto.EmbeddingRequest); ok {
@@ -939,6 +958,12 @@ func detectErrorMessageFromJSONBytes(jsonBytes []byte) string {
 }
 
 func buildTestRequest(model string, endpointType string, channel *model.Channel, isStream bool) dto.Request {
+	if channel != nil && channel.Type == constant.ChannelTypeNvidiaNIM {
+		if req := nvidianim.ProbeRequest(channel.NvidiaNIMModel(model)); req != nil {
+			req.SetModelName(model)
+			return req
+		}
+	}
 	testResponsesInput := json.RawMessage(`[{"role":"user","content":"hi"}]`)
 
 	// 根据端点类型构建不同的测试请求

@@ -27,7 +27,7 @@ import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
 import type { TaskPluginOption } from '../../api'
-import { CHANNEL_TYPE_NOVELAI } from '../../constants'
+import { CHANNEL_TYPE_NOVELAI, CHANNEL_TYPE_NVIDIA_NIM } from '../../constants'
 import { channelSchema, type Channel } from '../../types'
 import { ChannelTypeLogo } from '../channel-type-badge'
 import { ChannelsProvider, useChannels } from '../channels-provider'
@@ -156,4 +156,19 @@ test('the NovelAI channel shows the installed NovelAI SVG', async () => {
 
   const title = await screen.findByText('NovelAI', { selector: 'svg title' })
   expect(title.closest('svg')).toHaveAttribute('width', '18')
+})
+
+test('NVIDIA NIM detects its endpoint for each model in a batch', async () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChannelsProvider>
+        <OpenDialog channel={channel(CHANNEL_TYPE_NVIDIA_NIM)} />
+      </ChannelsProvider>
+    </QueryClientProvider>
+  )
+
+  expect(
+    await screen.findByRole('switch', { name: 'Stream Mode' })
+  ).toHaveAttribute('aria-disabled', 'true')
+  expect(await endpointOptions()).toEqual(['Auto detect (default)'])
 })

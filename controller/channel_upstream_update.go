@@ -388,6 +388,9 @@ func agnesModelsURL(channel *model.Channel) string {
 }
 
 func fetchChannelUpstreamModelIDs(channel *model.Channel) ([]string, error) {
+	if channel.Type == constant.ChannelTypeNvidiaNIM {
+		return common.NvidiaNIMModels(), nil
+	}
 	if channel.Type == constant.ChannelTypeAgnes {
 		key, _, apiErr := channel.GetNextEnabledKey()
 		if apiErr != nil {

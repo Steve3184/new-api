@@ -24,6 +24,16 @@ const (
 	EndpointTypeOpenAIVideo           = types.EndpointTypeOpenAIVideo
 	EndpointType3D                    = types.EndpointType3D
 	EndpointTypeSystemOne             = types.EndpointTypeSystemOne
+	EndpointTypeModerations           = types.EndpointTypeModerations
+	EndpointTypePredictions           = types.EndpointTypePredictions
+	EndpointTypeOCR                   = types.EndpointTypeOCR
+	EndpointTypeParse                 = types.EndpointTypeParse
+	EndpointTypeLayout                = types.EndpointTypeLayout
+	EndpointTypeCuOpt                 = types.EndpointTypeCuOpt
+	EndpointTypeTranslate             = types.EndpointTypeTranslate
+	EndpointTypeAudioEnhance          = types.EndpointTypeAudioEnhance
+	EndpointTypeAudioSpeech           = types.EndpointTypeAudioSpeech
+	EndpointTypeAudioTranscriptions   = types.EndpointTypeAudioTranscriptions
 )
 
 // Model names the distributor assigns to the DeepSeek tool APIs under

@@ -1,8 +1,11 @@
 package router
 
 import (
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/controller"
 	"github.com/QuantumNous/new-api/middleware"
+	"github.com/QuantumNous/new-api/relaykit/types"
 
 	"github.com/gin-gonic/gin"
 )
@@ -45,7 +48,13 @@ func SetVideoRouter(router *gin.Engine) {
 	threeDRouter.Use(middleware.RouteTag("relay"))
 	threeDRouter.Use(middleware.TokenAuth(), middleware.Distribute())
 	{
-		threeDRouter.POST("/3d", controller.RelayTask)
+		threeDRouter.POST("/3d", func(c *gin.Context) {
+			if common.GetContextKeyInt(c, constant.ContextKeyChannelType) == constant.ChannelTypeNvidiaNIM {
+				controller.Relay(c, types.RelayFormatNvidiaNIM)
+				return
+			}
+			controller.RelayTask(c)
+		})
 		threeDRouter.GET("/3d/:task_id", controller.RelayTaskFetch)
 	}
 

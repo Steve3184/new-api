@@ -507,6 +507,7 @@ var streamSupportedChannels = map[int]bool{
 	constant.ChannelTypeVLLM:           true,
 	constant.ChannelTypeSGLang:         true,
 	constant.ChannelTypeTencent:        true,
+	constant.ChannelTypeNvidiaNIM:      true,
 }
 
 func GenRelayInfoWs(c *gin.Context, ws *websocket.Conn) *RelayInfo {
@@ -749,6 +750,11 @@ func GenRelayInfo(c *gin.Context, relayFormat types.RelayFormat, request dto.Req
 	var info *RelayInfo
 	var err error
 	switch relayFormat {
+	case types.RelayFormatNvidiaNIM:
+		info = genBaseRelayInfo(c, request)
+		info.RelayMode = relayconstant.RelayModeNvidiaNIM
+		info.RelayFormat = relayFormat
+		info.IsStream = false
 	case types.RelayFormatSystemOne:
 		if request, ok := request.(*dto.SystemOneRequest); ok {
 			info = genBaseRelayInfo(c, request)

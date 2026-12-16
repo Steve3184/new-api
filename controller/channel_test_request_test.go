@@ -516,3 +516,41 @@ func TestCloudflareEmbeddingResponseCompatibility(t *testing.T) {
 		})
 	}
 }
+
+func TestNvidiaNIMChannelDiscoveryAndProbe(t *testing.T) {
+	user, _ := setupResponsesWSRequestTest(t)
+	service.InitHttpClient()
+	before := ratio_setting.ModelPrice2JSONString()
+	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(before)) })
+	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"table":0.01}`))
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/v1/structured-data/nvidia/kumo-relational/predictions", r.URL.Path)
+		var body dto.NvidiaNIMRequest
+		if !assert.NoError(t, common.DecodeJson(r.Body, &body)) {
+			return
+		}
+		assert.Equal(t, "kumo-relational", body.Model)
+		assert.Contains(t, string(body.Fields["schema"]), "relationships")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"predictions":[{"row_index":0,"prediction":false}]}`)
+	}))
+	defer upstream.Close()
+	ch := &model.Channel{Type: constant.ChannelTypeNvidiaNIM, Key: "fixture-key", BaseURL: common.GetPointer(upstream.URL + "/v1/"), Name: "nim-test", Models: "table", ModelMapping: common.GetPointer(`{"table":"nvidia/kumo-relational"}`), Group: "default"}
+	models, err := fetchChannelUpstreamModelIDs(ch)
+	require.NoError(t, err)
+	assert.Contains(t, models, "nvidia/kumo-relational")
+	assert.Contains(t, models, "nvidia/studiovoice")
+	assert.Contains(t, models, "perplexity-ai/pplx-decider-v1.3")
+	for _, name := range models {
+		eps := common.GetEndpointTypesByChannelType(ch.Type, name)
+		require.Len(t, eps, 1, name)
+		endpoint, ok := common.GetDefaultEndpointInfo(eps[0])
+		require.True(t, ok, name)
+		assert.Equal(t, "POST", endpoint.Method)
+		assert.NotEqual(t, "/v1/decisions", endpoint.Path)
+	}
+	result := testChannel(context.Background(), ch, user.Id, "table", "", true)
+	require.NoError(t, result.localErr)
+	require.Nil(t, result.newAPIError)
+	assert.Equal(t, "/v1/predictions", result.context.Request.URL.Path)
+}

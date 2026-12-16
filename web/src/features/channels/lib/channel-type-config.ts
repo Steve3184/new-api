@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import {
   CHANNEL_TYPES,
+  CHANNEL_TYPE_NVIDIA_NIM,
   CHANNEL_TYPE_VLLM,
   CHANNEL_TYPE_SGLANG,
 } from '../constants'
@@ -226,6 +227,15 @@ export const CHANNEL_TYPE_CONFIGS: Record<number, ChannelTypeConfig> = {
       baseUrl: 'Default: https://apihub.agnes-ai.com',
       key: 'Agnes API key',
       models: 'agnes-video-v2.0,agnes-video-2.5,agnes-video-2.5-flash',
+    },
+  },
+  [CHANNEL_TYPE_NVIDIA_NIM]: {
+    id: CHANNEL_TYPE_NVIDIA_NIM,
+    name: CHANNEL_TYPES[CHANNEL_TYPE_NVIDIA_NIM],
+    icon: 'Nvidia',
+    hints: {
+      key: 'Enter API key for this channel',
+      models: 'Models',
     },
   },
   68: {

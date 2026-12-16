@@ -7753,6 +7753,8 @@
     "Connect to Agnes multimodal model services": "连接 Agnes 多模态模型服务",
     "Connect to Meshy2API 3D generation services": "连接 Meshy2API 3D 生成服务",
     "Connect to model services from another New API instance": "接入另一个 New API 实例提供的模型服务",
+    "NVIDIA NIM": "NVIDIA NIM",
+    "Connect to NVIDIA NIM models": "连接 NVIDIA NIM 模型",
     "Connect to TypeSafe decision models": "连接 TypeSafe 决策模型",
     "Connect to UnrealSpeech text-to-speech services": "连接 UnrealSpeech 文本转语音服务",
     "Content to send": "发送内容",

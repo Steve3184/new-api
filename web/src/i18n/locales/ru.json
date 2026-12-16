@@ -7753,6 +7753,8 @@
     "Connect to Agnes multimodal model services": "Подключение к сервисам мультимодальных моделей Agnes",
     "Connect to Meshy2API 3D generation services": "Подключение к сервисам 3D-генерации Meshy2API",
     "Connect to model services from another New API instance": "Подключение к сервисам моделей другого экземпляра New API",
+    "NVIDIA NIM": "NVIDIA NIM",
+    "Connect to NVIDIA NIM models": "Подключение к моделям NVIDIA NIM",
     "Connect to TypeSafe decision models": "Подключение к моделям принятия решений TypeSafe",
     "Connect to UnrealSpeech text-to-speech services": "Подключение к сервисам синтеза речи UnrealSpeech",
     "Content to send": "Отправляемый текст",

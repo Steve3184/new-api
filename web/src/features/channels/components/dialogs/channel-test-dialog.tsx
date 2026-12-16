@@ -85,6 +85,7 @@ import { updateChannel } from '../../api'
 import {
   CHANNEL_TYPE_GROUP_REFERENCE,
   CHANNEL_TYPE_NOVELAI,
+  CHANNEL_TYPE_NVIDIA_NIM,
   CHANNEL_TYPE_TASK_PLUGIN,
 } from '../../constants'
 import { useReferencedGroupModels } from '../../hooks/use-referenced-group-models'
@@ -389,11 +390,13 @@ function ChannelTestDialogContent({
       : undefined
   )
   const relayPaths = plugin?.relayPaths
+  const isNvidiaNIM = currentRow.type === CHANNEL_TYPE_NVIDIA_NIM
   const isNovelAI = currentRow.type === CHANNEL_TYPE_NOVELAI
   const endpointSelectItems = useMemo(
     () =>
       endpointTypeOptions
         .filter((option) => {
+          if (isNvidiaNIM) return option.value === 'auto'
           if (isNovelAI) {
             return (
               option.value === 'auto' || option.value === 'image-generation'
@@ -405,7 +408,7 @@ function ChannelTestDialogContent({
           value: option.value,
           label: t(option.label),
         })),
-    [isNovelAI, relayPaths, t]
+    [isNovelAI, isNvidiaNIM, relayPaths, t]
   )
 
   const dismissBatchProgressToast = useCallback(() => {
@@ -460,7 +463,7 @@ function ChannelTestDialogContent({
   }, [])
 
   const streamDisabled =
-    isNovelAI || STREAM_INCOMPATIBLE_ENDPOINTS.has(endpointType)
+    isNovelAI || isNvidiaNIM || STREAM_INCOMPATIBLE_ENDPOINTS.has(endpointType)
   const effectiveStreamTest = !streamDisabled && isStreamTest
 
   const handleEndpointTypeChange = useCallback((value: string | null) => {

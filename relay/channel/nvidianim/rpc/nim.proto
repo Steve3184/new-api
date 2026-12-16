@@ -1,0 +1,52 @@
+syntax = "proto3";
+package nim;
+option go_package = "github.com/QuantumNous/new-api/relay/channel/nvidianim/rpc";
+
+// Wire-compatible subset of Riva ASR, NMT, TTS and Maxine EnhanceAudio.
+// Keep field numbers identical to the NVIDIA service definitions.
+message Config {
+  int32 encoding = 1;
+  int32 sample_rate_hertz = 2;
+  string language_code = 3;
+  int32 max_alternatives = 4;
+  int32 audio_channel_count = 7;
+  bool enable_automatic_punctuation = 11;
+}
+message RecognizeRequest {
+  Config config = 1;
+  bytes audio = 2;
+}
+message StreamingConfig { Config config = 1; }
+message StreamRequest {
+  oneof request {
+    StreamingConfig streaming_config = 1;
+    bytes audio_content = 2;
+  }
+}
+message Recognition {
+  message Result {
+    message Alternative { string transcript = 1; }
+    repeated Alternative alternatives = 1;
+  }
+  repeated Result results = 1;
+}
+message Synthesis {
+  string text = 1;
+  string language_code = 2;
+  int32 encoding = 3;
+  int32 sample_rate_hz = 4;
+  string voice_name = 5;
+}
+message Audio { bytes audio = 1; }
+message TranslateRequest {
+  repeated string texts = 1;
+  string source_language = 3;
+  string target_language = 4;
+}
+message Translations {
+  message Translation {
+    string text = 1;
+    string language = 2;
+  }
+  repeated Translation translations = 1;
+}
