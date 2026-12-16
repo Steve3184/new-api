@@ -634,6 +634,64 @@ func finalizeSubscriptionRenewal(renewal *subscriptionRenewal) {
 	}))
 }
 
+// extendActiveSubscriptionTx renews the user's active subscription of the plan
+// in place for a redemption code. The period of plan, a usage tier view, is
+// converted to the subscription's own tier before it is added to the end
+// time, so the code keeps its value at that tier. It returns nil when the user
+// has no active subscription of the plan to extend.
+func extendActiveSubscriptionTx(tx *gorm.DB, userId int, plan *SubscriptionPlan) (*UserSubscription, error) {
+	// Lock in the order purchase and auto-renewal use: user, plan, subscription.
+	var user User
+	if err := lockForUpdate(tx).Select("id").Where("id = ?", userId).First(&user).Error; err != nil {
+		return nil, err
+	}
+	if _, err := syncSubscriptionPlanEntitlementTx(tx, plan.Id); err != nil {
+		return nil, err
+	}
+	now := getDBTimestamp(tx)
+	var sub UserSubscription
+	found := lockForUpdate(tx).
+		Where("user_id = ? AND plan_id = ? AND status = ? AND end_time > ?", userId, plan.Id, "active", now).
+		Order("end_time desc, id desc").
+		Limit(1).
+		Find(&sub)
+	if found.Error != nil {
+		return nil, found.Error
+	}
+	if found.RowsAffected == 0 {
+		return nil, nil
+	}
+	// Groups kept from the old billing policy last for the current period
+	// only; a code for the plan as it is today must not stretch them.
+	if grant := sub.legacyCycleGrant(); len(grant.Access) > 0 || len(grant.Quota) > 0 {
+		return nil, nil
+	}
+	fullEnd, err := calcPlanEndTime(time.Unix(sub.EndTime, 0), plan)
+	if err != nil {
+		return nil, err
+	}
+	// A 1x code adds half the period to a 2x subscription; a code of the same
+	// tier adds the whole period.
+	added := (fullEnd - sub.EndTime) * int64(max(plan.UsageMultiplier, 1)) / int64(max(sub.Multiplier, 1))
+	if added <= 0 {
+		return nil, errors.New("subscription extension is empty")
+	}
+	updates := map[string]any{"end_time": sub.EndTime + added}
+	if NormalizeResetPeriod(plan.QuotaResetPeriod) == SubscriptionResetNever && sub.AmountTotal > 0 && plan.TotalAmount > 0 {
+		// Quota that never resets covers the whole period, so the extra time
+		// brings the code's quota with it.
+		updates["amount_total"] = min(sub.AmountTotal+plan.TotalAmount, common.MaxWalletQuota)
+	}
+	if err := tx.Model(&sub).Updates(updates).Error; err != nil {
+		return nil, err
+	}
+	// Schedule the resets that fell past the old end time.
+	if err := maybeResetUserSubscriptionWithPlanTx(tx, &sub, plan, now); err != nil {
+		return nil, err
+	}
+	return &sub, nil
+}
+
 // GetSubscriptionPlanTier loads a plan priced and sized for the usage tier
 // multiplier, for checkout flows that charge the tier price.
 func GetSubscriptionPlanTier(planId int, multiplier int) (*SubscriptionPlan, error) {

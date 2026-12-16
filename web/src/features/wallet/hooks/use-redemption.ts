@@ -20,7 +20,7 @@ import i18next from 'i18next'
 import { useState, useCallback } from 'react'
 import { toast } from 'sonner'
 
-import { formatQuota } from '@/lib/format'
+import { formatQuota, formatTimestampToDate } from '@/lib/format'
 
 import { redeemTopupCode } from '../api'
 
@@ -55,6 +55,15 @@ export function useRedemption() {
             toast.success(
               i18next.t('Redemption successful! Added: {{quota}}', {
                 quota: formatQuota(response.data),
+              })
+            )
+          } else if (response.data.subscription_renewed) {
+            toast.success(
+              i18next.t('Subscription {{plan}} renewed until {{time}}', {
+                plan: response.data.subscription_plan_title,
+                time: formatTimestampToDate(
+                  response.data.subscription_end_time
+                ),
               })
             )
           } else {

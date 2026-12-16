@@ -49,6 +49,10 @@ type RedemptionResult struct {
 	Quota                 int
 	SubscriptionPlanId    int
 	SubscriptionPlanTitle string
+	// SubscriptionRenewed reports that the code extended an active
+	// subscription of the plan instead of starting a new one.
+	SubscriptionRenewed bool
+	SubscriptionEndTime int64
 }
 
 func normalizeSubscriptionRedemptionQuotas() error {
@@ -262,11 +266,22 @@ func RedeemWithResult(key string, userId int) (result *RedemptionResult, err err
 				return errors.New("该兑换码已被使用")
 			}
 			if plan != nil {
-				if _, err := CreateUserSubscriptionFromPlanTx(tx, userId, plan, "redemption"); err != nil {
-					return err
-				}
 				result.SubscriptionPlanId = plan.Id
 				result.SubscriptionPlanTitle = plan.Title
+				renewed, err := extendActiveSubscriptionTx(tx, userId, plan)
+				if err != nil {
+					return err
+				}
+				if renewed != nil {
+					result.SubscriptionRenewed = true
+					result.SubscriptionEndTime = renewed.EndTime
+					return nil
+				}
+				sub, err := CreateUserSubscriptionFromPlanTx(tx, userId, plan, "redemption")
+				if err != nil {
+					return err
+				}
+				result.SubscriptionEndTime = sub.EndTime
 				upgradeGroup = strings.TrimSpace(plan.UpgradeGroup)
 				return nil
 			}
@@ -277,7 +292,14 @@ func RedeemWithResult(key string, userId int) (result *RedemptionResult, err err
 			return creditTopUpQuota(tx, userId, redemption.Quota, nil)
 		})
 		if err == nil {
-			if result.SubscriptionPlanId > 0 {
+			if result.SubscriptionRenewed {
+				InvalidateUserSubscriptionRateLimitCache(userId)
+				RecordLog(userId, LogTypeTopup, common.NewMessage("Renewed subscription plan {{plan}} until {{end_time}}, code ID {{id}}", map[string]any{
+					"plan":     result.SubscriptionPlanTitle,
+					"end_time": time.Unix(result.SubscriptionEndTime, 0).Format("2006-01-02 15:04:05"),
+					"id":       redemption.Id,
+				}))
+			} else if result.SubscriptionPlanId > 0 {
 				InvalidateUserSubscriptionRateLimitCache(userId)
 				if upgradeGroup != "" {
 					refreshSubscriptionUserGroupCache(userId, "redemption completion")
