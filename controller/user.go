@@ -1459,6 +1459,8 @@ func TopUp(c *gin.Context) {
 		data = gin.H{
 			"subscription_plan_id":    redemptionResult.SubscriptionPlanId,
 			"subscription_plan_title": redemptionResult.SubscriptionPlanTitle,
+			"subscription_renewed":    redemptionResult.SubscriptionRenewed,
+			"subscription_end_time":   redemptionResult.SubscriptionEndTime,
 		}
 	}
 	c.JSON(http.StatusOK, gin.H{

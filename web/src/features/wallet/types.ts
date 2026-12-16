@@ -38,6 +38,8 @@ export type RedemptionResponse = ApiResponse<
   | {
       subscription_plan_id: number
       subscription_plan_title: string
+      subscription_renewed?: boolean
+      subscription_end_time?: number
     }
 >
 export type AmountResponse = ApiResponse<string>

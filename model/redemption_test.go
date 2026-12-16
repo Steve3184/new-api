@@ -2,13 +2,20 @@ package model
 
 import (
 	"errors"
+	"fmt"
+	"os"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/driver/mysql"
+	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	"gorm.io/gorm/schema"
 )
 
 func TestSearchRedemptionsFiltersAndPaginates(t *testing.T) {
@@ -377,4 +384,160 @@ func TestSubscriptionRedemptionPersistsZeroWalletQuota(t *testing.T) {
 	persisted = Redemption{}
 	require.NoError(t, DB.Where("key = ?", legacy.Key).First(&persisted).Error)
 	assert.Zero(t, persisted.Quota)
+}
+
+// TestSubscriptionRedemptionRenewsActiveSubscription redeems plan codes for
+// users who already hold the plan on every supported database: the active
+// subscription is extended in place, converted to its own usage tier, instead
+// of adding a second subscription that the plan limits would reject.
+func TestSubscriptionRedemptionRenewsActiveSubscription(t *testing.T) {
+	const day = int64(24 * 3600)
+	tiers := `[{"multiplier":2,"price_amount":20}]`
+	cases := []struct {
+		name string
+		plan SubscriptionPlan
+		sub  UserSubscription
+		// codeMultiplier is the usage tier the code was issued for.
+		codeMultiplier int
+		renewed        bool
+		wantAdded      func(oldEnd int64) int64
+		wantTotal      int64
+		wantNextReset  func(sub UserSubscription) int64
+	}{
+		{
+			name:           "same tier adds the whole period and its quota",
+			plan:           SubscriptionPlan{DurationUnit: SubscriptionDurationMonth, DurationValue: 1, TotalAmount: 1000, QuotaResetPeriod: SubscriptionResetNever, MaxPurchasePerUser: 1, MaxActivePerUser: 1},
+			sub:            UserSubscription{Multiplier: 1, AmountTotal: 1000, AmountUsed: 400},
+			codeMultiplier: 1,
+			renewed:        true,
+			wantAdded:      func(oldEnd int64) int64 { return time.Unix(oldEnd, 0).AddDate(0, 1, 0).Unix() - oldEnd },
+			wantTotal:      2000,
+		},
+		{
+			name:           "lower tier adds its share of the period and its quota",
+			plan:           SubscriptionPlan{DurationUnit: SubscriptionDurationDay, DurationValue: 30, TotalAmount: 1000, QuotaResetPeriod: SubscriptionResetNever, UsageTiers: tiers, MaxActivePerUser: 1},
+			sub:            UserSubscription{Multiplier: 2, AmountTotal: 2000, AmountUsed: 1500},
+			codeMultiplier: 1,
+			renewed:        true,
+			wantAdded:      func(int64) int64 { return 15 * day },
+			wantTotal:      3000,
+		},
+		{
+			name:           "resetting quota keeps its window and schedules resets past the old end",
+			plan:           SubscriptionPlan{DurationUnit: SubscriptionDurationDay, DurationValue: 1, TotalAmount: 500, QuotaResetPeriod: SubscriptionResetCustom, QuotaResetCustomSeconds: 3600},
+			sub:            UserSubscription{Multiplier: 1, AmountTotal: 500, AmountUsed: 200},
+			codeMultiplier: 1,
+			renewed:        true,
+			wantAdded:      func(int64) int64 { return day },
+			wantTotal:      500,
+			wantNextReset:  func(sub UserSubscription) int64 { return sub.StartTime + 3600 },
+		},
+		{
+			name:           "expired subscription is left alone and a new one starts",
+			plan:           SubscriptionPlan{DurationUnit: SubscriptionDurationDay, DurationValue: 30, TotalAmount: 1000, QuotaResetPeriod: SubscriptionResetNever},
+			sub:            UserSubscription{Multiplier: 1, AmountTotal: 1000, AmountUsed: 1000},
+			codeMultiplier: 1,
+			wantAdded:      func(int64) int64 { return 0 },
+			wantTotal:      1000,
+		},
+	}
+	for _, engine := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(engine, func(t *testing.T) {
+			var driver gorm.Dialector
+			switch engine {
+			case "sqlite":
+				driver = sqlite.Open(":memory:")
+			case "mysql":
+				dsn := os.Getenv("TEST_MYSQL_DSN")
+				if dsn == "" {
+					t.Skip("TEST_MYSQL_DSN not configured")
+				}
+				driver = mysql.Open(dsn)
+			case "postgres":
+				dsn := os.Getenv("TEST_POSTGRES_DSN")
+				if dsn == "" {
+					t.Skip("TEST_POSTGRES_DSN not configured")
+				}
+				driver = postgres.New(postgres.Config{DSN: dsn, PreferSimpleProtocol: true})
+			}
+			prefix := fmt.Sprintf("redeem_renew_%d_", time.Now().UnixNano())
+			db, err := gorm.Open(driver, &gorm.Config{NamingStrategy: schema.NamingStrategy{TablePrefix: prefix}})
+			require.NoError(t, err)
+			sqlDB, err := db.DB()
+			require.NoError(t, err)
+			if engine == "sqlite" {
+				sqlDB.SetMaxOpenConns(1)
+			}
+			var version string
+			versionQuery := "SELECT version()"
+			if engine == "sqlite" {
+				versionQuery = "SELECT sqlite_version()"
+			}
+			require.NoError(t, db.Raw(versionQuery).Scan(&version).Error)
+			t.Logf("database version: %s", version)
+			oldDB, oldLogDB, oldType, oldLogType := DB, LOG_DB, common.MainDatabaseType(), common.LogDatabaseType()
+			DB, LOG_DB = db, db
+			common.SetDatabaseTypes(common.DatabaseType(engine), common.DatabaseType(engine))
+			initCol()
+			tables := []any{&Redemption{}, &UserSubscription{}, &SubscriptionPlan{}, &User{}, &Log{}, &SystemTask{}}
+			t.Cleanup(func() {
+				DB, LOG_DB = oldDB, oldLogDB
+				common.SetDatabaseTypes(oldType, oldLogType)
+				initCol()
+				require.NoError(t, db.Migrator().DropTable(tables...))
+				require.NoError(t, sqlDB.Close())
+			})
+			require.NoError(t, db.AutoMigrate(tables...))
+
+			for i, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					name := fmt.Sprintf("renew-%d", i)
+					user := &User{Username: name, AffCode: name, Group: "default"}
+					require.NoError(t, db.Create(user).Error)
+					plan := tc.plan
+					plan.Title, plan.Enabled = name, true
+					require.NoError(t, db.Create(&plan).Error)
+					InvalidateSubscriptionPlanCache(plan.Id)
+					now := getDBTimestamp(db)
+					sub := tc.sub
+					sub.UserId, sub.PlanId, sub.Status, sub.Source = user.Id, plan.Id, "active", "order"
+					sub.StartTime, sub.EndTime = now-3000, now+300
+					if !tc.renewed {
+						sub.StartTime, sub.EndTime = now-31*day, now-day
+					}
+					require.NoError(t, db.Create(&sub).Error)
+					code := &Redemption{Name: name, Key: fmt.Sprintf("6%031d", i), SubscriptionPlanId: plan.Id, SubscriptionMultiplier: tc.codeMultiplier, CreatedTime: now}
+					require.NoError(t, code.Insert())
+
+					result, err := RedeemWithResult(code.Key, user.Id)
+					require.NoError(t, err)
+					assert.Equal(t, tc.renewed, result.SubscriptionRenewed)
+					assert.Equal(t, plan.Id, result.SubscriptionPlanId)
+
+					var subs []UserSubscription
+					require.NoError(t, db.Where("user_id = ?", user.Id).Order("id").Find(&subs).Error)
+					extended := subs[0]
+					assert.Equal(t, sub.EndTime+tc.wantAdded(sub.EndTime), extended.EndTime)
+					assert.Equal(t, tc.wantTotal, extended.AmountTotal)
+					assert.Equal(t, sub.AmountUsed, extended.AmountUsed)
+					assert.Equal(t, sub.Multiplier, extended.Multiplier)
+					if tc.wantNextReset != nil {
+						assert.Equal(t, tc.wantNextReset(sub), extended.NextResetTime)
+					}
+					if tc.renewed {
+						require.Len(t, subs, 1)
+						assert.Equal(t, extended.EndTime, result.SubscriptionEndTime)
+					} else {
+						require.Len(t, subs, 2)
+						assert.Equal(t, subs[1].EndTime, result.SubscriptionEndTime)
+						assert.Equal(t, "redemption", subs[1].Source)
+					}
+
+					var redeemed Redemption
+					require.NoError(t, db.Where(commonKeyCol+" = ?", code.Key).First(&redeemed).Error)
+					assert.Equal(t, common.RedemptionCodeStatusUsed, redeemed.Status)
+				})
+			}
+		})
+	}
 }
