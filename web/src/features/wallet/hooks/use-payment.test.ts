@@ -85,10 +85,40 @@ describe('payment amount routing', () => {
         calls.push('pancake')
         return { success: true, data: '4' }
       },
+      monero: async () => {
+        calls.push('monero')
+        return { success: true, data: '5' }
+      },
+      nowPayments: async () => {
+        calls.push('nowpayments')
+        return { success: true, data: '6' }
+      },
     })
 
     expect(amount).toBe(18.75)
     expect(calls).toEqual(['waffo:120'])
+  })
+
+  test('prices Monero with its own USD quote instead of the Epay amount', async () => {
+    const calls: string[] = []
+    const fail = async () => {
+      calls.push('other')
+      return { success: false }
+    }
+    const amount = await requestPaymentAmount(50, PAYMENT_TYPES.MONERO, {
+      regular: fail,
+      stripe: fail,
+      waffo: fail,
+      waffoPancake: fail,
+      monero: async (request) => {
+        calls.push(`monero:${request.amount}`)
+        return { success: true, data: '7.25' }
+      },
+      nowPayments: fail,
+    })
+
+    expect(amount).toBe(7.25)
+    expect(calls).toEqual(['monero:50'])
   })
 
   test('sends the selected Epay gateway to the amount calculator', async () => {
@@ -104,6 +134,8 @@ describe('payment amount routing', () => {
         stripe: async () => ({ success: false }),
         waffo: async () => ({ success: false }),
         waffoPancake: async () => ({ success: false }),
+        monero: async () => ({ success: false }),
+        nowPayments: async () => ({ success: false }),
       },
       'backup'
     )

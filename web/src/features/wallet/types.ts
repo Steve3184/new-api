@@ -70,6 +70,12 @@ export type WaffoPancakePaymentResponse = ApiResponse<
 export type MoneroPaymentResponse = ApiResponse<MoneroInvoice>
 export type MoneroPaymentStatusResponse = ApiResponse<MoneroPaymentStatus>
 export type NowPaymentsPaymentResponse = ApiResponse<NowPaymentsInvoice>
+/** NOWPayments' current estimate of a USD price in the chosen coin. */
+export interface NowPaymentsEstimate {
+  pay_amount: string
+  pay_currency: string
+}
+export type NowPaymentsEstimateResponse = ApiResponse<NowPaymentsEstimate>
 export type NowPaymentsPaymentStatusResponse =
   ApiResponse<NowPaymentsPaymentStatus>
 
@@ -202,6 +208,8 @@ export interface PaymentMethod {
   fee?: number
   /** Percentage fee charged to the payer */
   fee_rate?: number
+  /** "true" when tax is added on top of the price at checkout */
+  price_excludes_tax?: string
 }
 
 /**

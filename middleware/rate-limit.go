@@ -196,11 +196,33 @@ func GlobalWebRateLimit(frontendFS static.ServeFileSystem) func(c *gin.Context) 
 	}
 }
 
+// paymentQuoteRoutes price a purchase without moving money. A purchase dialog
+// quotes every payment method at once and requotes as the amount changes, so
+// they are kept out of the global API bucket.
+var paymentQuoteRoutes = map[string]struct{}{
+	"/api/user/amount":                     {},
+	"/api/user/stripe/amount":              {},
+	"/api/user/waffo/amount":               {},
+	"/api/user/waffo-pancake/amount":       {},
+	"/api/user/monero/amount":              {},
+	"/api/user/nowpayments/amount":         {},
+	"/api/user/redemption/purchase/amount": {},
+	"/api/subscription/payment/quote":      {},
+	"/api/subscription/upgrade/quote":      {},
+}
+
 func GlobalAPIRateLimit() func(c *gin.Context) {
-	if common.GlobalApiRateLimitEnable {
-		return rateLimitFactory(common.GlobalApiRateLimitNum, common.GlobalApiRateLimitDuration, "GA")
+	if !common.GlobalApiRateLimitEnable {
+		return defNext
 	}
-	return defNext
+	limit := rateLimitFactory(common.GlobalApiRateLimitNum, common.GlobalApiRateLimitDuration, "GA")
+	return func(c *gin.Context) {
+		if _, quote := paymentQuoteRoutes[c.FullPath()]; quote {
+			c.Next()
+			return
+		}
+		limit(c)
+	}
 }
 
 func CriticalRateLimit() func(c *gin.Context) {
@@ -259,9 +281,6 @@ func UserCriticalRateLimit(scope string) func(c *gin.Context) {
 	case "redemption":
 		maxRequestNum = common.RedemptionRateLimitNum
 		duration = common.RedemptionRateLimitDuration
-	case "payment-quote":
-		maxRequestNum = common.PaymentQuoteRateLimitNum
-		duration = common.PaymentQuoteRateLimitDuration
 	case "payment":
 		maxRequestNum = common.PaymentRateLimitNum
 		duration = common.PaymentRateLimitDuration

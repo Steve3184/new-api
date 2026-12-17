@@ -14,14 +14,19 @@ GNU Affero General Public License for more details.
 You should have received a copy of the GNU Affero General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
+import { useQuery } from '@tanstack/react-query'
 import { Check, Loader2 } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 
+import { estimateNowPaymentsPayAmount, isApiSuccess } from '../../api'
 import { getCryptoCurrencyInfo, getCryptoCurrencyLabel } from '../../lib/crypto'
+import { formatCurrency } from '../../lib/format'
 import { CryptoCurrencyIcon } from '../crypto-currency-icon'
 
 interface NowPaymentsCurrencyDialogProps {
@@ -32,14 +37,59 @@ interface NowPaymentsCurrencyDialogProps {
   onSelectedCurrencyChange: (currency: string) => void
   onConfirm: () => void | Promise<void>
   loading?: boolean
+  /** USD price of the checkout; when set, the footer quotes it in the chosen
+   * coin. */
+  priceAmount?: string
+  /** The USD price is still being calculated. */
+  priceLoading?: boolean
 }
 
 export function NowPaymentsCurrencyDialog(
   props: NowPaymentsCurrencyDialogProps
 ) {
   const { t } = useTranslation()
+  const estimate = useQuery({
+    queryKey: [
+      'nowpayments-estimate',
+      props.priceAmount,
+      props.selectedCurrency,
+    ],
+    queryFn: async () => {
+      const response = await estimateNowPaymentsPayAmount(
+        props.priceAmount ?? '',
+        props.selectedCurrency
+      )
+      if (!isApiSuccess(response) || !response.data) {
+        throw new Error(response.message || 'NOWPayments estimate failed')
+      }
+      return response.data
+    },
+    enabled:
+      props.open &&
+      Boolean(props.priceAmount) &&
+      Boolean(props.selectedCurrency),
+    staleTime: 30_000,
+    retry: false,
+    meta: { errorToast: false },
+  })
 
   if (props.currencies.length === 0) return null
+
+  const showQuote = Boolean(props.priceAmount) || props.priceLoading
+  let estimateText: ReactNode = null
+  if (estimate.isPending && estimate.fetchStatus !== 'idle') {
+    estimateText = <Skeleton className='h-5 w-28' />
+  } else if (estimate.data) {
+    estimateText = `≈ ${estimate.data.pay_amount} ${
+      getCryptoCurrencyInfo(estimate.data.pay_currency).symbol
+    }`
+  } else if (estimate.isError) {
+    estimateText = (
+      <span className='text-muted-foreground text-xs font-normal'>
+        {t('Estimate unavailable')}
+      </span>
+    )
+  }
 
   return (
     <Dialog
@@ -51,6 +101,26 @@ export function NowPaymentsCurrencyDialog(
       bodyClassName='space-y-4'
       footer={
         <>
+          {showQuote && (
+            <div
+              className='flex min-w-0 flex-col gap-0.5 text-xs max-sm:order-last sm:mr-auto sm:self-center'
+              aria-live='polite'
+            >
+              <span className='text-muted-foreground'>{t('Amount due')}</span>
+              {props.priceLoading ? (
+                <Skeleton className='h-5 w-28' />
+              ) : (
+                <>
+                  <span className='font-mono text-sm font-semibold tabular-nums'>
+                    {estimateText}
+                  </span>
+                  <span className='text-muted-foreground tabular-nums'>
+                    {formatCurrency(props.priceAmount ?? '')} USD
+                  </span>
+                </>
+              )}
+            </div>
+          )}
           <Button
             type='button'
             variant='outline'

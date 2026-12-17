@@ -62,6 +62,7 @@ type GroupFormValues = {
   GroupRetryTimes: string
   ModelSquareVisibleGroups: string
   ModelSquareGroupCategories: string
+  ModelSquareGroupCategoryIcons: string
 }
 
 const values: GroupFormValues = {
@@ -79,6 +80,7 @@ const values: GroupFormValues = {
   GroupRetryTimes: '{}',
   ModelSquareVisibleGroups: '[]',
   ModelSquareGroupCategories: '{}',
+  ModelSquareGroupCategoryIcons: '{}',
 }
 
 function TestForm(props: {

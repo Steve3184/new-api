@@ -92,6 +92,8 @@ export function usePricingData(enabled = true) {
     autoGroups: data?.auto_groups ?? [],
     modelSquareGroups: data?.model_square_groups ?? [],
     modelSquareGroupCategories: data?.model_square_group_categories ?? {},
+    modelSquareGroupCategoryIcons:
+      data?.model_square_group_category_icons ?? {},
     modelOrder: data?.model_order,
     isLoading,
     error,

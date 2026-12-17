@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -313,6 +314,35 @@ func TestQuoteNowPaymentsPayMoneyUsesConfiguredCurrencyRate(t *testing.T) {
 	quote, err := QuoteNowPaymentsPayMoney(50, "default")
 	require.NoError(t, err)
 	assert.Equal(t, 10.0, quote)
+}
+
+func TestEstimateNowPaymentsPayAmountQuotesTheTopUpPriceInThePayCurrency(t *testing.T) {
+	setupNowPaymentsServiceTest(t)
+	var gotQuery url.Values
+	var gotAPIKey string
+	apiServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		assert.Equal(t, "/v1/estimate", request.URL.Path)
+		gotQuery = request.URL.Query()
+		gotAPIKey = request.Header.Get("x-api-key")
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"currency_from":"usd","amount_from":12.5,"currency_to":"btc","estimated_amount":0.00012345}`))
+	}))
+	defer apiServer.Close()
+	setting.NowPaymentsAPIBaseURL = apiServer.URL
+
+	price, err := QuoteNowPaymentsTopUpPrice(12, "default")
+	require.NoError(t, err)
+	payAmount, err := EstimateNowPaymentsPayAmount(context.Background(), price, " BTC ")
+
+	require.NoError(t, err)
+	assert.Equal(t, "0.00012345", payAmount)
+	assert.Equal(t, "test-api-key", gotAPIKey)
+	assert.Equal(t, price.String(), gotQuery.Get("amount"))
+	assert.Equal(t, "usd", gotQuery.Get("currency_from"))
+	assert.Equal(t, "btc", gotQuery.Get("currency_to"))
+
+	_, err = EstimateNowPaymentsPayAmount(context.Background(), price, "doge")
+	assert.ErrorContains(t, err, "not enabled")
 }
 
 func TestGetNowPaymentsSubscriptionPriceUSDUsesChannelRateForUSDPlans(t *testing.T) {

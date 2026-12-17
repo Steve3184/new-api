@@ -125,7 +125,14 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
       getDynamicDisplayGroupRatio(props.model, props.selectedGroup)
     )
   let priceSummary: ReactNode
-  if (dynamicSummary && dynamicIsFree) {
+  // Free prices keep their labels and units, like token models; only an
+  // expression without listable prices collapses to a single label.
+  if (
+    dynamicSummary &&
+    dynamicIsFree &&
+    (dynamicSummary.isSpecialExpression ||
+      dynamicSummary.primaryEntries.length === 0)
+  ) {
     priceSummary = (
       <span className='col-span-full font-mono text-sm font-semibold tabular-nums'>
         {t('Free')}
@@ -190,7 +197,9 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
                 )}
                 <span className='flex flex-nowrap items-baseline gap-x-1 font-mono text-sm font-semibold tabular-nums'>
                   <span className='whitespace-nowrap'>
-                    {entry.formattedRange ?? entry.formatted}
+                    {dynamicIsFree
+                      ? t('Free')
+                      : (entry.formattedRange ?? entry.formatted)}
                   </span>
                   <span className='text-muted-foreground text-xs font-normal whitespace-nowrap'>
                     {' '}
@@ -210,7 +219,7 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
               {t('Token or per-call pricing')}
             </span>
           )}
-          {cardExamplePrice && (
+          {cardExamplePrice && !dynamicIsFree && (
             <span className='text-muted-foreground col-span-full text-xs break-words'>
               {cardExamplePrice.label} ≈ {cardExamplePrice.formatted}
             </span>

@@ -219,6 +219,7 @@ const paymentSchema = z.object({
   WaffoPancakePrivateKey: z.string(),
   WaffoPancakeReturnURL: z.string(),
   WaffoPancakeUseConfiguredProductPrice: z.boolean(),
+  WaffoPancakePriceExcludesTax: z.boolean(),
   WaffoPancakeUSDToCurrencyRate: z.coerce.number().finite().min(0),
   MoneroEnabled: z.boolean(),
   MoneroWalletRPCURL: z.string().refine((value) => {
@@ -564,6 +565,7 @@ export function PaymentSettingsSection({
       ),
       WaffoPancakeUseConfiguredProductPrice:
         values.WaffoPancakeUseConfiguredProductPrice,
+      WaffoPancakePriceExcludesTax: values.WaffoPancakePriceExcludesTax,
       WaffoPancakeUSDToCurrencyRate: values.WaffoPancakeUSDToCurrencyRate,
       MoneroEnabled: values.MoneroEnabled,
       MoneroWalletRPCURL: values.MoneroWalletRPCURL.trim(),
@@ -642,6 +644,8 @@ export function PaymentSettingsSection({
       ),
       WaffoPancakeUseConfiguredProductPrice:
         initialRef.current.WaffoPancakeUseConfiguredProductPrice,
+      WaffoPancakePriceExcludesTax:
+        initialRef.current.WaffoPancakePriceExcludesTax,
       WaffoPancakeUSDToCurrencyRate:
         initialRef.current.WaffoPancakeUSDToCurrencyRate,
       MoneroEnabled: initialRef.current.MoneroEnabled,
@@ -917,6 +921,16 @@ export function PaymentSettingsSection({
     }
 
     if (
+      sanitized.WaffoPancakePriceExcludesTax !==
+      initial.WaffoPancakePriceExcludesTax
+    ) {
+      updates.push({
+        key: 'WaffoPancakePriceExcludesTax',
+        value: sanitized.WaffoPancakePriceExcludesTax,
+      })
+    }
+
+    if (
       sanitized.WaffoPancakeUSDToCurrencyRate !==
       initial.WaffoPancakeUSDToCurrencyRate
     ) {
@@ -1139,6 +1153,8 @@ export function PaymentSettingsSection({
     WaffoPancakeReturnURL: currentFormValues.WaffoPancakeReturnURL,
     WaffoPancakeUseConfiguredProductPrice:
       currentFormValues.WaffoPancakeUseConfiguredProductPrice,
+    WaffoPancakePriceExcludesTax:
+      currentFormValues.WaffoPancakePriceExcludesTax,
     WaffoPancakeUSDToCurrencyRate:
       currentFormValues.WaffoPancakeUSDToCurrencyRate,
   }

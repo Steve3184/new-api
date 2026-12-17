@@ -50,6 +50,7 @@ const defaults = {
   GroupRetryTimes: '{}',
   ModelSquareVisibleGroups: '{}',
   ModelSquareGroupCategories: '{}',
+  ModelSquareGroupCategoryIcons: '{}',
 }
 
 const schema = z.object({
@@ -67,6 +68,7 @@ const schema = z.object({
   GroupRetryTimes: z.string(),
   ModelSquareVisibleGroups: z.string(),
   ModelSquareGroupCategories: z.string(),
+  ModelSquareGroupCategoryIcons: z.string(),
 })
 
 function Fixture(props: {
@@ -331,6 +333,29 @@ describe('model plaza group categories', () => {
     expect(
       JSON.parse(onSave.mock.calls[0][0].ModelSquareGroupCategories)
     ).toEqual({})
+  })
+
+  it('saves the icon key entered for a category under the category name', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async (_values: typeof defaults) => {})
+    render(
+      <Fixture
+        onSave={onSave}
+        initial={{ ModelSquareGroupCategories: '{"vip":"Premium"}' }}
+      />
+    )
+
+    await user.type(
+      screen.getByRole('combobox', { name: 'Category icon' }),
+      'OpenAI'
+    )
+    await user.keyboard('{Escape}')
+    await user.click(screen.getByRole('button', { name: 'Save group ratios' }))
+
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(
+      JSON.parse(onSave.mock.calls[0][0].ModelSquareGroupCategoryIcons)
+    ).toEqual({ Premium: 'OpenAI' })
   })
 
   it('marks duplicate category names as invalid', async () => {

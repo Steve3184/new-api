@@ -177,6 +177,7 @@ func InitOptionMap() error {
 	common.OptionMap["WaffoPancakePrivateKey"] = setting.WaffoPancakePrivateKey
 	common.OptionMap["WaffoPancakeReturnURL"] = setting.WaffoPancakeReturnURL
 	common.OptionMap["WaffoPancakeUseConfiguredProductPrice"] = strconv.FormatBool(setting.WaffoPancakeUseConfiguredProductPrice)
+	common.OptionMap["WaffoPancakePriceExcludesTax"] = strconv.FormatBool(setting.WaffoPancakePriceExcludesTax)
 	common.OptionMap["WaffoPancakeUSDToCurrencyRate"] = strconv.FormatFloat(setting.WaffoPancakeUSDToCurrencyRate, 'f', -1, 64)
 	common.OptionMap["WaffoPancakeUnitPrice"] = strconv.FormatFloat(setting.WaffoPancakeUnitPrice, 'f', -1, 64)
 	common.OptionMap["WaffoPancakeMinTopUp"] = strconv.Itoa(setting.WaffoPancakeMinTopUp)
@@ -359,6 +360,10 @@ func validateOptionValue(key string, value string) error {
 		_, err := console_setting.NormalizeModelSquareGroupCategories(value)
 		return err
 	}
+	if key == "console_setting.model_square_group_category_icons" {
+		_, err := console_setting.NormalizeModelSquareGroupCategoryIcons(value)
+		return err
+	}
 	if key == "console_setting.group_access_rules" {
 		_, err := console_setting.NormalizeGroupAccessRules(value)
 		return err
@@ -455,6 +460,8 @@ func normalizeOptionValue(key, value string) (string, error) {
 		return console_setting.NormalizeModelSquareVisibleGroups(value)
 	case "console_setting.model_square_group_categories":
 		return console_setting.NormalizeModelSquareGroupCategories(value)
+	case "console_setting.model_square_group_category_icons":
+		return console_setting.NormalizeModelSquareGroupCategoryIcons(value)
 	case "console_setting.group_access_rules":
 		return console_setting.NormalizeGroupAccessRules(value)
 	default:
@@ -831,6 +838,8 @@ func updateOptionMap(key string, value string) (err error) {
 		setting.WaffoPancakeReturnURL = value
 	case "WaffoPancakeUseConfiguredProductPrice":
 		setting.WaffoPancakeUseConfiguredProductPrice = value == "true"
+	case "WaffoPancakePriceExcludesTax":
+		setting.WaffoPancakePriceExcludesTax = value == "true"
 	case "WaffoPancakeUSDToCurrencyRate":
 		setting.WaffoPancakeUSDToCurrencyRate, _ = strconv.ParseFloat(value, 64)
 	case "WaffoPancakeStoreID":

@@ -585,7 +585,8 @@ test('token cell keeps the plain group ratio when no model rule matched', () => 
   expect(screen.queryByText(/model rule/)).not.toBeInTheDocument()
 })
 
-test('token cell shows a matched model rule as part of the group ratio', () => {
-  renderTokenCell({ group_ratio: 1, group_model_ratio: 1 })
-  expect(screen.getByText('1x (incl. model rule 1x)')).toBeVisible()
+test('token cell shows only the total group ratio when a model rule matched', () => {
+  renderTokenCell({ group_ratio: 0.15, group_model_ratio: 0.15 })
+  expect(screen.getByText('0.15x')).toBeVisible()
+  expect(screen.queryByText(/model rule/)).not.toBeInTheDocument()
 })

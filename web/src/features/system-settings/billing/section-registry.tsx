@@ -60,6 +60,8 @@ const getGroupDefaults = (settings: BillingSettings) => ({
     settings['console_setting.model_square_visible_groups'],
   ModelSquareGroupCategories:
     settings['console_setting.model_square_group_categories'],
+  ModelSquareGroupCategoryIcons:
+    settings['console_setting.model_square_group_category_icons'],
 })
 
 const BILLING_SECTIONS = [
@@ -238,6 +240,8 @@ const BILLING_SECTIONS = [
           WaffoPancakeReturnURL: settings.WaffoPancakeReturnURL ?? '',
           WaffoPancakeUseConfiguredProductPrice:
             settings.WaffoPancakeUseConfiguredProductPrice ?? false,
+          WaffoPancakePriceExcludesTax:
+            settings.WaffoPancakePriceExcludesTax ?? true,
           WaffoPancakeUSDToCurrencyRate:
             settings.WaffoPancakeUSDToCurrencyRate ?? 0,
         }}

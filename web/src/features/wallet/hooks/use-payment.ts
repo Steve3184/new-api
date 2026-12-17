@@ -24,6 +24,8 @@ import { handleServerError } from '@/lib/handle-server-error'
 
 import {
   calculateAmount,
+  calculateMoneroAmount,
+  calculateNowPaymentsAmount,
   calculateStripeAmount,
   calculateWaffoAmount,
   calculateWaffoPancakeAmount,
@@ -32,6 +34,8 @@ import {
   isApiSuccess,
 } from '../api'
 import {
+  isMoneroPayment,
+  isNowPaymentsPayment,
   isStripePayment,
   isWaffoPayment,
   isWaffoPancakePayment,
@@ -50,6 +54,8 @@ export interface PaymentAmountCalculators {
   stripe: AmountCalculator
   waffo: AmountCalculator
   waffoPancake: AmountCalculator
+  monero: AmountCalculator
+  nowPayments: AmountCalculator
 }
 
 const defaultPaymentAmountCalculators: PaymentAmountCalculators = {
@@ -57,6 +63,8 @@ const defaultPaymentAmountCalculators: PaymentAmountCalculators = {
   stripe: calculateStripeAmount,
   waffo: calculateWaffoAmount,
   waffoPancake: calculateWaffoPancakeAmount,
+  monero: calculateMoneroAmount,
+  nowPayments: calculateNowPaymentsAmount,
 }
 
 export async function requestPaymentAmount(
@@ -72,6 +80,10 @@ export async function requestPaymentAmount(
     calculator = calculators.waffo
   } else if (isWaffoPancakePayment(paymentType)) {
     calculator = calculators.waffoPancake
+  } else if (isMoneroPayment(paymentType)) {
+    calculator = calculators.monero
+  } else if (isNowPaymentsPayment(paymentType)) {
+    calculator = calculators.nowPayments
   }
 
   const response = await calculator({

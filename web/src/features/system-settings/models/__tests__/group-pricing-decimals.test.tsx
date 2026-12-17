@@ -37,6 +37,7 @@ function PricingFixture() {
         userUsableGroups={settings.UserUsableGroups}
         modelSquareVisibleGroups='[]'
         modelSquareGroupCategories='{}'
+        modelSquareGroupCategoryIcons='{}'
         groupGroupRatio='{}'
         groupModelRatio='{}'
         autoGroups='[]'

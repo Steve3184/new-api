@@ -130,6 +130,12 @@ export function PaymentConfirmDialog({
             )}
           </div>
 
+          {paymentMethod?.price_excludes_tax === 'true' && (
+            <p className='text-muted-foreground -mt-2 text-right text-xs'>
+              {t('Price excludes tax. Tax is calculated at checkout.')}
+            </p>
+          )}
+
           {hasDiscount && !calculating && (
             <div className='bg-muted/50 rounded-lg p-3'>
               <div className='flex items-center justify-between text-sm'>

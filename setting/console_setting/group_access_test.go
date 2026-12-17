@@ -66,6 +66,17 @@ func TestNormalizeModelSquareGroupCategoriesKeepsKnownGroups(t *testing.T) {
 	assert.Error(t, err)
 }
 
+func TestNormalizeModelSquareGroupCategoryIconsTrimsAndBoundsEntries(t *testing.T) {
+	normalized, err := NormalizeModelSquareGroupCategoryIcons(`{" Claude ":" Claude.Color ","GPT":"  ","  ":"OpenAI"}`)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"Claude":"Claude.Color"}`, normalized)
+
+	_, err = NormalizeModelSquareGroupCategoryIcons(`["Claude"]`)
+	assert.Error(t, err)
+	_, err = NormalizeModelSquareGroupCategoryIcons(`{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa":"Claude"}`)
+	assert.Error(t, err)
+}
+
 func TestNormalizeModelSquareVisibleGroupsPreservesDescriptions(t *testing.T) {
 	previous := ratio_setting.GetGroupRatioCopy()
 	t.Cleanup(func() {

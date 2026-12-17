@@ -1,8 +1,17 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -13,9 +22,94 @@ import (
 )
 
 // WaffoPancakePriceSnapshot is the per-session price override sent with checkout.
+// Whether its amount includes tax follows setting.WaffoPancakePriceExcludesTax.
 type WaffoPancakePriceSnapshot struct {
 	Amount      string
 	TaxCategory string
+}
+
+const waffoPancakeCreateSessionPath = "/v1/actions/checkout/create-session"
+
+// waffoPancakeTaxInclusionTransport sets priceSnapshot.taxIncluded on checkout
+// session requests. The Pancake API accepts the flag, but the Go SDK's price
+// type cannot carry it, so the request body is rewritten here and signed again
+// with Pancake's request signature (RSA-SHA256 over method, path, timestamp and
+// the body hash). Requests without a price snapshot pass through unchanged.
+type waffoPancakeTaxInclusionTransport struct {
+	base        http.RoundTripper
+	privateKey  *rsa.PrivateKey
+	taxIncluded bool
+}
+
+func (t *waffoPancakeTaxInclusionTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Method != http.MethodPost || req.URL.Path != waffoPancakeCreateSessionPath || req.Body == nil {
+		return t.base.RoundTrip(req)
+	}
+	body, err := io.ReadAll(req.Body)
+	_ = req.Body.Close()
+	if err != nil {
+		return nil, fmt.Errorf("read Waffo Pancake checkout request: %w", err)
+	}
+	outgoing := req.Clone(req.Context())
+	var payload map[string]common.RawMessage
+	if err := common.Unmarshal(body, &payload); err != nil {
+		return nil, fmt.Errorf("decode Waffo Pancake checkout request: %w", err)
+	}
+	if rawSnapshot, ok := payload["priceSnapshot"]; ok {
+		var snapshot map[string]common.RawMessage
+		if err := common.Unmarshal(rawSnapshot, &snapshot); err != nil {
+			return nil, fmt.Errorf("decode Waffo Pancake price snapshot: %w", err)
+		}
+		snapshot["taxIncluded"] = common.RawMessage(fmt.Sprintf("%t", t.taxIncluded))
+		if payload["priceSnapshot"], err = common.Marshal(snapshot); err != nil {
+			return nil, fmt.Errorf("encode Waffo Pancake price snapshot: %w", err)
+		}
+		if body, err = common.Marshal(payload); err != nil {
+			return nil, fmt.Errorf("encode Waffo Pancake checkout request: %w", err)
+		}
+		bodyHash := sha256.Sum256(body)
+		canonical := req.Method + "\n" + req.URL.Path + "\n" + req.Header.Get("X-Timestamp") + "\n" + base64.StdEncoding.EncodeToString(bodyHash[:])
+		digest := sha256.Sum256([]byte(canonical))
+		signature, err := rsa.SignPKCS1v15(rand.Reader, t.privateKey, crypto.SHA256, digest[:])
+		if err != nil {
+			return nil, fmt.Errorf("sign Waffo Pancake checkout request: %w", err)
+		}
+		outgoing.Header.Set("X-Signature", base64.StdEncoding.EncodeToString(signature))
+	}
+	outgoing.Body = io.NopCloser(bytes.NewReader(body))
+	outgoing.ContentLength = int64(len(body))
+	outgoing.GetBody = func() (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(body)), nil
+	}
+	return t.base.RoundTrip(outgoing)
+}
+
+// parseWaffoPancakePrivateKey accepts the same key spellings as the Pancake
+// SDK: PKCS#1 or PKCS#8 PEM, raw base64, and keys pasted with literal "\n".
+func parseWaffoPancakePrivateKey(raw string) (*rsa.PrivateKey, error) {
+	text := strings.ReplaceAll(raw, `\n`, "\n")
+	for _, marker := range []string{
+		"-----BEGIN PRIVATE KEY-----", "-----END PRIVATE KEY-----",
+		"-----BEGIN RSA PRIVATE KEY-----", "-----END RSA PRIVATE KEY-----",
+	} {
+		text = strings.ReplaceAll(text, marker, "")
+	}
+	der, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(text), ""))
+	if err != nil {
+		return nil, fmt.Errorf("decode Waffo Pancake private key: %w", err)
+	}
+	if key, err := x509.ParsePKCS1PrivateKey(der); err == nil {
+		return key, nil
+	}
+	parsed, err := x509.ParsePKCS8PrivateKey(der)
+	if err != nil {
+		return nil, fmt.Errorf("parse Waffo Pancake private key: %w", err)
+	}
+	key, ok := parsed.(*rsa.PrivateKey)
+	if !ok {
+		return nil, fmt.Errorf("Waffo Pancake private key is not an RSA key")
+	}
+	return key, nil
 }
 
 // WaffoPancakeConfiguredProductPrice is one currency price configured on the
@@ -120,7 +214,19 @@ func CreateWaffoPancakeCheckoutSession(ctx context.Context, params *WaffoPancake
 	if strings.TrimSpace(setting.WaffoPancakeStoreID) == "" {
 		return nil, fmt.Errorf("missing Waffo Pancake store id")
 	}
-	client, err := newWaffoPancakeClient()
+	privateKey, err := parseWaffoPancakePrivateKey(setting.WaffoPancakePrivateKey)
+	if err != nil {
+		return nil, fmt.Errorf("build Waffo Pancake client: %w", err)
+	}
+	client, err := pancake.New(pancake.Config{
+		MerchantID: setting.WaffoPancakeMerchantID,
+		PrivateKey: setting.WaffoPancakePrivateKey,
+		HTTPClient: &http.Client{Transport: &waffoPancakeTaxInclusionTransport{
+			base:        http.DefaultTransport,
+			privateKey:  privateKey,
+			taxIncluded: !setting.WaffoPancakePriceExcludesTax,
+		}},
+	})
 	if err != nil {
 		return nil, fmt.Errorf("build Waffo Pancake client: %w", err)
 	}

@@ -39,25 +39,22 @@ import {
 } from '../constants'
 import { getModelQuotaType, parseTags } from '../lib/filters'
 import type { PricingModel, PricingVendor } from '../types'
+import { PricingFilterRow } from './pricing-filter-row'
+import { PricingGroupFilter } from './pricing-group-filter'
 
 type FilterOption = {
   value: string
   label: string
   count?: number
-  suffix?: string
   icon?: ReactNode
-}
-
-type FilterCategory = {
-  title: string
-  options: FilterOption[]
 }
 
 type FilterSectionProps = {
   title: string
   value: string
   options: FilterOption[]
-  categories?: FilterCategory[]
+  /** `list` puts each option on its own row, for long option lists. */
+  layout?: 'chips' | 'list'
   onChange: (value: string) => void
 }
 
@@ -78,19 +75,13 @@ export interface PricingSidebarProps {
   /** Groups spent from subscription plans; tagged instead of a ratio. */
   subscriptionGroups?: readonly string[]
   groupCategories?: Record<string, string>
+  /** Category name -> Lobe icon key. */
+  groupCategoryIcons?: Record<string, string>
   tags: string[]
   models: PricingModel[]
   hasActiveFilters: boolean
   onClearFilters: () => void
   className?: string
-}
-
-function formatGroupRatio(ratio: number | undefined): string | undefined {
-  if (ratio == null) return undefined
-  const formatted = Number.isInteger(ratio)
-    ? ratio.toString()
-    : ratio.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')
-  return `x${formatted}`
 }
 
 function FilterChip(props: {
@@ -112,7 +103,7 @@ function FilterChip(props: {
         <span className='shrink-0'>{props.option.icon}</span>
       )}
       <span className='truncate'>{props.option.label}</span>
-      {(props.option.suffix || props.option.count != null) && (
+      {props.option.count != null && (
         <span
           className={cn(
             'rounded-md px-1.5 py-0.5 text-[12px]',
@@ -121,7 +112,7 @@ function FilterChip(props: {
               : 'bg-muted text-muted-foreground'
           )}
         >
-          {props.option.suffix ?? props.option.count}
+          {props.option.count}
         </span>
       )}
     </Button>
@@ -161,27 +152,26 @@ function FilterSection(props: FilterSectionProps) {
         <ChevronDown className='text-muted-foreground size-4 transition-transform group-data-[panel-open]:rotate-180' />
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <FilterChipList
-          options={props.options}
-          value={props.value}
-          onChange={props.onChange}
-        />
-        {props.categories?.map((category) => (
-          <Collapsible key={category.title} defaultOpen className='mt-2.5'>
-            <CollapsibleTrigger className='group text-muted-foreground flex w-full items-center gap-1 py-1 text-left text-xs font-medium'>
-              <ChevronDown className='size-3.5 -rotate-90 transition-transform group-data-[panel-open]:rotate-0' />
-              <span className='truncate'>{category.title}</span>
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <FilterChipList
-                options={category.options}
-                value={props.value}
-                onChange={props.onChange}
-                className='pt-1'
+        {props.layout === 'list' ? (
+          <div className='space-y-0.5'>
+            {props.options.map((option) => (
+              <PricingFilterRow
+                key={option.value}
+                label={option.label}
+                icon={option.icon}
+                suffix={option.count}
+                active={props.value === option.value}
+                onClick={() => props.onChange(option.value)}
               />
-            </CollapsibleContent>
-          </Collapsible>
-        ))}
+            ))}
+          </div>
+        ) : (
+          <FilterChipList
+            options={props.options}
+            value={props.value}
+            onChange={props.onChange}
+          />
+        )}
       </CollapsibleContent>
     </Collapsible>
   )
@@ -234,36 +224,6 @@ export const PricingSidebar = memo(function PricingSidebar(
       }))
       .filter((vendor) => vendor.count > 0),
   ]
-
-  const groupOptions: FilterOption[] = [
-    {
-      value: FILTER_ALL,
-      label: t('All Groups'),
-    },
-  ]
-  const categorizedGroups = new Map<string, FilterOption[]>()
-  for (const group of props.groups) {
-    const option = {
-      value: group,
-      label: group,
-      suffix: props.subscriptionGroups?.includes(group)
-        ? t('Subscription')
-        : formatGroupRatio(props.groupRatios?.[group]),
-    }
-    const category = props.groupCategories?.[group]
-    if (!category) {
-      groupOptions.push(option)
-    } else {
-      categorizedGroups.set(category, [
-        ...(categorizedGroups.get(category) ?? []),
-        option,
-      ])
-    }
-  }
-  const groupCategorySections = Array.from(
-    categorizedGroups,
-    ([title, options]) => ({ title, options })
-  )
 
   const quotaOptions: FilterOption[] = [
     {
@@ -345,17 +305,20 @@ export const PricingSidebar = memo(function PricingSidebar(
       )}
 
       <div className='space-y-1'>
-        <FilterSection
-          title={t('Groups')}
+        <PricingGroupFilter
           value={props.groupFilter}
-          options={groupOptions}
-          categories={groupCategorySections}
+          groups={props.groups}
+          groupRatios={props.groupRatios}
+          subscriptionGroups={props.subscriptionGroups}
+          groupCategories={props.groupCategories}
+          groupCategoryIcons={props.groupCategoryIcons}
           onChange={props.onGroupChange}
         />
         <FilterSection
           title={t('All Vendors')}
           value={props.vendorFilter}
           options={vendorOptions}
+          layout='list'
           onChange={props.onVendorChange}
         />
         <FilterSection

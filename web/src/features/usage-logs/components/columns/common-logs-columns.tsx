@@ -652,7 +652,6 @@ export function useCommonLogsColumns(
         let group = log.group
         if (!group) group = other?.group || ''
         const groupRatio = getGroupRatio(other)
-        const groupModelRatio = getGroupModelRatio(other)
 
         return (
           <div className='flex max-w-[200px] flex-col gap-0.5'>
@@ -689,12 +688,8 @@ export function useCommonLogsColumns(
                 {group && groupRatio != null ? ' ' : null}
                 {groupRatio != null ? (
                   <span className='text-muted-foreground/60 relative top-px align-baseline tabular-nums'>
-                    {groupModelRatio == null
-                      ? `${formatRatioCompact(groupRatio)}x`
-                      : t('{{total}} (incl. model rule {{rule}})', {
-                          total: `${formatRatioCompact(groupRatio)}x`,
-                          rule: `${formatRatioCompact(groupModelRatio)}x`,
-                        })}
+                    {/* A matched model rule is broken out in Details. */}
+                    {`${formatRatioCompact(groupRatio)}x`}
                   </span>
                 ) : null}
               </span>

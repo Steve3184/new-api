@@ -182,8 +182,8 @@ func TestOAuthRateLimitUsesIndependentBucket(t *testing.T) {
 	assert.True(t, redisServer.Exists(redisIPRateLimitKey("OA", "192.0.2.21")))
 }
 
-// A user who used up the critical bucket and then quoted every payment
-// method must still be able to renew the session and pay.
+// A user who used up the critical bucket must still be able to renew the
+// session and pay.
 func TestSessionRenewalAndPaymentRateLimitsUseIndependentBuckets(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	redisServer, _ := useRateLimitMiniRedis(t)
@@ -193,8 +193,6 @@ func TestSessionRenewalAndPaymentRateLimitsUseIndependentBuckets(t *testing.T) {
 	previousCriticalDuration := common.CriticalRateLimitDuration
 	previousRefreshLimit := common.AuthRefreshRateLimitNum
 	previousRefreshDuration := common.AuthRefreshRateLimitDuration
-	previousQuoteLimit := common.PaymentQuoteRateLimitNum
-	previousQuoteDuration := common.PaymentQuoteRateLimitDuration
 	previousPaymentLimit := common.PaymentRateLimitNum
 	previousPaymentDuration := common.PaymentRateLimitDuration
 	common.CriticalRateLimitEnable = true
@@ -202,8 +200,6 @@ func TestSessionRenewalAndPaymentRateLimitsUseIndependentBuckets(t *testing.T) {
 	common.CriticalRateLimitDuration = 60
 	common.AuthRefreshRateLimitNum = 2
 	common.AuthRefreshRateLimitDuration = 60
-	common.PaymentQuoteRateLimitNum = 2
-	common.PaymentQuoteRateLimitDuration = 60
 	common.PaymentRateLimitNum = 1
 	common.PaymentRateLimitDuration = 60
 	t.Cleanup(func() {
@@ -212,8 +208,6 @@ func TestSessionRenewalAndPaymentRateLimitsUseIndependentBuckets(t *testing.T) {
 		common.CriticalRateLimitDuration = previousCriticalDuration
 		common.AuthRefreshRateLimitNum = previousRefreshLimit
 		common.AuthRefreshRateLimitDuration = previousRefreshDuration
-		common.PaymentQuoteRateLimitNum = previousQuoteLimit
-		common.PaymentQuoteRateLimitDuration = previousQuoteDuration
 		common.PaymentRateLimitNum = previousPaymentLimit
 		common.PaymentRateLimitDuration = previousPaymentDuration
 	})
@@ -224,7 +218,6 @@ func TestSessionRenewalAndPaymentRateLimitsUseIndependentBuckets(t *testing.T) {
 	ok := func(c *gin.Context) { c.Status(http.StatusNoContent) }
 	router.POST("/critical", CriticalRateLimit(), ok)
 	router.POST("/refresh", AuthRefreshRateLimit(), ok)
-	router.POST("/quote", authenticated, UserCriticalRateLimit("payment-quote"), ok)
 	router.POST("/pay", authenticated, UserCriticalRateLimit("payment"), ok)
 
 	remoteAddr := "192.0.2.22:12345"
@@ -236,17 +229,35 @@ func TestSessionRenewalAndPaymentRateLimitsUseIndependentBuckets(t *testing.T) {
 	assert.Equal(t, http.StatusNoContent, performRateLimitMethodRequest(router, http.MethodPost, "/refresh", remoteAddr).Code)
 	assert.Equal(t, http.StatusTooManyRequests, performRateLimitMethodRequest(router, http.MethodPost, "/refresh", remoteAddr).Code)
 
-	// Quotes count per user, whichever address they come from.
-	assert.Equal(t, http.StatusNoContent, performRateLimitMethodRequest(router, http.MethodPost, "/quote", remoteAddr).Code)
-	assert.Equal(t, http.StatusNoContent, performRateLimitMethodRequest(router, http.MethodPost, "/quote", otherAddr).Code)
-	assert.Equal(t, http.StatusTooManyRequests, performRateLimitMethodRequest(router, http.MethodPost, "/quote", remoteAddr).Code)
-
 	assert.Equal(t, http.StatusNoContent, performRateLimitMethodRequest(router, http.MethodPost, "/pay", remoteAddr).Code)
 	assert.Equal(t, http.StatusTooManyRequests, performRateLimitMethodRequest(router, http.MethodPost, "/pay", otherAddr).Code)
 
 	assert.True(t, redisServer.Exists(redisIPRateLimitKey("AR", "192.0.2.22")))
-	assert.True(t, redisServer.Exists(redisUserRateLimitKey("UC:payment-quote", 7)))
 	assert.True(t, redisServer.Exists(redisUserRateLimitKey("UC:payment", 7)))
+}
+
+func TestGlobalAPIRateLimitLeavesPaymentQuotesUnlimited(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	useRateLimitMiniRedis(t)
+	previousEnable, previousNum, previousDuration := common.GlobalApiRateLimitEnable, common.GlobalApiRateLimitNum, common.GlobalApiRateLimitDuration
+	t.Cleanup(func() {
+		common.GlobalApiRateLimitEnable, common.GlobalApiRateLimitNum, common.GlobalApiRateLimitDuration = previousEnable, previousNum, previousDuration
+	})
+	common.GlobalApiRateLimitEnable, common.GlobalApiRateLimitNum, common.GlobalApiRateLimitDuration = true, 1, 60
+
+	router := gin.New()
+	require.NoError(t, router.SetTrustedProxies(nil))
+	api := router.Group("/api", GlobalAPIRateLimit())
+	ok := func(c *gin.Context) { c.Status(http.StatusNoContent) }
+	api.POST("/subscription/payment/quote", ok)
+	api.POST("/subscription/stripe/pay", ok)
+
+	const remoteAddr = "192.0.2.80:12345"
+	for range 3 {
+		assert.Equal(t, http.StatusNoContent, performRateLimitMethodRequest(router, http.MethodPost, "/api/subscription/payment/quote", remoteAddr).Code)
+	}
+	assert.Equal(t, http.StatusNoContent, performRateLimitMethodRequest(router, http.MethodPost, "/api/subscription/stripe/pay", remoteAddr).Code)
+	assert.Equal(t, http.StatusTooManyRequests, performRateLimitMethodRequest(router, http.MethodPost, "/api/subscription/stripe/pay", remoteAddr).Code)
 }
 
 func TestRedisEmailVerificationRateLimiterPreservesResponseAndTTL(t *testing.T) {

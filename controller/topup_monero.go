@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 )
@@ -28,6 +29,27 @@ func RequestMoneroPay(c *gin.Context) {
 		return
 	}
 	common.ApiSuccess(c, invoice)
+}
+
+// RequestMoneroAmount quotes the USD price shown before a Monero invoice is
+// created, in the same response shape as the other top-up amount endpoints.
+func RequestMoneroAmount(c *gin.Context) {
+	var req MoneroPayRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		paymentError(c, common.NewMessage("Invalid parameters"))
+		return
+	}
+	group, err := model.GetUserGroup(c.GetInt("id"), true)
+	if err != nil {
+		paymentError(c, common.NewMessage("Failed to get the user group"))
+		return
+	}
+	quote, err := service.QuoteMoneroPayMoney(req.Amount, group)
+	if err != nil {
+		common.ApiErrorMsg(c, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "success", "data": quote.StringFixed(2)})
 }
 
 func GetMoneroPaymentStatus(c *gin.Context) {

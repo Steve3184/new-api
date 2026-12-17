@@ -261,7 +261,13 @@ func RequestRedemptionPurchaseAmount(c *gin.Context) {
 		return
 	}
 	if req.PaymentMethod == model.PaymentMethodMonero {
-		c.JSON(http.StatusOK, gin.H{"message": "success", "data": ""})
+		// Monero prices in USD here; the XMR amount is fixed with the invoice.
+		quote, err := service.QuoteMoneroPayMoney(ctx.Total, ctx.Group)
+		if err != nil {
+			c.JSON(http.StatusOK, gin.H{"message": "error", "data": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"message": "success", "data": quote.StringFixed(2)})
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "success", "data": strconv.FormatFloat(ctx.PayMoney, 'f', 2, 64)})

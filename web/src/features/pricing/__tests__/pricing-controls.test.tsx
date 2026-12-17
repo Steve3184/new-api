@@ -347,6 +347,61 @@ describe('pricing controls', () => {
     expect(screen.getByRole('button', { name: /^gpt-plus/ })).toBeVisible()
   })
 
+  it('searches a long group list by group or category name', async () => {
+    const props = toolbarProps()
+    const user = userEvent.setup()
+    const groups = Array.from({ length: 9 }, (_, index) => `group-${index}`)
+    render(
+      <PricingSidebar
+        {...props}
+        groups={[...groups, 'claude-max']}
+        groupCategories={{ 'claude-max': 'Claude' }}
+      />
+    )
+
+    const search = screen.getByRole('searchbox', { name: 'Search groups' })
+    await user.type(search, 'claude')
+    expect(screen.getByRole('button', { name: /^claude-max/ })).toBeVisible()
+    expect(screen.queryByRole('button', { name: /^group-1/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'All Groups' })).toBeVisible()
+
+    await user.clear(search)
+    await user.type(search, 'missing')
+    expect(screen.getByText('No matching groups')).toBeVisible()
+  })
+
+  it('keeps a short group list without a search box', () => {
+    render(<PricingSidebar {...toolbarProps()} />)
+    expect(
+      screen.queryByRole('searchbox', { name: 'Search groups' })
+    ).toBeNull()
+  })
+
+  it('lists vendors one per row with their model counts', async () => {
+    const props = toolbarProps()
+    const user = userEvent.setup()
+    render(
+      <PricingSidebar
+        {...props}
+        vendors={[
+          { id: 1, name: 'Anthropic' },
+          { id: 2, name: 'OpenAI' },
+        ]}
+        models={[
+          { model_name: 'a', vendor_name: 'Anthropic' } as PricingModel,
+          { model_name: 'b', vendor_name: 'Anthropic' } as PricingModel,
+          { model_name: 'c', vendor_name: 'OpenAI' } as PricingModel,
+        ]}
+      />
+    )
+
+    const anthropic = screen.getByRole('button', { name: /^Anthropic\s*2$/ })
+    expect(anthropic).toHaveAttribute('aria-pressed', 'false')
+    expect(anthropic).toHaveClass('w-full')
+    await user.click(anthropic)
+    expect(props.onVendorChange).toHaveBeenCalledWith('Anthropic')
+  })
+
   it('changes the token unit and keeps the selected unit pressed when clicked again', async () => {
     const props = toolbarProps()
     const user = userEvent.setup()
