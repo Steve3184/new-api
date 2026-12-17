@@ -370,6 +370,62 @@ func nowPaymentsTopUpQuote(amount int64, group string) (decimal.Decimal, int, er
 	return quote, quota, err
 }
 
+// QuoteNowPaymentsTopUpPrice is the USD price a NOWPayments top-up will be
+// created with, fees included.
+func QuoteNowPaymentsTopUpPrice(amount int64, group string) (decimal.Decimal, error) {
+	if !IsNowPaymentsTopUpEnabled() {
+		return decimal.Zero, errors.New("NOWPayments top-up is not configured")
+	}
+	quote, _, err := nowPaymentsTopUpQuote(amount, group)
+	return quote, err
+}
+
+type nowPaymentsEstimateResponse struct {
+	CurrencyTo      string          `json:"currency_to"`
+	EstimatedAmount json.RawMessage `json:"estimated_amount"`
+}
+
+// EstimateNowPaymentsPayAmount asks NOWPayments how much of payCurrency a USD
+// price converts to right now. It is an estimate only: the payable amount is
+// fixed when the payment is created.
+func EstimateNowPaymentsPayAmount(ctx context.Context, priceUSD decimal.Decimal, payCurrency string) (string, error) {
+	payCurrency = strings.ToLower(strings.TrimSpace(payCurrency))
+	if !setting.IsValidNowPaymentsCurrency(payCurrency) {
+		return "", errors.New("selected NOWPayments currency is not enabled")
+	}
+	endpoint, err := nowPaymentsAPIEndpoint("/v1/estimate")
+	if err != nil {
+		return "", err
+	}
+	query := url.Values{
+		"amount":        {priceUSD.String()},
+		"currency_from": {nowPaymentsPriceCurrency},
+		"currency_to":   {payCurrency},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"?"+query.Encode(), nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("x-api-key", strings.TrimSpace(setting.NowPaymentsAPIKey))
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return "", fmt.Errorf("NOWPayments returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var response nowPaymentsEstimateResponse
+	if err := common.DecodeJson(resp.Body, &response); err != nil {
+		return "", err
+	}
+	if !strings.EqualFold(response.CurrencyTo, payCurrency) {
+		return "", errors.New("NOWPayments returned an estimate for another currency")
+	}
+	return nowPaymentsDecimalString(response.EstimatedAmount)
+}
+
 func QuoteNowPaymentsPayMoney(amount int64, group string) (float64, error) {
 	quote, _, err := nowPaymentsTopUpQuote(amount, group)
 	if err != nil {

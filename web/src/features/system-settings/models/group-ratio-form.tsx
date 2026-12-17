@@ -82,6 +82,7 @@ type GroupFormValues = {
   GroupRetryTimes: string
   ModelSquareVisibleGroups: string
   ModelSquareGroupCategories: string
+  ModelSquareGroupCategoryIcons: string
 }
 
 type GroupRatioFormProps = {
@@ -197,6 +198,9 @@ export const GroupRatioForm = memo(function GroupRatioForm({
               modelSquareVisibleGroups={form.watch('ModelSquareVisibleGroups')}
               modelSquareGroupCategories={form.watch(
                 'ModelSquareGroupCategories'
+              )}
+              modelSquareGroupCategoryIcons={form.watch(
+                'ModelSquareGroupCategoryIcons'
               )}
               groupGroupRatio={form.watch('GroupGroupRatio')}
               groupModelRatio={form.watch('GroupModelRatio')}

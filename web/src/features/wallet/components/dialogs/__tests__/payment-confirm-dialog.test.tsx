@@ -50,4 +50,43 @@ describe('payment confirmation fee breakdown', () => {
       )
     ).toBeInTheDocument()
   })
+
+  test('notes that tax is added at checkout when the method prices exclude tax', () => {
+    const { rerender } = render(
+      <PaymentConfirmDialog
+        open
+        onOpenChange={vi.fn()}
+        onConfirm={vi.fn()}
+        topupAmount={10}
+        paymentAmount={10}
+        paymentMethod={{
+          name: 'Waffo Pancake',
+          type: 'waffo_pancake',
+          price_excludes_tax: 'true',
+        }}
+        calculating={false}
+        processing={false}
+      />
+    )
+    const note = 'Price excludes tax. Tax is calculated at checkout.'
+    expect(screen.getByText(note)).toBeInTheDocument()
+
+    rerender(
+      <PaymentConfirmDialog
+        open
+        onOpenChange={vi.fn()}
+        onConfirm={vi.fn()}
+        topupAmount={10}
+        paymentAmount={10}
+        paymentMethod={{
+          name: 'Waffo Pancake',
+          type: 'waffo_pancake',
+          price_excludes_tax: 'false',
+        }}
+        calculating={false}
+        processing={false}
+      />
+    )
+    expect(screen.queryByText(note)).not.toBeInTheDocument()
+  })
 })

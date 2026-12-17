@@ -143,6 +143,8 @@ export type PricingData = {
   auto_groups: string[]
   model_square_groups?: string[]
   model_square_group_categories?: Record<string, string>
+  /** Category name -> Lobe icon key. */
+  model_square_group_category_icons?: Record<string, string>
   model_order?: ModelOrder
   /** Groups whose spending comes from a subscription plan. */
   subscription_groups?: string[]

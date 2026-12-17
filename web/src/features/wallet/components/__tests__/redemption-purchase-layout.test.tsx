@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
 
@@ -53,14 +54,19 @@ const topupInfo: TopupInfo = {
 }
 
 function renderCard(info = topupInfo) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
   return render(
-    <RedemptionPurchaseCard
-      topupInfo={info}
-      presetAmounts={[{ value: 10 }, { value: 50 }]}
-      onMoneroInvoice={() => undefined}
-      onNowPaymentsInvoice={() => undefined}
-      onRefreshUser={() => undefined}
-    />
+    <QueryClientProvider client={client}>
+      <RedemptionPurchaseCard
+        topupInfo={info}
+        presetAmounts={[{ value: 10 }, { value: 50 }]}
+        onMoneroInvoice={() => undefined}
+        onNowPaymentsInvoice={() => undefined}
+        onRefreshUser={() => undefined}
+      />
+    </QueryClientProvider>
   )
 }
 
@@ -104,6 +110,34 @@ describe('redemption purchase layout', () => {
     expect(
       await screen.findByText('Review your payment details')
     ).toBeInTheDocument()
+  })
+
+  test('confirms the Monero price before creating the invoice', async () => {
+    vi.clearAllMocks()
+    renderCard({
+      ...topupInfo,
+      enable_monero_topup: true,
+      pay_methods: [{ name: 'Monero', type: 'monero', min_topup: 1 }],
+      redemption_purchase_methods: ['monero'],
+    })
+
+    const moneroLabel = await screen.findByText('Monero', { selector: 'span' })
+    fireEvent.click(moneroLabel.closest('button') as HTMLButtonElement)
+
+    expect(
+      await screen.findByText('Review your payment details')
+    ).toBeInTheDocument()
+    expect(calculateRedemptionPurchaseAmount).toHaveBeenCalledWith(
+      expect.objectContaining({ payment_method: 'monero' })
+    )
+    expect(requestRedemptionPurchase).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Payment' }))
+    await waitFor(() =>
+      expect(requestRedemptionPurchase).toHaveBeenCalledWith(
+        expect.objectContaining({ payment_method: 'monero' })
+      )
+    )
   })
 
   test('keeps the selected Epay gateway through quote and purchase', async () => {

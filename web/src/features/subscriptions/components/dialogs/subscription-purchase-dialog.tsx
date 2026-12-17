@@ -192,10 +192,10 @@ export function SubscriptionPurchaseDialog(props: Props) {
         },
         enabled: props.open && !!props.plan,
         retry: false,
-        // Every enabled method is quoted each time the dialog opens, and the
-        // server counts quotes against a per-user limit. A visitor comparing
-        // plans reopens the same one, so keep its quotes for a while; the
-        // amount charged is still worked out by the server when paying.
+        // Every enabled method is quoted each time the dialog opens. A visitor
+        // comparing plans reopens the same one, so keep its quotes for a
+        // while; the amount charged is still worked out by the server when
+        // paying.
         staleTime: 5 * 60 * 1000,
       }
     }),
@@ -204,6 +204,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
     quotes[quoteOptions.findIndex((option) => option.key === key)]
   const isBelowMinimum = (key: string) => quoteFor(key)?.data === null
   const paymentQuote = quoteFor(selectedPayment)
+  const nowPaymentsQuote = quoteFor('nowpayments')?.data
   const selectedBelowMinimum = isBelowMinimum(selectedPayment)
   const fallbackPayment =
     props.plan?.plan.allow_balance_pay !== false
@@ -727,6 +728,12 @@ export function SubscriptionPurchaseDialog(props: Props) {
         onSelectedCurrencyChange={setSelectedNowPaymentsCurrency}
         onConfirm={handlePayNowPayments}
         loading={paying}
+        priceAmount={
+          nowPaymentsQuote?.currency.toUpperCase() === 'USD'
+            ? String(nowPaymentsQuote.amount)
+            : undefined
+        }
+        priceLoading={quoteFor('nowpayments')?.isPending}
       />
     </>
   )

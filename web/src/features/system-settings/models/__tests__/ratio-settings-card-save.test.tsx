@@ -84,6 +84,7 @@ const groupDefaults = {
   GroupRetryTimes: '{}',
   ModelSquareVisibleGroups: '[]',
   ModelSquareGroupCategories: '{"default":"Basic","vip":"Premium"}',
+  ModelSquareGroupCategoryIcons: '{"Basic":"Claude","Premium":"OpenAI"}',
 }
 
 function Fixture() {
@@ -109,7 +110,7 @@ function Fixture() {
 }
 
 describe('group pricing save', () => {
-  it('drops the category of a deleted pricing group from the saved categories', async () => {
+  it('drops the category and its icon when its only pricing group is deleted', async () => {
     const user = userEvent.setup()
     render(<Fixture />)
 
@@ -123,6 +124,10 @@ describe('group pricing save', () => {
         value: '{"default":"Basic"}',
       })
     )
+    expect(mutateAsync).toHaveBeenCalledWith({
+      key: 'console_setting.model_square_group_category_icons',
+      value: '{"Basic":"Claude"}',
+    })
   })
 })
 

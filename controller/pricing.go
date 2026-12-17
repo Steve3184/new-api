@@ -106,6 +106,15 @@ func GetPricing(c *gin.Context) {
 		_, ok := groups.shown[name]
 		return !ok
 	})
+	groupCategoryIcons := console_setting.GetModelSquareGroupCategoryIcons()
+	maps.DeleteFunc(groupCategoryIcons, func(category, _ string) bool {
+		for _, shownCategory := range groupCategories {
+			if shownCategory == category {
+				return false
+			}
+		}
+		return true
+	})
 	groupRatio := ratio_setting.GetGroupRatioCopy()
 	for group := range groupRatio {
 		if _, ok := groups.shown[group]; !ok {
@@ -157,20 +166,21 @@ func GetPricing(c *gin.Context) {
 	}
 
 	c.JSON(200, gin.H{
-		"success":                         true,
-		"data":                            pricing,
-		"vendors":                         model.GetVendors(),
-		"group_ratio":                     groupRatio,
-		"usable_group":                    groups.usable,
-		"model_square_groups":             groups.visible,
-		"subscription_groups":             groups.subscription,
-		"subscription_group_plans":        subscriptionGroupPlans,
-		"model_square_group_descriptions": groups.descriptions,
-		"model_square_group_categories":   groupCategories,
-		"supported_endpoint":              model.GetSupportedEndpointMap(),
-		"auto_groups":                     service.GetUserAutoGroupForUser(userID, userGroup),
-		"model_order":                     service.BuildModelSquareOrder(pricing),
-		"pricing_version":                 "a42d372ccf0b5dd13ecf71203521f9d2",
+		"success":                           true,
+		"data":                              pricing,
+		"vendors":                           model.GetVendors(),
+		"group_ratio":                       groupRatio,
+		"usable_group":                      groups.usable,
+		"model_square_groups":               groups.visible,
+		"subscription_groups":               groups.subscription,
+		"subscription_group_plans":          subscriptionGroupPlans,
+		"model_square_group_descriptions":   groups.descriptions,
+		"model_square_group_categories":     groupCategories,
+		"model_square_group_category_icons": groupCategoryIcons,
+		"supported_endpoint":                model.GetSupportedEndpointMap(),
+		"auto_groups":                       service.GetUserAutoGroupForUser(userID, userGroup),
+		"model_order":                       service.BuildModelSquareOrder(pricing),
+		"pricing_version":                   "a42d372ccf0b5dd13ecf71203521f9d2",
 	})
 }
 

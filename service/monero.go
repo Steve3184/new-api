@@ -565,6 +565,18 @@ func moneroQuoteUSD(amount int64, group string) (decimal.Decimal, error) {
 	return quote, nil
 }
 
+// QuoteMoneroPayMoney is the USD price of a Monero top-up. The XMR amount is
+// fixed only when the invoice is created, at the live XMR/USD rate.
+func QuoteMoneroPayMoney(amount int64, group string) (decimal.Decimal, error) {
+	if !IsMoneroTopUpEnabled() {
+		return decimal.Zero, errors.New("monero topup is not configured")
+	}
+	if amount < int64(operation_setting.MinTopUp) {
+		return decimal.Zero, fmt.Errorf("minimum topup is %d", operation_setting.MinTopUp)
+	}
+	return moneroQuoteUSD(amount, group)
+}
+
 func CreateMoneroInvoice(ctx context.Context, userID int, amount int64) (*MoneroInvoice, error) {
 	return createMoneroInvoice(ctx, userID, amount, nil)
 }

@@ -481,11 +481,6 @@ export function RedemptionPurchaseCard({
       return
     }
 
-    if (method.type === 'monero') {
-      await handlePurchase(method.type, nextMethodIndex)
-      return
-    }
-
     if (method.type === 'nowpayments') {
       const currencies = topupInfo?.nowpayments_pay_currencies ?? []
       if (currencies.length === 0) {
@@ -493,9 +488,14 @@ export function RedemptionPurchaseCard({
         return
       }
       setNowPaymentsCurrency((current) => current || currencies[0])
+      // The USD price lets the currency dialog quote the chosen coin.
+      void calculatePurchaseAmount(method.type, null)
       setNowPaymentsCurrencyDialogOpen(true)
       return
     }
+
+    // Monero is confirmed with its USD price like other methods; the XMR
+    // amount is fixed only when the invoice is created.
 
     const calculatedAmount = await calculatePurchaseAmount(
       method.type,
@@ -1038,6 +1038,12 @@ export function RedemptionPurchaseCard({
         selectedCurrency={nowPaymentsCurrency}
         onSelectedCurrencyChange={setNowPaymentsCurrency}
         loading={calculating}
+        priceAmount={
+          paymentMethod === 'nowpayments' && !calculating
+            ? (paymentAmount ?? undefined)
+            : undefined
+        }
+        priceLoading={calculating}
         onConfirm={async () => {
           const calculatedAmount = await calculatePurchaseAmount(
             'nowpayments',

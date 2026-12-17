@@ -109,11 +109,16 @@ export function ModelPriceCell(props: {
   })
 
   if (dynamic) {
+    // A free model keeps its price labels and unit caption, like token
+    // models; only an expression without listable prices collapses to a
+    // single label.
+    const free = isDynamicPricingFree(
+      dynamic,
+      getDynamicDisplayGroupRatio(props.model, options.selectedGroup)
+    )
     if (
-      isDynamicPricingFree(
-        dynamic,
-        getDynamicDisplayGroupRatio(props.model, options.selectedGroup)
-      )
+      free &&
+      (dynamic.isSpecialExpression || dynamic.primaryEntries.length === 0)
     ) {
       return (
         <span className='font-mono text-sm font-semibold tabular-nums'>
@@ -167,7 +172,9 @@ export function ModelPriceCell(props: {
                   i18n.language
                 )
               : t(entry.shortLabel),
-          value: `${entry.formattedRange ?? entry.formatted}${suffix}`,
+          value: free
+            ? t('Free')
+            : `${entry.formattedRange ?? entry.formatted}${suffix}`,
         }
       })
     if (metrics.length === 0) {

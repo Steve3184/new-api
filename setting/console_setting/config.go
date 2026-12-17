@@ -40,55 +40,58 @@ type ConsoleSetting struct {
 	ModelSquareTablePageSize   int    `json:"model_square_table_page_size"`
 	ModelSquareVisibleGroups   string `json:"model_square_visible_groups"`
 	ModelSquareGroupCategories string `json:"model_square_group_categories"`
-	GroupAccessRules           string `json:"group_access_rules"`
-	HomepageStyle              string `json:"homepage_style"`
-	HomepagePresetTitleMode    string `json:"homepage_preset_title_mode"`
-	HomepagePresetSLAEnabled   bool   `json:"homepage_preset_sla_enabled"`
-	HomepagePresetSLAText      string `json:"homepage_preset_sla_text"`
-	SPAMetaDescription         string `json:"spa_meta_description"`
-	SPAMetaOGType              string `json:"spa_meta_og_type"`
-	SPAMetaOGDescription       string `json:"spa_meta_og_description"`
-	HideUpstreamRequestID      bool   `json:"hide_upstream_request_id"`
+	// ModelSquareGroupCategoryIcons maps a category name to a Lobe icon key.
+	ModelSquareGroupCategoryIcons string `json:"model_square_group_category_icons"`
+	GroupAccessRules              string `json:"group_access_rules"`
+	HomepageStyle                 string `json:"homepage_style"`
+	HomepagePresetTitleMode       string `json:"homepage_preset_title_mode"`
+	HomepagePresetSLAEnabled      bool   `json:"homepage_preset_sla_enabled"`
+	HomepagePresetSLAText         string `json:"homepage_preset_sla_text"`
+	SPAMetaDescription            string `json:"spa_meta_description"`
+	SPAMetaOGType                 string `json:"spa_meta_og_type"`
+	SPAMetaOGDescription          string `json:"spa_meta_og_description"`
+	HideUpstreamRequestID         bool   `json:"hide_upstream_request_id"`
 }
 
 // 默认配置
 var defaultConsoleSetting = ConsoleSetting{
-	ApiInfo:                    "",
-	UptimeKumaGroups:           "",
-	Announcements:              "",
-	FAQ:                        "",
-	ApiInfoEnabled:             true,
-	UptimeKumaEnabled:          true,
-	AnnouncementsEnabled:       true,
-	FAQEnabled:                 true,
-	BackgroundBlurOpacity:      40,
-	LegalBackgroundEnabled:     true,
-	AuthBackgroundEnabled:      true,
-	AuthPageStyle:              "centered",
-	DefaultTheme:               "system",
-	DefaultThemeOverride:       "none",
-	DefaultThemePreset:         "default",
-	DefaultThemeFont:           "default",
-	DefaultThemeRadius:         "default",
-	DefaultThemeScale:          "default",
-	DefaultSidebarVariant:      "inset",
-	DefaultSidebarLayout:       "expanded",
-	DefaultContentLayout:       "full",
-	DefaultDirection:           "ltr",
-	ModelSquareDefaultView:     "card",
-	ModelSquareCardPageSize:    18,
-	ModelSquareTablePageSize:   20,
-	ModelSquareVisibleGroups:   "[]",
-	ModelSquareGroupCategories: "{}",
-	GroupAccessRules:           "[]",
-	HomepageStyle:              "default",
-	HomepagePresetTitleMode:    "i18n",
-	HomepagePresetSLAEnabled:   true,
-	HomepagePresetSLAText:      "99% SLA guarantee",
-	SPAMetaDescription:         "Unified AI API gateway and admin dashboard.",
-	SPAMetaOGType:              "website",
-	SPAMetaOGDescription:       "Unified AI API gateway and admin dashboard.",
-	HideUpstreamRequestID:      false,
+	ApiInfo:                       "",
+	UptimeKumaGroups:              "",
+	Announcements:                 "",
+	FAQ:                           "",
+	ApiInfoEnabled:                true,
+	UptimeKumaEnabled:             true,
+	AnnouncementsEnabled:          true,
+	FAQEnabled:                    true,
+	BackgroundBlurOpacity:         40,
+	LegalBackgroundEnabled:        true,
+	AuthBackgroundEnabled:         true,
+	AuthPageStyle:                 "centered",
+	DefaultTheme:                  "system",
+	DefaultThemeOverride:          "none",
+	DefaultThemePreset:            "default",
+	DefaultThemeFont:              "default",
+	DefaultThemeRadius:            "default",
+	DefaultThemeScale:             "default",
+	DefaultSidebarVariant:         "inset",
+	DefaultSidebarLayout:          "expanded",
+	DefaultContentLayout:          "full",
+	DefaultDirection:              "ltr",
+	ModelSquareDefaultView:        "card",
+	ModelSquareCardPageSize:       18,
+	ModelSquareTablePageSize:      20,
+	ModelSquareVisibleGroups:      "[]",
+	ModelSquareGroupCategories:    "{}",
+	ModelSquareGroupCategoryIcons: "{}",
+	GroupAccessRules:              "[]",
+	HomepageStyle:                 "default",
+	HomepagePresetTitleMode:       "i18n",
+	HomepagePresetSLAEnabled:      true,
+	HomepagePresetSLAText:         "99% SLA guarantee",
+	SPAMetaDescription:            "Unified AI API gateway and admin dashboard.",
+	SPAMetaOGType:                 "website",
+	SPAMetaOGDescription:          "Unified AI API gateway and admin dashboard.",
+	HideUpstreamRequestID:         false,
 }
 
 // 全局实例

@@ -44,6 +44,7 @@ export type WaffoPancakeSettingsValues = {
   WaffoPancakePrivateKey: string
   WaffoPancakeReturnURL: string
   WaffoPancakeUseConfiguredProductPrice: boolean
+  WaffoPancakePriceExcludesTax: boolean
   WaffoPancakeUSDToCurrencyRate: number
 }
 
@@ -433,6 +434,18 @@ export function WaffoPancakeSettingsSection({
           label={t('Use Waffo Pancake configured product price as base')}
           description={t(
             'Use the selected product’s configured unit price and currency. A top-up of 1 charges one product price; a top-up of 2 charges two product prices. This ignores group ratios, discounts, and the USD exchange rate.'
+          )}
+          className='py-0 lg:col-span-2'
+        />
+
+        <SettingsSwitchField
+          checked={values.WaffoPancakePriceExcludesTax}
+          onCheckedChange={(value) =>
+            onValueChange('WaffoPancakePriceExcludesTax', value)
+          }
+          label={t('Price excludes tax')}
+          description={t(
+            'When on, checkout prices exclude tax and Waffo Pancake adds tax at checkout. When off, prices include tax and the tax is taken out of the amount paid.'
           )}
           className='py-0 lg:col-span-2'
         />

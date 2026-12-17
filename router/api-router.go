@@ -126,15 +126,15 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.GET("/topup/self", controller.GetUserTopUps)
 				selfRoute.GET("/topup/resume", controller.ResumeTopUpPayment)
 				selfRoute.GET("/redemption/self", controller.GetUserRedemptions)
-				selfRoute.POST("/redemption/purchase/amount", middleware.UserCriticalRateLimit("payment-quote"), controller.RequestRedemptionPurchaseAmount)
+				selfRoute.POST("/redemption/purchase/amount", controller.RequestRedemptionPurchaseAmount)
 				selfRoute.POST("/redemption/purchase", middleware.UserCriticalRateLimit("payment"), controller.RequestRedemptionPurchase)
 				selfRoute.POST("/redemption/:id/refund", middleware.UserCriticalRateLimit("redemption-refund"), controller.RefundUserRedemption)
 				// Redemption is keyed to the authenticated user so one busy shared IP
 				// cannot exhaust the bucket for unrelated users.
 				selfRoute.POST("/topup", middleware.UserCriticalRateLimit("redemption"), middleware.CaptchaCheckRedemption(), controller.TopUp)
-				// Payment quotes and payment creation are keyed to the user, in buckets
-				// of their own, so quoting every method in a purchase dialog or a
-				// busy shared IP cannot block the payment itself.
+				// Payment creation is keyed to the user, in a bucket of its own, so a
+				// busy shared IP cannot block the payment itself. Quotes move no money
+				// and are not rate limited (see middleware.GlobalAPIRateLimit).
 				selfRoute.POST("/pay", middleware.UserCriticalRateLimit("payment"), controller.RequestEpay)
 				selfRoute.POST("/amount", controller.RequestAmount)
 				selfRoute.POST("/stripe/pay", middleware.UserCriticalRateLimit("payment"), controller.RequestStripePay)
@@ -144,8 +144,11 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.POST("/waffo/pay", middleware.UserCriticalRateLimit("payment"), controller.RequestWaffoPay)
 				selfRoute.POST("/waffo-pancake/amount", controller.RequestWaffoPancakeAmount)
 				selfRoute.POST("/waffo-pancake/pay", middleware.UserCriticalRateLimit("payment"), controller.RequestWaffoPancakePay)
+				selfRoute.POST("/monero/amount", controller.RequestMoneroAmount)
 				selfRoute.POST("/monero/pay", middleware.UserCriticalRateLimit("payment"), controller.RequestMoneroPay)
 				selfRoute.GET("/monero/payment", controller.GetMoneroPaymentStatus)
+				selfRoute.POST("/nowpayments/amount", controller.RequestNowPaymentsAmount)
+				selfRoute.POST("/nowpayments/estimate", controller.RequestNowPaymentsEstimate)
 				selfRoute.POST("/nowpayments/pay", middleware.UserCriticalRateLimit("payment"), controller.RequestNowPaymentsPay)
 				selfRoute.GET("/nowpayments/payment", controller.GetNowPaymentsPaymentStatus)
 				selfRoute.POST("/aff_transfer", middleware.UserCriticalRateLimit("aff-transfer"), controller.TransferAffQuota)
@@ -200,12 +203,12 @@ func SetApiRouter(router *gin.Engine) {
 		subscriptionRoute.Use(middleware.UserAuth())
 		{
 			subscriptionRoute.GET("/plans", controller.GetSubscriptionPlans)
-			subscriptionRoute.POST("/payment/quote", middleware.UserCriticalRateLimit("payment-quote"), controller.SubscriptionRequestPaymentQuote)
+			subscriptionRoute.POST("/payment/quote", controller.SubscriptionRequestPaymentQuote)
 			subscriptionRoute.GET("/self", controller.GetSubscriptionSelf)
 			subscriptionRoute.PUT("/self/preference", controller.UpdateSubscriptionPreference)
 			subscriptionRoute.PUT("/self/:id/renewal", middleware.UserCriticalRateLimit("payment"), controller.UpdateSubscriptionRenewal)
 			subscriptionRoute.POST("/self/:id/extra-credits", middleware.UserCriticalRateLimit("payment"), controller.PurchaseSubscriptionExtraCredits)
-			subscriptionRoute.POST("/upgrade/quote", middleware.UserCriticalRateLimit("payment-quote"), controller.SubscriptionUpgradeQuote)
+			subscriptionRoute.POST("/upgrade/quote", controller.SubscriptionUpgradeQuote)
 			subscriptionRoute.POST("/upgrade", middleware.UserCriticalRateLimit("payment"), controller.SubscriptionUpgrade)
 			subscriptionRoute.POST("/balance/pay", middleware.UserCriticalRateLimit("payment"), controller.SubscriptionRequestBalancePay)
 			subscriptionRoute.POST("/epay/pay", middleware.UserCriticalRateLimit("payment"), controller.SubscriptionRequestEpay)

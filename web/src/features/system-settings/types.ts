@@ -471,6 +471,7 @@ export type BillingSettings = {
   GroupRetryTimes: string
   'console_setting.model_square_visible_groups': string
   'console_setting.model_square_group_categories': string
+  'console_setting.model_square_group_category_icons': string
   'console_setting.group_access_rules': string
   PayAddress: string
   EpayId: string
@@ -520,6 +521,7 @@ export type BillingSettings = {
   WaffoPancakePrivateKey: string
   WaffoPancakeReturnURL: string
   WaffoPancakeUseConfiguredProductPrice: boolean
+  WaffoPancakePriceExcludesTax: boolean
   WaffoPancakeUSDToCurrencyRate: number
   // Bound by the operator through the catalog flow in the admin Pancake
   // section (saved via /api/option/waffo-pancake/save).

@@ -30,6 +30,10 @@ export function LobeIconField(props: {
   allowInheritance?: boolean
   inheritedIcon?: string
   inheritedName?: string
+  /** Inline picker for table cells: the chosen icon sits beside the picker
+   * instead of in the preview panel, and the hint is hidden. */
+  compact?: boolean
+  'aria-label'?: string
 }) {
   const { t } = useTranslation()
   const [custom, setCustom] = useState(false)
@@ -73,8 +77,17 @@ export function LobeIconField(props: {
       )}
       {usesCustom && (
         <div className='flex min-w-0 items-center gap-2'>
+          {props.compact && (
+            <span
+              className='flex size-6 shrink-0 items-center justify-center'
+              aria-hidden='true'
+            >
+              {getLobeIcon(effectiveIcon, 18)}
+            </span>
+          )}
           <Combobox
             id={props.id}
+            aria-label={props['aria-label']}
             options={options}
             value={props.value}
             onValueChange={(value) => props.onChange(value ?? '')}
@@ -95,25 +108,27 @@ export function LobeIconField(props: {
           )}
         </div>
       )}
-      <div className='bg-muted/40 flex items-center gap-3 rounded-lg border p-3'>
-        <span className='flex size-9 shrink-0 items-center justify-center'>
-          {getLobeIcon(effectiveIcon, 28)}
-        </span>
-        <div className='min-w-0 text-xs'>
-          <p className='font-medium'>{t('Effective icon')}</p>
-          <p className='text-muted-foreground break-all'>
-            {effectiveIcon || t('Default placeholder')}
-          </p>
-          {props.allowInheritance && !props.value && (
-            <p className='text-muted-foreground'>
-              {t('Inherited from {{vendor}}', {
-                vendor: props.inheritedName || t('No vendor'),
-              })}
+      {!props.compact && (
+        <div className='bg-muted/40 flex items-center gap-3 rounded-lg border p-3'>
+          <span className='flex size-9 shrink-0 items-center justify-center'>
+            {getLobeIcon(effectiveIcon, 28)}
+          </span>
+          <div className='min-w-0 text-xs'>
+            <p className='font-medium'>{t('Effective icon')}</p>
+            <p className='text-muted-foreground break-all'>
+              {effectiveIcon || t('Default placeholder')}
             </p>
-          )}
+            {props.allowInheritance && !props.value && (
+              <p className='text-muted-foreground'>
+                {t('Inherited from {{vendor}}', {
+                  vendor: props.inheritedName || t('No vendor'),
+                })}
+              </p>
+            )}
+          </div>
         </div>
-      </div>
-      {usesCustom && (
+      )}
+      {usesCustom && !props.compact && (
         <p className='text-muted-foreground text-xs'>
           {t('Select a suggested icon or keep an existing advanced icon key.')}
         </p>

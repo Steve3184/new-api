@@ -273,21 +273,16 @@ export function Wallet(props: WalletProps) {
         return
       }
 
-      // Monero freezes its live XMR quote only when the invoice is created.
-      if (method.type === PAYMENT_TYPES.MONERO) {
-        const invoice = await createInvoice(topupAmount)
-        if (invoice) {
-          setMoneroInvoice(invoice)
-          setMoneroDialogOpen(true)
-        }
-        return
-      }
-
+      // The currency dialog doubles as the confirmation; it shows the USD
+      // price and an estimate in the chosen coin.
       if (method.type === PAYMENT_TYPES.NOWPAYMENTS) {
+        void calculatePaymentAmount(topupAmount, method.type)
         setNowPaymentsCurrencyDialogOpen(true)
         return
       }
 
+      // Monero confirms its USD price here like other methods; the XMR amount
+      // is fixed only when the invoice is created.
       await calculatePaymentAmount(topupAmount, method.type, method.gateway)
       setConfirmDialogOpen(true)
     } finally {
@@ -314,6 +309,16 @@ export function Wallet(props: WalletProps) {
   // Handle payment confirmation
   const handlePaymentConfirm = async () => {
     if (!selectedPaymentMethod) return
+
+    if (selectedPaymentMethod.type === PAYMENT_TYPES.MONERO) {
+      const invoice = await createInvoice(topupAmount)
+      if (invoice) {
+        setConfirmDialogOpen(false)
+        setMoneroInvoice(invoice)
+        setMoneroDialogOpen(true)
+      }
+      return
+    }
 
     const success = await dispatchSelectedPayment(
       selectedPaymentMethod,
@@ -530,7 +535,9 @@ export function Wallet(props: WalletProps) {
                     loading={topupLoading}
                     priceRatio={(status?.price as number) || 1}
                     usdExchangeRate={effectiveUsdExchangeRate}
-                    onOpenBilling={() => void navigate({ to: '/wallet/orders' })}
+                    onOpenBilling={() =>
+                      void navigate({ to: '/wallet/orders' })
+                    }
                     creemProducts={topupInfo?.creem_products}
                     enableCreemTopup={topupInfo?.enable_creem_topup}
                     onCreemProductSelect={handleCreemProductSelect}
@@ -629,6 +636,10 @@ export function Wallet(props: WalletProps) {
         onSelectedCurrencyChange={setSelectedNowPaymentsCurrency}
         onConfirm={handleNowPaymentsCurrencyConfirm}
         loading={nowPaymentsProcessing}
+        priceAmount={
+          !calculating && paymentAmount > 0 ? String(paymentAmount) : undefined
+        }
+        priceLoading={calculating}
       />
       <NowPaymentsPaymentDialog
         open={nowPaymentsDialogOpen}

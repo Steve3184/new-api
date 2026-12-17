@@ -103,6 +103,7 @@ function PaymentFixture(props: { values: PaymentValues }) {
           WaffoPancakePrivateKey: '',
           WaffoPancakeReturnURL: '',
           WaffoPancakeUseConfiguredProductPrice: false,
+          WaffoPancakePriceExcludesTax: true,
           WaffoPancakeUSDToCurrencyRate: 0,
         }}
         complianceDefaults={{

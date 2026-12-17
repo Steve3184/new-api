@@ -199,6 +199,15 @@ const createGroupSchema = (t: Translate) =>
       predicateMessage:
         'Expected a JSON object mapping group identifiers to category names',
     }),
+    ModelSquareGroupCategoryIcons: createJsonStringField(t, {
+      predicate: (parsed) =>
+        typeof parsed === 'object' &&
+        parsed !== null &&
+        !Array.isArray(parsed) &&
+        Object.values(parsed).every((value) => typeof value === 'string'),
+      predicateMessage:
+        'Expected a JSON object mapping category names to icon keys',
+    }),
   })
 
 type ModelFormValues = z.infer<ReturnType<typeof createModelSchema>>
@@ -317,6 +326,9 @@ export function RatioSettingsCard({
     ModelSquareGroupCategories: normalizeJsonString(
       groupDefaults.ModelSquareGroupCategories
     ),
+    ModelSquareGroupCategoryIcons: normalizeJsonString(
+      groupDefaults.ModelSquareGroupCategoryIcons
+    ),
   })
   const modelSchema = useMemo(() => createModelSchema(t), [t])
   const groupSchema = useMemo(() => createGroupSchema(t), [t])
@@ -365,6 +377,9 @@ export function RatioSettingsCard({
       ),
       ModelSquareGroupCategories: formatJsonForTextarea(
         groupDefaults.ModelSquareGroupCategories
+      ),
+      ModelSquareGroupCategoryIcons: formatJsonForTextarea(
+        groupDefaults.ModelSquareGroupCategoryIcons
       ),
     },
   })
@@ -428,6 +443,9 @@ export function RatioSettingsCard({
       ModelSquareGroupCategories: normalizeJsonString(
         groupDefaults.ModelSquareGroupCategories
       ),
+      ModelSquareGroupCategoryIcons: normalizeJsonString(
+        groupDefaults.ModelSquareGroupCategoryIcons
+      ),
     }
 
     groupForm.reset({
@@ -450,6 +468,9 @@ export function RatioSettingsCard({
       ),
       ModelSquareGroupCategories: formatJsonForTextarea(
         groupDefaults.ModelSquareGroupCategories
+      ),
+      ModelSquareGroupCategoryIcons: formatJsonForTextarea(
+        groupDefaults.ModelSquareGroupCategoryIcons
       ),
     })
   }, [groupDefaults, groupForm])
@@ -512,6 +533,17 @@ export function RatioSettingsCard({
           silent: true,
         })
       )
+      const savedCategories = filterGroupMapByGroups(
+        values.ModelSquareGroupCategories,
+        pricedGroups
+      )
+      // Icons of categories left without groups are dropped with them.
+      const savedCategoryNames = Object.values(
+        safeJsonParse<Record<string, string>>(savedCategories, {
+          fallback: {},
+          silent: true,
+        })
+      )
       const normalized = {
         GroupRatio: normalizeJsonString(values.GroupRatio),
         TopupGroupRatio: normalizeJsonString(values.TopupGroupRatio),
@@ -533,10 +565,11 @@ export function RatioSettingsCard({
         ModelSquareVisibleGroups: normalizeJsonString(
           values.ModelSquareVisibleGroups
         ),
-        ModelSquareGroupCategories: normalizeJsonString(
+        ModelSquareGroupCategories: normalizeJsonString(savedCategories),
+        ModelSquareGroupCategoryIcons: normalizeJsonString(
           filterGroupMapByGroups(
-            values.ModelSquareGroupCategories,
-            pricedGroups
+            values.ModelSquareGroupCategoryIcons,
+            savedCategoryNames
           )
         ),
       }
@@ -549,6 +582,8 @@ export function RatioSettingsCard({
         ModelSquareVisibleGroups: 'console_setting.model_square_visible_groups',
         ModelSquareGroupCategories:
           'console_setting.model_square_group_categories',
+        ModelSquareGroupCategoryIcons:
+          'console_setting.model_square_group_category_icons',
       }
 
       const updates = (

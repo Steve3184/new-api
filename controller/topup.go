@@ -86,6 +86,7 @@ func GetTopUpInfo(c *gin.Context) {
 		}
 		waffoPancakeMethod["type"] = model.PaymentMethodWaffoPancake
 		waffoPancakeMethod["min_topup"] = strconv.FormatInt(getWaffoPancakeMinTopUp(), 10)
+		waffoPancakeMethod["price_excludes_tax"] = strconv.FormatBool(setting.WaffoPancakePriceExcludesTax)
 		delete(waffoPancakeMethod, "gateway")
 		payMethods = append(payMethods, waffoPancakeMethod)
 	}

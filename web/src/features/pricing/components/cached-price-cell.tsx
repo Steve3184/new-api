@@ -78,15 +78,16 @@ export function CachedPriceCell(props: {
   )
 
   if (dynamicSummary) {
-    if (
-      isDynamicPricingFree(
-        dynamicSummary,
-        getDynamicDisplayGroupRatio(model, selectedGroup)
-      )
-    ) {
-      return <span className='font-mono text-sm tabular-nums'>{t('Free')}</span>
-    }
+    const free = isDynamicPricingFree(
+      dynamicSummary,
+      getDynamicDisplayGroupRatio(model, selectedGroup)
+    )
     if (dynamicSummary.isSpecialExpression) {
+      if (free) {
+        return (
+          <span className='font-mono text-sm tabular-nums'>{t('Free')}</span>
+        )
+      }
       return (
         <span className='text-muted-foreground/50 text-xs'>
           {t('Special billing expression')}
@@ -117,7 +118,7 @@ export function CachedPriceCell(props: {
               </span>
             )}
             <span className='font-mono text-sm tabular-nums'>
-              {stripTrailingZeros(entry.formatted)}
+              {free ? t('Free') : stripTrailingZeros(entry.formatted)}
             </span>
           </div>
         ))}

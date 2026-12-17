@@ -1871,8 +1871,6 @@ preserving IP-based brute-force protection and the existing captcha checks:
 | `REDEMPTION_RATE_LIMIT_DURATION` | `1200` | Redemption window in seconds |
 | `AUTH_REFRESH_RATE_LIMIT` | `120` | Session renewals per client IP |
 | `AUTH_REFRESH_RATE_LIMIT_DURATION` | `600` | Session renewal window in seconds |
-| `PAYMENT_QUOTE_RATE_LIMIT` | `120` | Payment quotes per authenticated user |
-| `PAYMENT_QUOTE_RATE_LIMIT_DURATION` | `600` | Payment quote window in seconds |
 | `PAYMENT_RATE_LIMIT` | `30` | Payment requests per authenticated user |
 | `PAYMENT_RATE_LIMIT_DURATION` | `1200` | Payment window in seconds |
 

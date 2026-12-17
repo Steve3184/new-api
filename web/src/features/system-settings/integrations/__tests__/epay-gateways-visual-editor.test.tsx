@@ -125,6 +125,7 @@ const waffoPancakeDefaults = {
   WaffoPancakePrivateKey: '',
   WaffoPancakeReturnURL: '',
   WaffoPancakeUseConfiguredProductPrice: false,
+  WaffoPancakePriceExcludesTax: true,
   WaffoPancakeUSDToCurrencyRate: 0,
 }
 

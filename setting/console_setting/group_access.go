@@ -295,6 +295,60 @@ func NormalizeModelSquareGroupCategories(value string) (string, error) {
 	return string(data), nil
 }
 
+const maxModelSquareGroupCategoryIconRunes = 128
+
+// parseModelSquareGroupCategoryIcons reads the category name -> Lobe icon key
+// object, dropping blank entries. Icons of categories that no longer exist are
+// harmless and are filtered out where categories are served.
+func parseModelSquareGroupCategoryIcons(value string) (map[string]string, error) {
+	icons := map[string]string{}
+	if strings.TrimSpace(value) == "" {
+		return icons, nil
+	}
+	var raw map[string]string
+	if err := common.UnmarshalJsonStr(value, &raw); err != nil {
+		return nil, common.NewMessage("Category icons must be a JSON object of category names to icon keys")
+	}
+	for category, icon := range raw {
+		category = strings.TrimSpace(category)
+		icon = strings.TrimSpace(icon)
+		if category == "" || icon == "" {
+			continue
+		}
+		if len([]rune(category)) > maxModelSquareGroupCategoryRunes {
+			return nil, common.NewMessage("Group category names are limited to {{count}} characters", map[string]any{"count": maxModelSquareGroupCategoryRunes})
+		}
+		if len([]rune(icon)) > maxModelSquareGroupCategoryIconRunes {
+			return nil, common.NewMessage("Category icon keys are limited to {{count}} characters", map[string]any{"count": maxModelSquareGroupCategoryIconRunes})
+		}
+		icons[category] = icon
+	}
+	return icons, nil
+}
+
+// GetModelSquareGroupCategoryIcons returns the Lobe icon key of each model
+// square category that has one.
+func GetModelSquareGroupCategoryIcons() map[string]string {
+	icons, err := parseModelSquareGroupCategoryIcons(consoleSetting.ModelSquareGroupCategoryIcons)
+	if err != nil {
+		common.SysLog("failed to parse model square group category icons: " + err.Error())
+		return map[string]string{}
+	}
+	return icons
+}
+
+func NormalizeModelSquareGroupCategoryIcons(value string) (string, error) {
+	icons, err := parseModelSquareGroupCategoryIcons(value)
+	if err != nil {
+		return "", err
+	}
+	data, err := common.Marshal(icons)
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
 func NormalizeModelSquareVisibleGroups(value string) (string, error) {
 	groups, descriptions, err := parseModelSquareVisibleGroups(value)
 	if err != nil {

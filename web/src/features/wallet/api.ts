@@ -42,6 +42,7 @@ import type {
   WaffoPancakePaymentResponse,
   MoneroPaymentResponse,
   MoneroPaymentStatusResponse,
+  NowPaymentsEstimateResponse,
   NowPaymentsPaymentResponse,
   NowPaymentsPaymentStatusResponse,
   RedemptionPurchaseAmountResponse,
@@ -201,6 +202,40 @@ export async function requestMoneroPayment(
   const res = await api.post('/api/user/monero/pay', { amount }, {
     skipBusinessError: true,
   } as Record<string, unknown>)
+  return res.data
+}
+
+export async function calculateMoneroAmount(
+  request: AmountRequest
+): Promise<AmountResponse> {
+  const res = await api.post(
+    '/api/user/monero/amount',
+    { amount: request.amount },
+    { skipBusinessError: true } as Record<string, unknown>
+  )
+  return res.data
+}
+
+export async function calculateNowPaymentsAmount(
+  request: AmountRequest
+): Promise<AmountResponse> {
+  const res = await api.post(
+    '/api/user/nowpayments/amount',
+    { amount: request.amount },
+    { skipBusinessError: true } as Record<string, unknown>
+  )
+  return res.data
+}
+
+export async function estimateNowPaymentsPayAmount(
+  priceAmount: string,
+  payCurrency: string
+): Promise<NowPaymentsEstimateResponse> {
+  const res = await api.post(
+    '/api/user/nowpayments/estimate',
+    { price_amount: priceAmount, pay_currency: payCurrency },
+    { skipBusinessError: true } as Record<string, unknown>
+  )
   return res.data
 }
 

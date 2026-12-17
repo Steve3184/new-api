@@ -42,6 +42,7 @@ import {
   sideDrawerFormClassName,
   sideDrawerHeaderClassName,
 } from '@/components/drawer-layout'
+import { LobeIconField } from '@/components/lobe-icon-field'
 import { MultiSelect } from '@/components/multi-select'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
@@ -79,6 +80,7 @@ type GroupRatioVisualEditorProps = {
   userUsableGroups: string
   modelSquareVisibleGroups: string
   modelSquareGroupCategories: string
+  modelSquareGroupCategoryIcons: string
   groupGroupRatio: string
   groupModelRatio: string
   autoGroups: string
@@ -102,6 +104,8 @@ type GroupPricingRow = {
 type GroupCategoryRow = {
   _id: string
   name: string
+  /** Lobe icon key shown before the category heading; empty for none. */
+  icon: string
   groups: string[]
 }
 
@@ -179,13 +183,20 @@ function parseGroupCategories(value: string): Record<string, string> {
   return Object.fromEntries(entries)
 }
 
-function groupCategorySignature(categories: Record<string, string>): string {
-  return JSON.stringify(
-    Object.entries(categories).sort(([a], [b]) => a.localeCompare(b))
-  )
+function groupCategorySignature(
+  categories: Record<string, string>,
+  icons: Record<string, string>
+): string {
+  const sorted = (map: Record<string, string>) =>
+    Object.entries(map).sort(([a], [b]) => a.localeCompare(b))
+  return JSON.stringify([sorted(categories), sorted(icons)])
 }
 
-function buildGroupCategoryRows(value: string): GroupCategoryRow[] {
+function buildGroupCategoryRows(
+  value: string,
+  iconsValue: string
+): GroupCategoryRow[] {
+  const icons = parseGroupCategories(iconsValue)
   const rowsByName = new Map<string, GroupCategoryRow>()
   for (const [group, category] of Object.entries(parseGroupCategories(value))) {
     const row = rowsByName.get(category)
@@ -196,6 +207,7 @@ function buildGroupCategoryRows(value: string): GroupCategoryRow[] {
     rowsByName.set(category, {
       _id: createGroupCategoryId(),
       name: category,
+      icon: icons[category] ?? '',
       groups: [group],
     })
   }
@@ -215,6 +227,24 @@ function serializeGroupCategoryRows(
       const groupName = group.trim()
       if (groupName) entries.push([groupName, name])
     }
+  }
+  entries.sort(([a], [b]) => {
+    if (a === b) return 0
+    return a < b ? -1 : 1
+  })
+  return Object.fromEntries(entries)
+}
+
+// Only categories that are saved (named, with groups) keep their icon.
+function serializeGroupCategoryIcons(
+  rows: GroupCategoryRow[]
+): Record<string, string> {
+  const entries: [string, string][] = []
+  for (const row of rows) {
+    const name = row.name.trim()
+    const icon = row.icon.trim()
+    if (!name || !icon || !row.groups.some((group) => group.trim())) continue
+    entries.push([name, icon])
   }
   entries.sort(([a], [b]) => {
     if (a === b) return 0
@@ -407,6 +437,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
   userUsableGroups,
   modelSquareVisibleGroups,
   modelSquareGroupCategories,
+  modelSquareGroupCategoryIcons,
   groupGroupRatio,
   groupModelRatio,
   autoGroups,
@@ -495,6 +526,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
       <GroupCategoryCard
         groups={registryNames}
         value={modelSquareGroupCategories}
+        iconsValue={modelSquareGroupCategoryIcons}
         onChange={onChange}
       />
 
@@ -909,13 +941,15 @@ const MAX_GROUP_CATEGORY_NAME_LENGTH = 32
 type GroupCategoryCardProps = {
   groups: string[]
   value: string
+  /** Category name -> Lobe icon key JSON. */
+  iconsValue: string
   onChange: (field: string, value: string) => void
 }
 
 function GroupCategoryCard(props: GroupCategoryCardProps) {
   const { t } = useTranslation()
   const [rows, setRows] = useState<GroupCategoryRow[]>(() =>
-    buildGroupCategoryRows(props.value)
+    buildGroupCategoryRows(props.value, props.iconsValue)
   )
 
   // Keep local rows (including unnamed or empty categories that are not
@@ -923,22 +957,28 @@ function GroupCategoryCard(props: GroupCategoryCardProps) {
   // edit or a reset.
   useEffect(() => {
     const incomingSignature = groupCategorySignature(
-      parseGroupCategories(props.value)
+      parseGroupCategories(props.value),
+      parseGroupCategories(props.iconsValue)
     )
     setRows((currentRows) => {
       const currentSignature = groupCategorySignature(
-        serializeGroupCategoryRows(currentRows)
+        serializeGroupCategoryRows(currentRows),
+        serializeGroupCategoryIcons(currentRows)
       )
       if (currentSignature === incomingSignature) return currentRows
-      return buildGroupCategoryRows(props.value)
+      return buildGroupCategoryRows(props.value, props.iconsValue)
     })
-  }, [props.value])
+  }, [props.value, props.iconsValue])
 
   const emitRows = (nextRows: GroupCategoryRow[]) => {
     setRows(nextRows)
     props.onChange(
       'ModelSquareGroupCategories',
       JSON.stringify(serializeGroupCategoryRows(nextRows), null, 2)
+    )
+    props.onChange(
+      'ModelSquareGroupCategoryIcons',
+      JSON.stringify(serializeGroupCategoryIcons(nextRows), null, 2)
     )
   }
 
@@ -951,7 +991,10 @@ function GroupCategoryCard(props: GroupCategoryCardProps) {
 
   // A new category has no groups yet, so it does not change the saved value.
   const addRow = () => {
-    setRows([...rows, { _id: createGroupCategoryId(), name: '', groups: [] }])
+    setRows([
+      ...rows,
+      { _id: createGroupCategoryId(), name: '', icon: '', groups: [] },
+    ])
   }
 
   const knownGroups = new Set(props.groups)
@@ -1032,6 +1075,20 @@ function GroupCategoryCard(props: GroupCategoryCardProps) {
                   </Field>
                 )
               },
+            },
+            {
+              id: 'icon',
+              header: t('Icon'),
+              className: 'w-72 min-w-60',
+              cellClassName: 'align-top whitespace-normal',
+              cell: (row) => (
+                <LobeIconField
+                  compact
+                  aria-label={t('Category icon')}
+                  value={row.icon}
+                  onChange={(icon) => updateRow(row._id, { icon })}
+                />
+              ),
             },
             {
               id: 'groups',

@@ -38,6 +38,7 @@ import {
 import { CachedPriceCell } from '../components/cached-price-cell'
 import { ModelCard } from '../components/model-card'
 import { ModelCardGrid } from '../components/model-card-grid'
+import { ModelPriceCell } from '../components/model-price-cell'
 import type { PricingModel } from '../types'
 
 function pricingModel(overrides: Partial<PricingModel> = {}): PricingModel {
@@ -88,6 +89,37 @@ afterEach(() => {
 })
 
 describe('model cards', () => {
+  it('keeps input and output labels and the unit caption when a dynamic model is free', () => {
+    const model = pricingModel({
+      billing_mode: 'tiered_expr',
+      billing_expr: 'tier("base", p * 3 + c * 15)',
+      enable_groups: ['default', 'free'],
+      group_ratio: { default: 1, free: 0 },
+    })
+    render(
+      <div data-testid='price'>
+        <ModelPriceCell model={model} />
+      </div>
+    )
+    const price = screen.getByTestId('price')
+    expect(within(price).getByText('Input')).toBeVisible()
+    expect(within(price).getByText('Output')).toBeVisible()
+    expect(within(price).getAllByText('Free')).toHaveLength(2)
+    expect(price).toHaveTextContent('USD / 1M tokens')
+  })
+  it('shows no cache price for a free dynamic model that has none', () => {
+    render(
+      <CachedPriceCell
+        model={pricingModel({
+          billing_mode: 'tiered_expr',
+          billing_expr: 'tier("base", p * 0 + c * 0)',
+        })}
+        options={{ tokenUnit: 'M' }}
+      />
+    )
+    expect(screen.getByText('—')).toBeInTheDocument()
+    expect(screen.queryByText('Free')).not.toBeInTheDocument()
+  })
   it('shows separate generic and image cache prices including a free image cache', () => {
     render(
       <CachedPriceCell
