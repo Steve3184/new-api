@@ -98,6 +98,7 @@ import {
   transformUserToFormDefaults,
 } from '../lib'
 import type { User } from '../types'
+import { UserRegistrationRiskSection } from './registration-risk'
 import { UserQuotaDialog } from './user-quota-dialog'
 import { useUsers } from './users-provider'
 
@@ -562,6 +563,10 @@ export function UsersMutateDrawer({
                     )}
                   </SideDrawerSection>
                 )}
+
+              {isUpdate && currentRow && (
+                <UserRegistrationRiskSection userId={currentRow.id} />
+              )}
 
               {/* Binding Information (Read-only) */}
               {isUpdate && (

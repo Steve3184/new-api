@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { RegistrationRisk, RiskSignal } from '@/features/users/types'
+
 export type SystemOption = {
   key: string
   value: string
@@ -348,6 +350,51 @@ export type AuthSettings = {
   'passkey.allow_insecure_origin': boolean
   'passkey.user_verification': 'required' | 'preferred' | 'discouraged'
   'passkey.attachment_preference': '' | 'platform' | 'cross-platform'
+  'registration_risk.mode': 'off' | 'observe' | 'enforce'
+  'registration_risk.reward_threshold': number
+  'registration_risk.block_threshold': number
+  'registration_risk.abuseipdb_api_key': string
+  'registration_risk.asn_mmdb_path': string
+  'registration_risk.ip2location_download_secret': string
+  'registration_risk.ip2location_update_days': number
+  'registration_risk.hosting_asns': string
+  'registration_risk.weights': string
+  'registration_risk.ip_window_hours': number
+  'registration_risk.subnet_max': number
+  'registration_risk.global_hourly_max': number
+  'registration_risk.inviter_window_hours': number
+  'registration_risk.inviter_risky_invitees': number
+}
+
+export type RegistrationRiskStatus = {
+  asn_database: {
+    path: string
+    loaded: boolean
+    database_type: string
+    build_time: number
+    error: string
+  }
+  ip2location: {
+    configured: boolean
+    path: string
+    file_time: number
+    last_attempt: number
+    last_success: number
+    last_error: string
+    updating: boolean
+  }
+  abuseipdb: {
+    configured: boolean
+    remaining: number
+    blocked_until: number
+    last_error: string
+  }
+  default_weights: Record<string, number>
+}
+
+export type RegistrationRiskTestResult = {
+  risk: RegistrationRisk
+  signals: RiskSignal[] | null
 }
 
 export type ContentSettings = {

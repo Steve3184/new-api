@@ -87,6 +87,14 @@ func WeChatAuth(c *gin.Context) {
 			user.Role = common.RoleCommonUser
 			user.Status = common.UserStatusEnabled
 			user.RegisterIp = c.ClientIP()
+			user.RegistrationRisk = service.AssessRegistration(c, service.RegistrationRiskInput{Method: "wechat"})
+			if user.RegistrationRisk.Blocks() {
+				if err := model.RecordBlockedRegistration(user.RegistrationRisk); err != nil {
+					common.SysError(common.LogText("failed to record blocked registration: %s", err.Error()))
+				}
+				common.ApiErrorT(c, "Registration is temporarily unavailable. Please try again later or contact the administrator.")
+				return
+			}
 
 			rewardQuota := 0
 			if err := model.DB.Transaction(func(tx *gorm.DB) error {
@@ -94,13 +102,13 @@ func WeChatAuth(c *gin.Context) {
 					return err
 				}
 				var err error
-				rewardQuota, err = model.ClaimOAuthBindRewardWithTx(tx, "wechat", wechatId, user.Id)
+				rewardQuota, err = user.ClaimSignupOAuthBindRewardWithTx(tx, "wechat", wechatId)
 				return err
 			}); err != nil {
 				common.ApiError(c, err)
 				return
 			}
-			user.FinalizeOAuthUserCreation(0)
+			user.FinalizeOAuthUserCreation()
 			model.FinishOAuthBindReward(user.Id, rewardQuota, "WeChat")
 		} else {
 			common.ApiErrorT(c, "New user registration has been disabled by administrator")

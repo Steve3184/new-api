@@ -66,13 +66,6 @@ func captchaCheckWith(resolve func() string) gin.HandlerFunc {
 	}
 }
 
-// CaptchaCheck routes to the appropriate captcha middleware depending on
-// the operator's configured CaptchaType.
-// For routes that require a fresh captcha, use their purpose-specific wrapper.
-func CaptchaCheck() gin.HandlerFunc {
-	return captchaCheckWith(func() string { return common.CaptchaType })
-}
-
 // CaptchaCheckFor enforces the provider configured for one purpose.
 func CaptchaCheckFor(purpose CaptchaPurpose) gin.HandlerFunc {
 	return captchaCheckWith(func() string { return captchaProviderFor(purpose) })

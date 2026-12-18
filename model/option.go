@@ -377,6 +377,9 @@ func validateOptionValue(key string, value string) error {
 	if err := operation_setting.ValidateQuotaOption(key, value); err != nil {
 		return err
 	}
+	if riskKey, ok := strings.CutPrefix(key, operation_setting.RegistrationRiskOptionPrefix); ok {
+		return operation_setting.ValidateRegistrationRiskOption(riskKey, value)
+	}
 	if key == operation_setting.OAuthBindRewardsOptionKey {
 		return operation_setting.ValidateOAuthBindRewards(value)
 	}

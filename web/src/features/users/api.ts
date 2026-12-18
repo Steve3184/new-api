@@ -29,6 +29,7 @@ import type {
   GetUsersResponse,
   SearchUsersParams,
   UserFormData,
+  UserRegistrationRiskData,
   ManageUserAction,
   ManageUserQuotaPayload,
   ApiResponse,
@@ -77,6 +78,7 @@ export async function searchUsers(
     group = "",
     role = "",
     status = "",
+    risk_decision = "",
     p = 1,
     page_size = 10,
     sort_by,
@@ -87,6 +89,7 @@ export async function searchUsers(
   queryParams.set("group", group);
   if (role) queryParams.set("role", role);
   if (status) queryParams.set("status", status);
+  if (risk_decision) queryParams.set("risk_decision", risk_decision);
   queryParams.set("p", String(p));
   queryParams.set("page_size", String(page_size));
   if (sort_by) queryParams.set("sort_by", sort_by);
@@ -100,6 +103,17 @@ export async function searchUsers(
  */
 export async function getUser(id: number): Promise<ApiResponse<User>> {
   const res = await api.get(`/api/user/${id}`);
+  return res.data;
+}
+
+/**
+ * Get the registration risk assessment of a user and whether they are held
+ * as an inviter (admin)
+ */
+export async function getUserRegistrationRisk(
+  id: number,
+): Promise<ApiResponse<UserRegistrationRiskData>> {
+  const res = await api.get(`/api/user/${id}/registration-risk`);
   return res.data;
 }
 

@@ -390,6 +390,9 @@ func migrateDB() error {
 		&UserAccessToken{},
 		&RegistrationEmail{},
 		&OAuthBindReward{},
+		&RegistrationRisk{},
+		&InviteReward{},
+		&ReferralHold{},
 	)
 	if err != nil {
 		return err
@@ -474,6 +477,9 @@ func migrateDBFast() error {
 		{&SupportMessage{}, "SupportMessage"},
 		{&RegistrationEmail{}, "RegistrationEmail"},
 		{&OAuthBindReward{}, "OAuthBindReward"},
+		{&RegistrationRisk{}, "RegistrationRisk"},
+		{&InviteReward{}, "InviteReward"},
+		{&ReferralHold{}, "ReferralHold"},
 	}
 	// 动态计算migration数量，确保errChan缓冲区足够大
 	errChan := make(chan error, len(migrations))

@@ -24,6 +24,7 @@ import { CustomOAuthSection } from './custom-oauth/custom-oauth-section'
 import { OAuthBindRewardSection } from './oauth-bind-reward-section'
 import { OAuthSection } from './oauth-section'
 import { PasskeySection } from './passkey-section'
+import { RegistrationRiskSection } from './registration-risk-section'
 
 const AUTH_SECTIONS = [
   {
@@ -145,6 +146,34 @@ const AUTH_SECTIONS = [
           CheckinCaptchaDifficulty: settings.CheckinCaptchaDifficulty,
           ForceCheckinCaptcha: settings.ForceCheckinCaptcha,
           ForceRedemptionCaptcha: settings.ForceRedemptionCaptcha,
+        }}
+      />
+    ),
+  },
+  {
+    id: 'registration-risk',
+    titleKey: 'Registration risk control',
+    build: (settings: AuthSettings) => (
+      <RegistrationRiskSection
+        defaultValues={{
+          mode: settings['registration_risk.mode'],
+          reward_threshold: settings['registration_risk.reward_threshold'],
+          block_threshold: settings['registration_risk.block_threshold'],
+          abuseipdb_api_key: settings['registration_risk.abuseipdb_api_key'],
+          asn_mmdb_path: settings['registration_risk.asn_mmdb_path'],
+          ip2location_download_secret:
+            settings['registration_risk.ip2location_download_secret'],
+          ip2location_update_days:
+            settings['registration_risk.ip2location_update_days'],
+          hosting_asns: settings['registration_risk.hosting_asns'],
+          weights: settings['registration_risk.weights'],
+          ip_window_hours: settings['registration_risk.ip_window_hours'],
+          subnet_max: settings['registration_risk.subnet_max'],
+          global_hourly_max: settings['registration_risk.global_hourly_max'],
+          inviter_window_hours:
+            settings['registration_risk.inviter_window_hours'],
+          inviter_risky_invitees:
+            settings['registration_risk.inviter_risky_invitees'],
         }}
       />
     ),

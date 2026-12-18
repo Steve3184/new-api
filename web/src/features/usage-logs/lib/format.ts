@@ -556,8 +556,15 @@ const AUDIT_TEMPLATES: Record<string, string> = {
   'user.topup_complete': 'Completed top-up order for the user',
   'user.reset_passkey': 'Reset the user passkey',
   'user.oauth_unbind': 'Removed an OAuth binding for the user',
+  // Referral review
+  'referral.hold': 'Put inviter {{inviter_id}} on hold',
+  'referral.release': 'Released the hold on inviter {{inviter_id}}',
+  'referral.reject':
+    'Reversed {{count}} pending rewards of inviter {{inviter_id}}',
+  'invite_reward.reverse': 'Reversed invitation bonus {{id}}',
   // System settings
   'option.update': 'Updated system setting {{key}}',
+  'option.ip2location_update': 'Updated the IP2Location ASN database',
   'option.passkey_domains':
     'Updated Passkey domains: removed {{domains}}; affected {{known}}; unknown {{unknown}}',
   'option.passkey_domains_confirmed':

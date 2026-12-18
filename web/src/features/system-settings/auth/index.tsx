@@ -95,6 +95,20 @@ const defaultAuthSettings: AuthSettings = {
   'passkey.allow_insecure_origin': false,
   'passkey.user_verification': 'preferred',
   'passkey.attachment_preference': '',
+  'registration_risk.mode': 'off',
+  'registration_risk.reward_threshold': 50,
+  'registration_risk.block_threshold': 0,
+  'registration_risk.abuseipdb_api_key': '',
+  'registration_risk.asn_mmdb_path': '',
+  'registration_risk.ip2location_download_secret': '',
+  'registration_risk.ip2location_update_days': 7,
+  'registration_risk.hosting_asns': '',
+  'registration_risk.weights': '',
+  'registration_risk.ip_window_hours': 168,
+  'registration_risk.subnet_max': 3,
+  'registration_risk.global_hourly_max': 0,
+  'registration_risk.inviter_window_hours': 168,
+  'registration_risk.inviter_risky_invitees': 3,
 }
 
 export function AuthSettings() {

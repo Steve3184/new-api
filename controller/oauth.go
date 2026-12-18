@@ -324,6 +324,8 @@ func handleOAuthLogin(c *gin.Context, provider oauth.Provider, oauthUser *oauth.
 			common.ApiErrorT(c, "User has been deleted")
 		case *OAuthRegistrationDisabledError:
 			common.ApiErrorT(c, "New user registration has been disabled by administrator")
+		case *OAuthRegistrationRiskBlockedError:
+			common.ApiErrorT(c, "Registration is temporarily unavailable. Please try again later or contact the administrator.")
 		case *OAuthEmailAlreadyTakenError:
 			common.ApiErrorT(c, "Email address is already in use")
 		case *OAuthLegacyBindingNotConfirmedError:
@@ -568,6 +570,13 @@ func findOrCreateOAuthUser(c *gin.Context, provider oauth.Provider, oauthUser *o
 		inviterId, _ = model.GetUserIdByAffCode(affiliateCode)
 	}
 	user.InviterId = inviterId
+	user.RegistrationRisk = service.AssessRegistration(c, service.RegistrationRiskInput{Method: "oauth:" + oauthBindRewardKey(provider), InviterID: inviterId})
+	if user.RegistrationRisk.Blocks() {
+		if err := model.RecordBlockedRegistration(user.RegistrationRisk); err != nil {
+			common.SysError(common.LogText("failed to record blocked registration: %s", err.Error()))
+		}
+		return nil, nil, &OAuthRegistrationRiskBlockedError{}
+	}
 
 	// Use transaction to ensure user creation, OAuth binding and the binding
 	// reward are atomic
@@ -591,15 +600,15 @@ func findOrCreateOAuthUser(c *gin.Context, provider oauth.Provider, oauthUser *o
 			}
 
 			var err error
-			rewardQuota, err = model.ClaimOAuthBindRewardWithTx(tx, oauthBindRewardKey(provider), oauthUser.ProviderUserID, user.Id)
+			rewardQuota, err = user.ClaimSignupOAuthBindRewardWithTx(tx, oauthBindRewardKey(provider), oauthUser.ProviderUserID)
 			return err
 		})
 		if err != nil {
 			return nil, nil, err
 		}
 
-		// Perform post-transaction tasks (logs, sidebar config, inviter rewards)
-		user.FinalizeOAuthUserCreation(inviterId)
+		// Perform post-transaction tasks (logs, sidebar config)
+		user.FinalizeOAuthUserCreation()
 		model.FinishOAuthBindReward(user.Id, rewardQuota, provider.GetName())
 	} else {
 		// Built-in provider: create user and update provider ID in a transaction
@@ -627,7 +636,7 @@ func findOrCreateOAuthUser(c *gin.Context, provider oauth.Provider, oauthUser *o
 			}
 
 			var err error
-			rewardQuota, err = model.ClaimOAuthBindRewardWithTx(tx, oauthBindRewardKey(provider), oauthUser.ProviderUserID, user.Id)
+			rewardQuota, err = user.ClaimSignupOAuthBindRewardWithTx(tx, oauthBindRewardKey(provider), oauthUser.ProviderUserID)
 			return err
 		})
 		if err != nil {
@@ -635,7 +644,7 @@ func findOrCreateOAuthUser(c *gin.Context, provider oauth.Provider, oauthUser *o
 		}
 
 		// Perform post-transaction tasks
-		user.FinalizeOAuthUserCreation(inviterId)
+		user.FinalizeOAuthUserCreation()
 		model.FinishOAuthBindReward(user.Id, rewardQuota, provider.GetName())
 	}
 
@@ -663,6 +672,12 @@ type OAuthRegistrationDisabledError struct{}
 
 func (e *OAuthRegistrationDisabledError) Error() string {
 	return "registration is disabled"
+}
+
+type OAuthRegistrationRiskBlockedError struct{}
+
+func (e *OAuthRegistrationRiskBlockedError) Error() string {
+	return "registration blocked by risk control"
 }
 
 type OAuthEmailAlreadyTakenError struct{}

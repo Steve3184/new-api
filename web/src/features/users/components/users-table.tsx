@@ -89,6 +89,11 @@ export function UsersTable() {
       { columnId: 'status', searchKey: 'status', type: 'array' },
       { columnId: 'role', searchKey: 'role', type: 'array' },
       { columnId: 'group', searchKey: 'group', type: 'array' },
+      {
+        columnId: 'registration_risk',
+        searchKey: 'risk_decision',
+        type: 'array',
+      },
     ],
   })
   const statusFilter =
@@ -103,6 +108,9 @@ export function UsersTable() {
     (columnFilters.find((filter) => filter.id === 'group')?.value as
       | string[]
       | undefined) ?? []
+  const riskFilter =
+    (columnFilters.find((filter) => filter.id === 'registration_risk')
+      ?.value as string[] | undefined) ?? []
 
   const { data: groupsData } = useQuery({
     queryKey: ['groups'],
@@ -142,6 +150,7 @@ export function UsersTable() {
       statusFilter,
       roleFilter,
       groupFilter,
+      riskFilter,
       sortParams,
       refreshTrigger,
     ],
@@ -150,7 +159,8 @@ export function UsersTable() {
       const hasColumnFilter =
         statusFilter.length > 0 ||
         roleFilter.length > 0 ||
-        groupFilter.length > 0
+        groupFilter.length > 0 ||
+        riskFilter.length > 0
       const params = {
         p: pagination.pageIndex + 1,
         page_size: pagination.pageSize,
@@ -165,6 +175,7 @@ export function UsersTable() {
               status: statusFilter[0] ?? '',
               role: roleFilter[0] ?? '',
               group: groupFilter[0] ?? '',
+              risk_decision: riskFilter[0] ?? '',
             })
           : await getUsers(params)
 
@@ -258,6 +269,15 @@ export function UsersTable() {
             })),
             singleSelect: true,
             translateOptionLabels: false,
+          },
+          {
+            columnId: 'registration_risk',
+            title: t('Registration risk'),
+            options: [
+              { label: t('Withheld'), value: 'withheld' },
+              { label: t('Granted'), value: 'granted' },
+            ],
+            singleSelect: true,
           },
         ],
       }}

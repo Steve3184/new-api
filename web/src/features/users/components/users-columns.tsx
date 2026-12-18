@@ -44,6 +44,7 @@ import {
 } from '../constants'
 import type { User } from '../types'
 import { DataTableRowActions } from './data-table-row-actions'
+import { RegistrationRiskBadge } from './registration-risk'
 import { UserQuotaCell } from './user-quota-cell'
 
 export function useUsersColumns(): ColumnDef<User>[] {
@@ -191,6 +192,20 @@ export function useUsersColumns(): ColumnDef<User>[] {
           </LongText>
         ),
         size: 160,
+        meta: { mobileHidden: true },
+      },
+      {
+        id: 'registration_risk',
+        accessorFn: (user) => user.registration_risk?.decision ?? '',
+        header: t('Registration risk'),
+        cell: ({ row }) => (
+          <RegistrationRiskBadge summary={row.original.registration_risk} />
+        ),
+        filterFn: (row, id, value) => {
+          return value.includes(String(row.getValue(id)))
+        },
+        enableSorting: false,
+        size: 150,
         meta: { mobileHidden: true },
       },
       {

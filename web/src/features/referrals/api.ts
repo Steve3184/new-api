@@ -49,6 +49,7 @@ export interface ReferralData {
   total: number
   summary: { status: ReferralReward['status']; quota: number; count: number }[]
   rules: ReferralRules
+  held_inviter_ids?: number[]
 }
 
 export async function getReferralRewards(
@@ -70,4 +71,98 @@ export async function reverseReferralReward(id: number, reason: string) {
     reason,
   })
   return requireServerSuccess(response.data)
+}
+
+export interface InviteReward {
+  id: number
+  inviter_id: number
+  invitee_id: number
+  beneficiary_id: number
+  kind: 'invitee' | 'inviter'
+  quota: number
+  status: ReferralReward['status']
+  created_at: number
+  available_at: number
+  credited_at: number
+  reversed_at: number
+  reason: string
+  operator_id: number
+}
+
+export interface InviteRewardData {
+  items: InviteReward[]
+  total: number
+  summary: { status: InviteReward['status']; quota: number; count: number }[]
+  held_inviter_ids: number[]
+}
+
+export async function getInviteRewards(
+  admin: boolean,
+  params: Record<string, string | number>
+) {
+  const response = await api.get<{
+    success: boolean
+    message: string
+    data: InviteRewardData
+  }>(admin ? '/api/user/invite-rewards' : '/api/user/self/invite-rewards', {
+    params,
+  })
+  return requireServerSuccess(response.data).data
+}
+
+export async function reverseInviteReward(id: number, reason: string) {
+  const response = await api.post(`/api/user/invite-rewards/${id}/reverse`, {
+    reason,
+  })
+  return requireServerSuccess(response.data)
+}
+
+export interface ReferralHold {
+  id: number
+  inviter_id: number
+  username: string
+  status: 'held' | 'released'
+  risky_invitees: number
+  reason: string
+  created_at: number
+  updated_at: number
+  reviewed_at: number
+  operator_id: number
+  pending_quota: number
+  pending_rewards: number
+}
+
+export async function getReferralHolds(
+  params: Record<string, string | number>
+) {
+  const response = await api.get<{
+    success: boolean
+    message: string
+    data: { items: ReferralHold[]; total: number }
+  }>('/api/user/referral-holds', { params })
+  return requireServerSuccess(response.data).data
+}
+
+export async function holdInviter(inviterId: number, reason: string) {
+  const response = await api.post('/api/user/referral-holds', {
+    inviter_id: inviterId,
+    reason,
+  })
+  return requireServerSuccess(response.data)
+}
+
+export async function releaseInviter(inviterId: number) {
+  const response = await api.post(
+    `/api/user/referral-holds/${inviterId}/release`
+  )
+  return requireServerSuccess(response.data)
+}
+
+export async function rejectInviterRewards(inviterId: number, reason: string) {
+  const response = await api.post<{
+    success: boolean
+    message: string
+    data: { reversed: number }
+  }>(`/api/user/referral-holds/${inviterId}/reject`, { reason })
+  return requireServerSuccess(response.data).data
 }

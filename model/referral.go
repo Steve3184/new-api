@@ -191,6 +191,9 @@ func CreditReferralReward(id int, now int64) error {
 		if reward.Status != "pending" || reward.AvailableAt > now {
 			return nil
 		}
+		if held, err := isInviterHeldWithTx(tx, reward.InviterID); err != nil || held {
+			return err
+		}
 		var order TopUp
 		if err := tx.First(&order, reward.TopUpID).Error; err != nil {
 			return err
