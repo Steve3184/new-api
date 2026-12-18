@@ -179,6 +179,8 @@ require (
 	github.com/QuantumNous/new-api/tokenkit v0.0.0
 )
 
+require github.com/oschwald/maxminddb-golang/v2 v2.10.0
+
 replace github.com/QuantumNous/new-api/pluginkit => ./pluginkit
 
 replace github.com/QuantumNous/new-api/relaykit => ./relaykit

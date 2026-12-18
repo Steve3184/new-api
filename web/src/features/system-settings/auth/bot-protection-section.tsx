@@ -398,7 +398,7 @@ const SAVE_ORDER: Array<keyof BotProtectionFormValues> = [
 // already-configured secrets. Displays an empty field with an explanatory
 // placeholder instead; the sentinel stays in React state so validation and
 // the skip-unchanged save loop work without any special casing.
-function SensitiveInput({
+export function SensitiveInput({
   placeholder,
   ...props
 }: React.ComponentProps<typeof Input>) {

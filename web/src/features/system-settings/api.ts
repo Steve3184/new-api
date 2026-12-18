@@ -23,6 +23,8 @@ import type {
   ConfirmPaymentComplianceResponse,
   FetchUpstreamRatiosRequest,
   LogCleanupTask,
+  RegistrationRiskStatus,
+  RegistrationRiskTestResult,
   SMTPTestEmailResponse,
   SMTPTestEmailRequest,
   SystemOptionsResponse,
@@ -57,7 +59,10 @@ export async function clearSupportData() {
 }
 
 export async function sendSMTPTestEmail(request: SMTPTestEmailRequest) {
-  const res = await api.post<SMTPTestEmailResponse>('/api/option/smtp/test', request)
+  const res = await api.post<SMTPTestEmailResponse>(
+    '/api/option/smtp/test',
+    request
+  )
   return res.data
 }
 
@@ -72,6 +77,33 @@ export async function updatePasskeyDomains(
         (status >= 200 && status < 300) || status === 409,
     }
   )
+  return res.data
+}
+
+export async function getRegistrationRiskStatus() {
+  const res = await api.get<{
+    success: boolean
+    message: string
+    data: RegistrationRiskStatus
+  }>('/api/option/registration_risk/status')
+  return res.data
+}
+
+export async function updateRegistrationRiskASN() {
+  const res = await api.post<{
+    success: boolean
+    message: string
+    data: RegistrationRiskStatus
+  }>('/api/option/registration_risk/asn_update')
+  return res.data
+}
+
+export async function testRegistrationRiskIP(ip: string) {
+  const res = await api.post<{
+    success: boolean
+    message: string
+    data: RegistrationRiskTestResult
+  }>('/api/option/registration_risk/test', { ip })
   return res.data
 }
 

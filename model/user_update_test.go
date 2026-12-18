@@ -712,18 +712,20 @@ func TestRegistrationRewardsFollowEmailDomainRewardRestriction(t *testing.T) {
 	require.NoError(t, first.Insert(inviter.Id))
 	require.NoError(t, DB.Model(&User{}).Where("id = ?", first.Id).Update("email", "throwaway@disposable.test").Error)
 
+	// The sign-up bonus is paid at insert time; both invitation bonuses wait in
+	// the pending ledger for the referral delay.
 	cases := []struct {
-		name           string
-		restricted     bool
-		email          string
-		wantQuota      int
-		wantInviterAff int
+		name        string
+		restricted  bool
+		email       string
+		wantQuota   int
+		wantPending int
 	}{
-		{name: "restriction off pays any domain", email: "someone@disposable.test", wantQuota: 120, wantInviterAff: 30},
-		{name: "non-whitelisted domain gets nothing", restricted: true, email: "other@disposable.test", wantQuota: 0, wantInviterAff: 0},
-		{name: "no email gets nothing", restricted: true, email: "", wantQuota: 0, wantInviterAff: 0},
-		{name: "new whitelisted address is paid", restricted: true, email: "Fresh@Gmail.com", wantQuota: 120, wantInviterAff: 30},
-		{name: "previously registered whitelisted address gets nothing", restricted: true, email: "reused@gmail.com", wantQuota: 0, wantInviterAff: 0},
+		{name: "restriction off pays any domain", email: "someone@disposable.test", wantQuota: 100, wantPending: 50},
+		{name: "non-whitelisted domain gets nothing", restricted: true, email: "other@disposable.test", wantQuota: 0, wantPending: 0},
+		{name: "no email gets nothing", restricted: true, email: "", wantQuota: 0, wantPending: 0},
+		{name: "new whitelisted address is paid", restricted: true, email: "Fresh@Gmail.com", wantQuota: 100, wantPending: 50},
+		{name: "previously registered whitelisted address gets nothing", restricted: true, email: "reused@gmail.com", wantQuota: 0, wantPending: 0},
 	}
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -739,7 +741,10 @@ func TestRegistrationRewardsFollowEmailDomainRewardRestriction(t *testing.T) {
 			require.NoError(t, DB.First(&after, inviter.Id).Error)
 			assert.Equal(t, tc.wantQuota, stored.Quota)
 			assert.Equal(t, inviter.Id, stored.InviterId, "referral link must be kept for top-up rebates")
-			assert.Equal(t, tc.wantInviterAff, after.AffQuota-before.AffQuota)
+			assert.Equal(t, before.AffQuota, after.AffQuota, "the inviter bonus is not paid before the delay")
+			var pending int64
+			require.NoError(t, DB.Model(&InviteReward{}).Where("invitee_id = ? AND status = ?", user.Id, "pending").Select("COALESCE(SUM(quota), 0)").Scan(&pending).Error)
+			assert.Equal(t, int64(tc.wantPending), pending)
 		})
 	}
 }

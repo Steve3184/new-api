@@ -266,9 +266,11 @@ func TestExplicitWalletMutation(t *testing.T) {
 				})
 				payment.ComplianceConfirmed, payment.ComplianceTermsVersion = true, operation_setting.CurrentComplianceTermsVersion
 				common.QuotaForNewUser, common.QuotaForInvitee, common.QuotaForInviter = 0, 2, 3
+				require.NoError(t, DB.AutoMigrate(&InviteReward{}, &ReferralHold{}))
 				for _, failCache := range []bool{true, false} {
 					user, referrer := createReserveTestUser(t, 10), createReserveTestUser(t, 0)
 					user.RegistrationRewardEligible = true
+					require.NoError(t, DB.Transaction(func(tx *gorm.DB) error { return user.createInviteRewardsWithTx(tx, referrer.Id) }))
 					wantQuota, wantAff := 12, 3
 					wantContents := []string{"Invitation code bonus " + logger.FormatQuota(2), "Bonus for inviting a user " + logger.FormatQuota(3)}
 					if failCache {
@@ -278,7 +280,12 @@ func TestExplicitWalletMutation(t *testing.T) {
 						wantAff = 0
 						wantContents = wantContents[:1]
 					}
-					user.grantRegistrationRewards(referrer.Id)
+					var rewards []InviteReward
+					require.NoError(t, DB.Where("invitee_id = ?", user.Id).Find(&rewards).Error)
+					require.Len(t, rewards, 2)
+					for _, reward := range rewards {
+						require.NoError(t, CreditInviteReward(reward.ID, reward.AvailableAt))
+					}
 					drain()
 					server.SetError("")
 					assert.Equal(t, wantQuota, getUserQuotaFromDB(t, user.Id))

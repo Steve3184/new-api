@@ -25,6 +25,8 @@ import { Card, CardContent } from '@/components/ui/card'
 import { IconBadge } from '@/components/ui/icon-badge'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { InviteRewardsPanel } from '@/features/referrals/invite-rewards-panel'
 import { ReferralRewardsPanel } from '@/features/referrals/rewards-panel'
 import { formatQuota } from '@/lib/format'
 
@@ -136,7 +138,18 @@ export function AffiliateRewardsCard({
         ) : null}
       </CardContent>
       <CardContent className='min-w-0 border-t p-3 sm:p-4'>
-        <ReferralRewardsPanel />
+        <Tabs defaultValue='rebates' className='min-w-0 gap-3'>
+          <TabsList>
+            <TabsTrigger value='rebates'>{t('Top-up rebates')}</TabsTrigger>
+            <TabsTrigger value='invites'>{t('Invite bonuses')}</TabsTrigger>
+          </TabsList>
+          <TabsContent value='rebates' className='min-w-0'>
+            <ReferralRewardsPanel />
+          </TabsContent>
+          <TabsContent value='invites' className='min-w-0'>
+            <InviteRewardsPanel />
+          </TabsContent>
+        </Tabs>
       </CardContent>
     </Card>
   )

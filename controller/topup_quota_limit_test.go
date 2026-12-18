@@ -21,7 +21,7 @@ import (
 func TestReferralRewardUserIsolation(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&model.ReferralReward{}, &model.User{}))
+	require.NoError(t, db.AutoMigrate(&model.ReferralReward{}, &model.User{}, &model.ReferralHold{}, &model.InviteReward{}))
 	original := model.DB
 	model.DB = db
 	t.Cleanup(func() {
@@ -36,6 +36,9 @@ func TestReferralRewardUserIsolation(t *testing.T) {
 	} {
 		require.NoError(t, db.Create(&reward).Error)
 	}
+	for _, inviter := range []int{10, 20} {
+		require.NoError(t, db.Create(&model.ReferralHold{InviterID: inviter, Status: model.ReferralHoldHeld}).Error)
+	}
 	recorder := httptest.NewRecorder()
 	ctx, _ := gin.CreateTestContext(recorder)
 	ctx.Set("id", 10)
@@ -49,6 +52,7 @@ func TestReferralRewardUserIsolation(t *testing.T) {
 			Summary []struct {
 				Quota int `json:"quota"`
 			} `json:"summary"`
+			HeldInviterIDs []int `json:"held_inviter_ids"`
 		} `json:"data"`
 	}
 	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
@@ -62,6 +66,33 @@ func TestReferralRewardUserIsolation(t *testing.T) {
 	assert.Equal(t, 1, response.Data.Total)
 	require.Len(t, response.Data.Summary, 1)
 	assert.Equal(t, 50, response.Data.Summary[0].Quota)
+	assert.Equal(t, []int{10}, response.Data.HeldInviterIDs, "only holds of inviters on the page are reported")
+
+	// Invitation bonuses are listed by beneficiary, without administrator notes.
+	for _, reward := range []model.InviteReward{
+		{InviterID: 10, InviteeID: 11, BeneficiaryID: 10, Kind: model.InviteRewardKindInviter, Quota: 3, Status: "pending", Reason: "admin-note", OperatorID: 1},
+		{InviterID: 20, InviteeID: 21, BeneficiaryID: 21, Kind: model.InviteRewardKindInvitee, Quota: 2, Status: "pending"},
+	} {
+		require.NoError(t, db.Create(&reward).Error)
+	}
+	recorder = httptest.NewRecorder()
+	ctx, _ = gin.CreateTestContext(recorder)
+	ctx.Set("id", 10)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/user/self/invite-rewards?inviter_id=20", nil)
+	GetInviteRewards(ctx)
+	var invites struct {
+		Success bool `json:"success"`
+		Data    struct {
+			Items []model.InviteReward `json:"items"`
+			Total int                  `json:"total"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &invites))
+	require.True(t, invites.Success, recorder.Body.String())
+	require.Len(t, invites.Data.Items, 1)
+	assert.Equal(t, 10, invites.Data.Items[0].BeneficiaryID)
+	assert.Empty(t, invites.Data.Items[0].Reason)
+	assert.Zero(t, invites.Data.Items[0].OperatorID)
 	recorder = httptest.NewRecorder()
 	ctx, _ = gin.CreateTestContext(recorder)
 	ctx.Set("id", 999)

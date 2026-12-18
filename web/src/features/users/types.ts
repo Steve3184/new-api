@@ -63,8 +63,48 @@ export const userSchema = z.object({
   admin_permissions: z
     .record(z.string(), z.record(z.string(), z.boolean()))
     .optional(),
+  // Absent for accounts registered before risk control or while it was off.
+  registration_risk: z
+    .object({
+      score: z.number(),
+      decision: z.enum(['granted', 'withheld', 'blocked']),
+      mode: z.enum(['off', 'observe', 'enforce']),
+    })
+    .optional(),
 })
 export type User = z.infer<typeof userSchema>
+export type RegistrationRiskSummary = NonNullable<User['registration_risk']>
+
+// ============================================================================
+// Registration Risk
+// ============================================================================
+
+export interface RiskSignal {
+  code: string
+  points: number
+  detail?: string
+}
+
+export interface RegistrationRisk extends RegistrationRiskSummary {
+  id: number
+  user_id: number
+  inviter_id: number
+  method: string
+  ip: string
+  subnet: string
+  asn: number
+  as_name: string
+  usage_type: string
+  abuse_score: number
+  user_agent: string
+  created_at: number
+}
+
+export interface UserRegistrationRiskData {
+  risk: RegistrationRisk | null
+  signals: RiskSignal[] | null
+  inviter_held: boolean
+}
 
 export const userListSchema = z.array(userSchema)
 
@@ -112,6 +152,7 @@ export interface SearchUsersParams {
   group?: string
   role?: string
   status?: string
+  risk_decision?: string
   p?: number
   page_size?: number
   sort_by?: UserSortBy

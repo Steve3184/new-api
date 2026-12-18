@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -82,7 +83,7 @@ func TestReferralRewards(t *testing.T) {
 				common.SetMainDatabaseType(oldType)
 				*payment = oldPayment
 				require.NoError(t, config.UpdateConfigFromMap(settings, originalSettings))
-				require.NoError(t, db.Migrator().DropTable(&ReferralReward{}, &TopUp{}, &User{}, &SubscriptionOrder{}))
+				require.NoError(t, db.Migrator().DropTable(&ReferralReward{}, &TopUp{}, &User{}, &SubscriptionOrder{}, &ReferralHold{}))
 				require.NoError(t, sqlDB.Close())
 			})
 			// Upgrade a representative pre-referral order table, then migrate twice.
@@ -91,7 +92,7 @@ func TestReferralRewards(t *testing.T) {
 			require.NoError(t, db.Table(stmt.Schema.Table).AutoMigrate(&preReferralTopUp{}))
 			require.NoError(t, db.Table(stmt.Schema.Table).Create(&preReferralTopUp{TradeNo: "legacy-paid", UserId: 999, Money: 100, Status: common.TopUpStatusSuccess, EpayGatewayID: "retained-gateway", OrderType: OrderTypeRedemption, RedemptionQuota: 12345, RedemptionCount: 2}).Error)
 			for range 2 {
-				require.NoError(t, db.AutoMigrate(&TopUp{}, &ReferralReward{}, &User{}, &SubscriptionOrder{}))
+				require.NoError(t, db.AutoMigrate(&TopUp{}, &ReferralReward{}, &User{}, &SubscriptionOrder{}, &ReferralHold{}))
 			}
 			var legacy TopUp
 			require.NoError(t, db.Where("trade_no = ?", "legacy-paid").First(&legacy).Error)
@@ -257,5 +258,242 @@ func TestReferralEligibility(t *testing.T) {
 	assert.Empty(t, order.ReferralSnapshot)
 	for _, tc := range []struct{ key, value string }{{"percent", "NaN"}, {"percent", "101"}, {"delay_hours", "0"}, {"max_orders", "1.5"}, {"min_paid_cny", "-1"}, {"currency_rates", `{"CNY":2,"USD":7}`}} {
 		assert.Error(t, operation_setting.ValidateReferralOption(tc.key, tc.value))
+	}
+}
+
+func TestInviteRewardsAndReferralHolds(t *testing.T) {
+	for _, engine := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(engine, func(t *testing.T) {
+			var dialector gorm.Dialector
+			switch engine {
+			case "sqlite":
+				dialector = sqlite.Open(":memory:")
+			case "mysql":
+				dsn := os.Getenv("TEST_MYSQL_DSN")
+				if dsn == "" {
+					t.Skip("TEST_MYSQL_DSN not configured")
+				}
+				dialector = mysql.Open(dsn)
+			case "postgres":
+				dsn := os.Getenv("TEST_POSTGRES_DSN")
+				if dsn == "" {
+					t.Skip("TEST_POSTGRES_DSN not configured")
+				}
+				// PostgreSQL index names are unique per schema, so the named
+				// indexes need a schema of their own next to other matrix tests.
+				pgSchema := fmt.Sprintf("inv_%d", time.Now().UnixNano())
+				admin, err := gorm.Open(postgres.New(postgres.Config{DSN: dsn, PreferSimpleProtocol: true}), &gorm.Config{})
+				require.NoError(t, err)
+				require.NoError(t, admin.Exec("CREATE SCHEMA "+pgSchema).Error)
+				t.Cleanup(func() {
+					assert.NoError(t, admin.Exec("DROP SCHEMA "+pgSchema+" CASCADE").Error)
+					if adminSQL, err := admin.DB(); err == nil {
+						_ = adminSQL.Close()
+					}
+				})
+				separator := "?"
+				if strings.Contains(dsn, "?") {
+					separator = "&"
+				}
+				dialector = postgres.New(postgres.Config{DSN: dsn + separator + "search_path=" + pgSchema, PreferSimpleProtocol: true})
+			}
+			db, err := gorm.Open(dialector, &gorm.Config{NamingStrategy: schema.NamingStrategy{TablePrefix: fmt.Sprintf("inv_%d_", time.Now().UnixNano())}})
+			require.NoError(t, err)
+			sqlDB, err := db.DB()
+			require.NoError(t, err)
+			if engine == "sqlite" {
+				sqlDB.SetMaxOpenConns(1)
+			}
+			tables := []any{&User{}, &RegistrationEmail{}, &RegistrationRisk{}, &InviteReward{}, &ReferralHold{}, &ReferralReward{}, &TopUp{}, &OAuthBindReward{}, &UserSession{}}
+			oldDB, oldType := DB, common.MainDatabaseType()
+			DB = db
+			common.SetMainDatabaseType(common.DatabaseType(engine))
+			payment := operation_setting.GetPaymentSetting()
+			oldPayment := *payment
+			payment.ComplianceConfirmed = true
+			payment.ComplianceTermsVersion = operation_setting.CurrentComplianceTermsVersion
+			oldNewUser, oldInvitee, oldInviter := common.QuotaForNewUser, common.QuotaForInvitee, common.QuotaForInviter
+			common.QuotaForNewUser, common.QuotaForInvitee, common.QuotaForInviter = 10, 2, 3
+			referral := config.GlobalConfig.Get("referral_setting")
+			originalReferral, err := config.ConfigToMap(referral)
+			require.NoError(t, err)
+			require.NoError(t, config.UpdateConfigFromMap(referral, map[string]string{"delay_hours": "24"}))
+			risk := config.GlobalConfig.Get("registration_risk")
+			originalRisk, err := config.ConfigToMap(risk)
+			require.NoError(t, err)
+			require.NoError(t, config.UpdateConfigFromMap(risk, map[string]string{"inviter_risky_invitees": "2", "inviter_window_hours": "168"}))
+			bindReward := config.GlobalConfig.Get("oauth_bind_reward")
+			originalBindReward, err := config.ConfigToMap(bindReward)
+			require.NoError(t, err)
+			require.NoError(t, config.UpdateConfigFromMap(bindReward, map[string]string{"rewards": `{"github":5}`}))
+			t.Cleanup(func() {
+				DB = oldDB
+				common.SetMainDatabaseType(oldType)
+				*payment = oldPayment
+				common.QuotaForNewUser, common.QuotaForInvitee, common.QuotaForInviter = oldNewUser, oldInvitee, oldInviter
+				require.NoError(t, config.UpdateConfigFromMap(referral, originalReferral))
+				require.NoError(t, config.UpdateConfigFromMap(risk, originalRisk))
+				require.NoError(t, config.UpdateConfigFromMap(bindReward, originalBindReward))
+				require.NoError(t, db.Migrator().DropTable(tables...))
+				require.NoError(t, sqlDB.Close())
+			})
+			for range 2 {
+				require.NoError(t, db.AutoMigrate(tables...))
+			}
+			assert.True(t, db.Migrator().HasIndex(&InviteReward{}, "idx_invite_reward_invitee_kind"))
+			assert.True(t, db.Migrator().HasIndex(&RegistrationRisk{}, "idx_registration_risk_subnet"))
+
+			register := func(name string, inviterID int, decision string) User {
+				user := User{Username: name, Status: common.UserStatusEnabled, InviterId: inviterID}
+				if decision != "" {
+					user.RegistrationRisk = &RegistrationRisk{Mode: operation_setting.RegistrationRiskModeEnforce, Decision: decision, Score: 70, Ip: "198.51.100.7", Subnet: "198.51.100.0/24"}
+				}
+				require.NoError(t, user.Insert(inviterID))
+				return user
+			}
+			pendingRewards := func(inviteeID int) []InviteReward {
+				var rewards []InviteReward
+				require.NoError(t, db.Where("invitee_id = ?", inviteeID).Order("kind").Find(&rewards).Error)
+				return rewards
+			}
+			reload := func(id int) User {
+				var user User
+				require.NoError(t, db.First(&user, id).Error)
+				return user
+			}
+
+			inviter := register("inv-owner", 0, "")
+			assert.Equal(t, 10, reload(inviter.Id).Quota)
+
+			// An accepted invitee gets the sign-up bonus now and both invitation
+			// bonuses after the referral delay.
+			granted := register("inv-granted", inviter.Id, RegistrationRiskGranted)
+			assert.Equal(t, 10, reload(granted.Id).Quota)
+			rewards := pendingRewards(granted.Id)
+			require.Len(t, rewards, 2)
+			assert.Equal(t, InviteRewardKindInvitee, rewards[0].Kind)
+			assert.Equal(t, granted.Id, rewards[0].BeneficiaryID)
+			assert.Equal(t, InviteRewardKindInviter, rewards[1].Kind)
+			assert.Equal(t, inviter.Id, rewards[1].BeneficiaryID)
+			assert.Equal(t, int64(86400), rewards[0].AvailableAt-rewards[0].CreatedAt)
+			var stored RegistrationRisk
+			require.NoError(t, db.Where("user_id = ?", granted.Id).First(&stored).Error)
+			assert.Equal(t, inviter.Id, stored.InviterId)
+			duplicate := rewards[0]
+			duplicate.ID = 0
+			assert.Error(t, db.Create(&duplicate).Error, "an invitee can earn each invitation bonus only once")
+
+			due := rewards[0].AvailableAt
+			require.NoError(t, CreditInviteReward(rewards[0].ID, due-1))
+			assert.Equal(t, 10, reload(granted.Id).Quota, "nothing is paid before the delay ends")
+			errs := make(chan error, 2)
+			var workers sync.WaitGroup
+			for range 2 {
+				workers.Go(func() { errs <- CreditInviteReward(rewards[0].ID, due) })
+			}
+			workers.Wait()
+			close(errs)
+			for err := range errs {
+				require.NoError(t, err)
+			}
+			require.NoError(t, CreditInviteReward(rewards[1].ID, due))
+			assert.Equal(t, 12, reload(granted.Id).Quota)
+			owner := reload(inviter.Id)
+			assert.Equal(t, 3, owner.AffQuota)
+			assert.Equal(t, 1, owner.AffCount)
+
+			// A withheld invitee gets no bonus at all; the second one within the
+			// window puts the inviter on hold.
+			withheld := register("inv-withheld-1", inviter.Id, RegistrationRiskWithheld)
+			assert.Zero(t, reload(withheld.Id).Quota)
+			assert.Empty(t, pendingRewards(withheld.Id))
+			held, err := IsInviterHeld(inviter.Id)
+			require.NoError(t, err)
+			assert.False(t, held)
+			register("inv-withheld-2", inviter.Id, RegistrationRiskWithheld)
+			var hold ReferralHold
+			require.NoError(t, db.Where("inviter_id = ?", inviter.Id).First(&hold).Error)
+			assert.Equal(t, ReferralHoldHeld, hold.Status)
+			assert.Equal(t, 2, hold.RiskyInvitees)
+
+			// While held, due rewards stay pending, the worker query skips them
+			// and the affiliate balance cannot be transferred.
+			later := register("inv-during-hold", inviter.Id, RegistrationRiskGranted)
+			frozen := pendingRewards(later.Id)
+			require.Len(t, frozen, 2)
+			for _, reward := range frozen {
+				require.NoError(t, CreditInviteReward(reward.ID, reward.AvailableAt))
+			}
+			assert.Len(t, pendingRewards(later.Id), 2)
+			assert.Equal(t, "pending", pendingRewards(later.Id)[0].Status)
+			var workerDue int64
+			require.NoError(t, db.Model(&InviteReward{}).Where("status = ? AND inviter_id NOT IN (?)", "pending", HeldInviterIDs(db)).Count(&workerDue).Error)
+			assert.Zero(t, workerDue)
+			ownerRow := reload(inviter.Id)
+			ownerRow.AffQuota = int(common.QuotaPerUnit)
+			require.NoError(t, db.Model(&User{}).Where("id = ?", inviter.Id).Update("aff_quota", ownerRow.AffQuota).Error)
+			assert.ErrorIs(t, ownerRow.TransferAffQuotaToQuota(int(common.QuotaPerUnit)), ErrReferralHeld)
+
+			// Releasing pays what is due; invitees reviewed before the release do
+			// not count towards a new hold.
+			require.NoError(t, ReleaseInviter(inviter.Id, 1))
+			assert.ErrorIs(t, ReleaseInviter(inviter.Id, 1), ErrInviterNotHeld)
+			for _, reward := range frozen {
+				require.NoError(t, CreditInviteReward(reward.ID, reward.AvailableAt))
+			}
+			assert.Equal(t, 12, reload(later.Id).Quota)
+			register("inv-after-release", inviter.Id, RegistrationRiskWithheld)
+			held, err = IsInviterHeld(inviter.Id)
+			require.NoError(t, err)
+			assert.False(t, held)
+
+			// Disabling a farmed invitee before the delay cancels both bonuses.
+			banned := register("inv-banned", inviter.Id, RegistrationRiskGranted)
+			require.NoError(t, db.Model(&User{}).Where("id = ?", banned.Id).Update("status", common.UserStatusDisabled).Error)
+			for _, reward := range pendingRewards(banned.Id) {
+				require.NoError(t, CreditInviteReward(reward.ID, reward.AvailableAt))
+			}
+			for _, reward := range pendingRewards(banned.Id) {
+				assert.Equal(t, "reversed", reward.Status)
+			}
+
+			// Rejecting a held inviter reverses every pending rebate and bonus.
+			assert.ErrorIs(t, HoldInviter(inviter.Id, 1, " "), ErrReferralReasonRequired)
+			require.NoError(t, HoldInviter(inviter.Id, 1, "manual review"))
+			rejected := register("inv-rejected", inviter.Id, RegistrationRiskGranted)
+			require.NoError(t, db.Create(&ReferralReward{TopUpID: 9001, InviterID: inviter.Id, InviteeID: rejected.Id, Quota: 7, Status: "pending", AvailableAt: 1}).Error)
+			reversed, err := RejectInviterRewards(inviter.Id, 1, "farmed accounts")
+			require.NoError(t, err)
+			assert.Equal(t, int64(3), reversed)
+			for _, reward := range pendingRewards(rejected.Id) {
+				assert.Equal(t, "reversed", reward.Status)
+			}
+			require.NoError(t, ReleaseInviter(inviter.Id, 1))
+			_, err = RejectInviterRewards(inviter.Id, 1, "again")
+			assert.ErrorIs(t, err, ErrInviterNotHeld)
+
+			// A credited inviter bonus can be taken back from the affiliate balance.
+			before := reload(inviter.Id)
+			require.NoError(t, ReverseInviteReward(rewards[1].ID, 1, "farmed"))
+			require.NoError(t, ReverseInviteReward(rewards[1].ID, 1, "duplicate"))
+			after := reload(inviter.Id)
+			assert.Equal(t, before.AffQuota-3, after.AffQuota)
+			assert.Equal(t, before.AffCount-1, after.AffCount)
+
+			// A withheld OAuth sign-up records the link without paying, so the
+			// external account cannot claim the bonus later on another user.
+			oauthUser := register("inv-oauth", 0, RegistrationRiskWithheld)
+			require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+				quota, err := oauthUser.ClaimSignupOAuthBindRewardWithTx(tx, "github", "gh-1")
+				assert.Zero(t, quota)
+				return err
+			}))
+			require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+				quota, err := ClaimOAuthBindRewardWithTx(tx, "github", "gh-1", granted.Id)
+				assert.Zero(t, quota)
+				return err
+			}))
+			assert.Zero(t, reload(oauthUser.Id).Quota)
+		})
 	}
 }

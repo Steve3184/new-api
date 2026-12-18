@@ -21,28 +21,24 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { TruncatedCell } from '@/components/data-table'
-import { StatusBadge, type StatusVariant } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber, formatQuota, formatTimestamp } from '@/lib/format'
 
 import type { ReferralReward } from './api'
-
-const STATUS_VARIANTS: Record<ReferralReward['status'], StatusVariant> = {
-  pending: 'warning',
-  credited: 'success',
-  reversed: 'neutral',
-}
+import { RewardStatusCell } from './reward-status-cell'
 
 export function useReferralRewardColumns(props: {
   admin?: boolean
   statusLabels: Record<ReferralReward['status'], string>
+  heldInviterIds: ReadonlySet<number>
   onReverse: (reward: ReferralReward) => void
 }): ColumnDef<ReferralReward>[] {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const admin = Boolean(props.admin)
   const statusLabels = props.statusLabels
+  const heldInviterIds = props.heldInviterIds
   const onReverse = props.onReverse
   return useMemo(() => {
     // The ledger amount is fixed CNY, independent of the configured wallet currency.
@@ -103,10 +99,11 @@ export function useReferralRewardColumns(props: {
         header: t('Status'),
         size: 90,
         cell: ({ row }) => (
-          <StatusBadge
+          <RewardStatusCell
+            status={row.original.status}
             label={statusLabels[row.original.status]}
-            variant={STATUS_VARIANTS[row.original.status]}
-            copyable={false}
+            held={heldInviterIds.has(row.original.inviter_id)}
+            admin={admin}
           />
         ),
         meta: { label: t('Status'), mobileBadge: true },
@@ -180,5 +177,5 @@ export function useReferralRewardColumns(props: {
       }
     )
     return columns
-  }, [admin, locale, onReverse, statusLabels, t])
+  }, [admin, heldInviterIds, locale, onReverse, statusLabels, t])
 }

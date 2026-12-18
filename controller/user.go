@@ -317,21 +317,30 @@ func Register(c *gin.Context) {
 		common.ApiErrorT(c, "Username already exists or has been deleted")
 		return
 	}
+	affCode := user.AffCode // this code is the inviter's code, not the user's own code
+	inviterId, _ := model.GetUserIdByAffCode(affCode)
+	risk := service.AssessRegistration(c, service.RegistrationRiskInput{Method: "password", InviterID: inviterId})
+	if risk.Blocks() {
+		if err := model.RecordBlockedRegistration(risk); err != nil {
+			common.SysError(common.LogText("failed to record blocked registration: %s", err.Error()))
+		}
+		common.ApiErrorT(c, "Registration is temporarily unavailable. Please try again later or contact the administrator.")
+		return
+	}
 	// Allow correcting a taken username, then claim the code atomically before insertion.
 	if requireEmail && !common.ConsumeCodeWithKey(verifiedEmail, user.VerificationCode, common.EmailVerificationPurpose) {
 		common.ApiErrorT(c, "Verification code is incorrect or has expired")
 		return
 	}
-	affCode := user.AffCode // this code is the inviter's code, not the user's own code
-	inviterId, _ := model.GetUserIdByAffCode(affCode)
 	cleanUser := model.User{
-		Username:    user.Username,
-		Password:    user.Password,
-		Email:       verifiedEmail,
-		DisplayName: user.Username,
-		InviterId:   inviterId,
-		Role:        common.RoleCommonUser, // 明确设置角色为普通用户
-		RegisterIp:  c.ClientIP(),
+		Username:         user.Username,
+		Password:         user.Password,
+		Email:            verifiedEmail,
+		DisplayName:      user.Username,
+		InviterId:        inviterId,
+		Role:             common.RoleCommonUser, // 明确设置角色为普通用户
+		RegisterIp:       c.ClientIP(),
+		RegistrationRisk: risk,
 	}
 	if err := cleanUser.Insert(inviterId); err != nil {
 		if errors.Is(err, model.ErrEmailAlreadyTaken) {
@@ -393,6 +402,10 @@ func GetAllUsers(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	if err := model.AttachRegistrationRiskSummaries(users); err != nil {
+		common.ApiError(c, err)
+		return
+	}
 
 	pageInfo.SetTotal(int(total))
 	pageInfo.SetItems(users)
@@ -418,8 +431,17 @@ func SearchUsers(c *gin.Context) {
 	}
 	pageInfo := common.GetPageQuery(c)
 	sortOptions := model.NewUserSortOptions(c.Query("sort_by"), c.Query("sort_order"))
-	users, total, err := model.SearchUsers(keyword, group, role, status, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), sortOptions)
+	riskDecision := c.Query("risk_decision")
+	if riskDecision != "" && riskDecision != model.RegistrationRiskGranted && riskDecision != model.RegistrationRiskWithheld {
+		common.ApiErrorT(c, "Invalid parameters")
+		return
+	}
+	users, total, err := model.SearchUsers(keyword, group, role, status, riskDecision, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), sortOptions)
 	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if err := model.AttachRegistrationRiskSummaries(users); err != nil {
 		common.ApiError(c, err)
 		return
 	}
@@ -1107,7 +1129,7 @@ func CreateUser(c *gin.Context) {
 			return
 		}
 	}
-	cleanUser.FinishInsert(0)
+	cleanUser.FinishInsert()
 
 	auditParams["username"] = cleanUser.Username
 	recordManageAuditFor(c, cleanUser.Id, "user.create", auditParams)

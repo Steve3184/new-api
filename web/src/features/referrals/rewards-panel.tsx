@@ -100,9 +100,14 @@ export function ReferralRewardsPanel(props: { admin?: boolean }) {
     setSelected(reward)
     setReason('')
   }, [])
+  const heldInviterIds = useMemo(
+    () => new Set(query.data?.held_inviter_ids ?? []),
+    [query.data?.held_inviter_ids]
+  )
   const columns = useReferralRewardColumns({
     admin: props.admin,
     statusLabels: labels,
+    heldInviterIds,
     onReverse: openReversal,
   })
   const { table } = useDataTable({

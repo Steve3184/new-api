@@ -10,7 +10,6 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/relaykit/dto"
-	"github.com/QuantumNous/new-api/setting/operation_setting"
 
 	"github.com/bytedance/gopkg/util/gopool"
 	"gorm.io/gorm"
@@ -119,9 +118,14 @@ type User struct {
 	LastLoginAt          int64                      `json:"last_login_at" gorm:"default:0;column:last_login_at"`
 	AuthVersion          int64                      `json:"-" gorm:"type:bigint;not null;default:1;column:auth_version"`
 	AdminPermissions     map[string]map[string]bool `json:"admin_permissions,omitempty" gorm:"-:all"`
-	// RegistrationRewardEligible is decided while inserting a new user and
-	// read after commit when the one-time registration rewards are paid.
+	// RegistrationRiskSummary is filled for the admin user list only.
+	RegistrationRiskSummary *RegistrationRiskSummary `json:"registration_risk,omitempty" gorm:"-:all"`
+	// RegistrationRewardEligible is decided while inserting a new user; it
+	// gates the sign-up bonus and the pending invitation bonuses.
 	RegistrationRewardEligible bool `json:"-" gorm:"-:all"`
+	// RegistrationRisk is the registration risk assessment made before the
+	// insert; nil means risk control did not assess this account.
+	RegistrationRisk *RegistrationRisk `json:"-" gorm:"-:all"`
 }
 
 func (user *User) ToBaseUser() *UserBase {
@@ -515,7 +519,7 @@ func GetAllUsers(pageInfo *common.PageInfo, sortOptions ...UserSortOptions) (use
 	return users, total, nil
 }
 
-func SearchUsers(keyword string, group string, role *int, status *int, startIdx int, num int, sortOptions ...UserSortOptions) ([]*User, int64, error) {
+func SearchUsers(keyword string, group string, role *int, status *int, riskDecision string, startIdx int, num int, sortOptions ...UserSortOptions) ([]*User, int64, error) {
 	var users []*User
 	var total int64
 	var err error
@@ -567,6 +571,9 @@ func SearchUsers(keyword string, group string, role *int, status *int, startIdx 
 		} else {
 			query = query.Where("deleted_at IS NULL").Where("status = ?", *status)
 		}
+	}
+	if riskDecision != "" {
+		query = query.Where("id IN (?)", tx.Model(&RegistrationRisk{}).Select("user_id").Where("decision = ? AND user_id > 0", riskDecision))
 	}
 
 	// 获取总数
@@ -706,21 +713,6 @@ func BatchUpdateUserStatus(ids []int, status int) error {
 	return nil
 }
 
-func inviteUser(inviterId, quota int) error {
-	result := DB.Model(&User{}).Where("id = ?", inviterId).Updates(map[string]interface{}{
-		"aff_count":   gorm.Expr("aff_count + ?", 1),
-		"aff_quota":   gorm.Expr("aff_quota + ?", quota),
-		"aff_history": gorm.Expr("aff_history + ?", quota),
-	})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
-	}
-	return nil
-}
-
 func (user *User) TransferAffQuotaToQuota(quota int) error {
 	// 检查quota是否小于最小额度
 	if float64(quota) < common.QuotaPerUnit {
@@ -738,6 +730,14 @@ func (user *User) TransferAffQuotaToQuota(quota int) error {
 	err := lockForUpdate(tx).First(user, user.Id).Error
 	if err != nil {
 		return err
+	}
+
+	held, err := isInviterHeldWithTx(tx, user.Id)
+	if err != nil {
+		return err
+	}
+	if held {
+		return ErrReferralHeld
 	}
 
 	// 再次检查用户的AffQuota是否足够
@@ -771,6 +771,7 @@ func (user *User) prepareForInsert(tx *gorm.DB) error {
 	if err != nil {
 		return err
 	}
+	eligible = eligible && !user.RegistrationRisk.WithholdsReward()
 	user.RegistrationRewardEligible = eligible
 	if eligible {
 		user.Quota = common.QuotaForNewUser
@@ -939,17 +940,17 @@ func (user *User) Insert(inviterId int) error {
 			if err := user.insertWithUniqueAffCode(tx); err != nil {
 				return err
 			}
-			return recordRegistrationEmailWithTx(tx, user.Email, user.Id)
+			return user.recordRegistrationWithTx(tx, inviterId)
 		})
 	}); err != nil {
 		return err
 	}
 
-	user.finishInsert(inviterId)
+	user.finishInsert()
 	return nil
 }
 
-func (user *User) finishInsert(inviterId int) {
+func (user *User) finishInsert() {
 	// 用户创建成功后，根据角色初始化边栏配置
 	// 需要重新获取用户以确保有正确的ID和Role
 	var createdUser User
@@ -965,16 +966,16 @@ func (user *User) finishInsert(inviterId int) {
 		}
 	}
 
-	user.grantRegistrationRewards(inviterId)
+	user.grantRegistrationRewards()
 }
 
-func (user *User) FinishInsert(inviterId int) {
-	user.finishInsert(inviterId)
+func (user *User) FinishInsert() {
+	user.finishInsert()
 }
 
 // InsertWithTx inserts a new user within an existing transaction.
 // This is used for OAuth registration where user creation and binding need to be atomic.
-// Post-creation tasks (sidebar config, logs, inviter rewards) are handled after the transaction commits.
+// Pending invitation bonuses are written in the transaction; the sidebar config and logs follow after commit.
 func (user *User) InsertWithTx(tx *gorm.DB, inviterId int) error {
 	return withNormalizedEmailLock(tx, user.Email, func(tx *gorm.DB) error {
 		if err := user.prepareForInsert(tx); err != nil {
@@ -990,13 +991,36 @@ func (user *User) InsertWithTx(tx *gorm.DB, inviterId int) error {
 		if err := user.insertWithUniqueAffCode(tx); err != nil {
 			return err
 		}
-		return recordRegistrationEmailWithTx(tx, user.Email, user.Id)
+		return user.recordRegistrationWithTx(tx, inviterId)
 	})
+}
+
+// recordRegistrationWithTx writes what a new account leaves behind in its
+// insert transaction: the registration email history, the risk assessment
+// and the pending invitation bonuses.
+func (user *User) recordRegistrationWithTx(tx *gorm.DB, inviterId int) error {
+	if err := recordRegistrationEmailWithTx(tx, user.Email, user.Id); err != nil {
+		return err
+	}
+	if err := user.recordRegistrationRiskWithTx(tx, inviterId); err != nil {
+		return err
+	}
+	return user.createInviteRewardsWithTx(tx, inviterId)
+}
+
+// ClaimSignupOAuthBindRewardWithTx claims the OAuth binding bonus of a new
+// account. A withheld account only records the link, so the external account
+// cannot claim the bonus later on another user either.
+func (user *User) ClaimSignupOAuthBindRewardWithTx(tx *gorm.DB, provider, subject string) (int, error) {
+	if user.RegistrationRisk.WithholdsReward() {
+		return 0, RecordOAuthBindClaimWithTx(tx, provider, subject, user.Id)
+	}
+	return ClaimOAuthBindRewardWithTx(tx, provider, subject, user.Id)
 }
 
 // FinalizeOAuthUserCreation performs post-transaction tasks for OAuth user creation.
 // This should be called after the transaction commits successfully.
-func (user *User) FinalizeOAuthUserCreation(inviterId int) {
+func (user *User) FinalizeOAuthUserCreation() {
 	// 用户创建成功后，根据角色初始化边栏配置
 	var createdUser User
 	if err := DB.Where("id = ?", user.Id).First(&createdUser).Error; err == nil {
@@ -1010,33 +1034,18 @@ func (user *User) FinalizeOAuthUserCreation(inviterId int) {
 		}
 	}
 
-	user.grantRegistrationRewards(inviterId)
+	user.grantRegistrationRewards()
 }
 
-// grantRegistrationRewards records the sign-up bonus applied at insert time
-// and pays the one-time invitation bonuses.
-func (user *User) grantRegistrationRewards(inviterId int) {
+// grantRegistrationRewards records the sign-up bonus applied at insert time.
+// Invitation bonuses were written to the pending ledger in the insert
+// transaction and are paid by the referral worker after the delay.
+func (user *User) grantRegistrationRewards() {
 	if !user.RegistrationRewardEligible {
 		return
 	}
 	if common.QuotaForNewUser > 0 {
 		RecordLog(user.Id, LogTypeSystem, common.NewMessage("New user sign-up bonus {{quota}}", map[string]any{"quota": logger.FormatQuota(common.QuotaForNewUser)}))
-	}
-	if inviterId != 0 && operation_setting.IsPaymentComplianceConfirmed() {
-		if quota := common.QuotaForInvitee; quota > 0 {
-			if err := IncreaseUserQuota(user.Id, quota, true); err != nil {
-				common.SysError(common.LogText("failed to credit invitee reward for user %d: %s", user.Id, err))
-			} else {
-				RecordLog(user.Id, LogTypeSystem, common.NewMessage("Invitation code bonus {{quota}}", map[string]any{"quota": logger.FormatQuota(quota)}))
-			}
-		}
-		if quota := common.QuotaForInviter; quota > 0 {
-			if err := inviteUser(inviterId, quota); err != nil {
-				common.SysError(common.LogText("failed to credit inviter reward for user %d: %s", inviterId, err))
-			} else {
-				RecordLog(inviterId, LogTypeSystem, common.NewMessage("Bonus for inviting a user {{quota}}", map[string]any{"quota": logger.FormatQuota(quota)}))
-			}
-		}
 	}
 }
 

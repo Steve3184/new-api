@@ -37,6 +37,8 @@ func TestPublicEmailDeliveryRequiresEnabledFlowAndTurnstile(t *testing.T) {
 	previousRegister, previousPasswordRegister := common.RegisterEnabled, common.PasswordRegisterEnabled
 	previousEmail, previousLogin := common.EmailVerificationEnabled, common.PasswordLoginEnabled
 	previousTurnstile, previousSecret := common.TurnstileCheckEnabled, common.TurnstileSecretKey
+	previousCaptcha, previousRegisterCaptcha := common.CaptchaType, common.RegisterCaptchaType
+	previousHCaptcha := common.HCaptchaEnabled
 	previousOptions, previousTransport := common.OptionMap, http.DefaultTransport
 	previousRedis, previousRDB := common.RedisEnabled, common.RDB
 	server := miniredis.RunT(t)
@@ -45,6 +47,8 @@ func TestPublicEmailDeliveryRequiresEnabledFlowAndTurnstile(t *testing.T) {
 		common.RegisterEnabled, common.PasswordRegisterEnabled = previousRegister, previousPasswordRegister
 		common.EmailVerificationEnabled, common.PasswordLoginEnabled = previousEmail, previousLogin
 		common.TurnstileCheckEnabled, common.TurnstileSecretKey = previousTurnstile, previousSecret
+		common.CaptchaType, common.RegisterCaptchaType = previousCaptcha, previousRegisterCaptcha
+		common.HCaptchaEnabled = previousHCaptcha
 		common.OptionMap, http.DefaultTransport = previousOptions, previousTransport
 		common.RedisEnabled, common.RDB = previousRedis, previousRDB
 		_ = client.Close()
@@ -55,11 +59,12 @@ func TestPublicEmailDeliveryRequiresEnabledFlowAndTurnstile(t *testing.T) {
 	SetApiRouter(engine)
 
 	for _, tc := range []struct {
-		name, path string
-		disable    *bool
-		turnstile  bool
-		token      string
-		send       bool
+		name, path   string
+		disable      *bool
+		turnstile    bool
+		splitCaptcha bool
+		token        string
+		send         bool
 	}{
 		{name: "registration disabled", path: "/api/verification", disable: &common.RegisterEnabled},
 		{name: "password registration disabled", path: "/api/verification", disable: &common.PasswordRegisterEnabled},
@@ -73,6 +78,10 @@ func TestPublicEmailDeliveryRequiresEnabledFlowAndTurnstile(t *testing.T) {
 		{name: "missing secret", path: "/api/verification", turnstile: true, token: "unconfigured"},
 		{name: "verification service unavailable", path: "/api/verification", turnstile: true, token: "unavailable"},
 		{name: "verified registration", path: "/api/verification", turnstile: true, token: "valid", send: true},
+		// The sign-up form sends the token of the registration provider, so the
+		// endpoint must not fall back to a different (possibly disabled) global one.
+		{name: "registration uses the register provider", path: "/api/verification", turnstile: true, splitCaptcha: true},
+		{name: "verified registration with the register provider", path: "/api/verification", turnstile: true, splitCaptcha: true, token: "valid", send: true},
 		{name: "verified reset", path: "/api/reset_password", turnstile: true, token: "valid", send: true},
 		{name: "registration without password login", path: "/api/verification", disable: &common.PasswordLoginEnabled, send: true},
 		{name: "reset with registration closed", path: "/api/reset_password", disable: &common.RegisterEnabled, send: true},
@@ -86,6 +95,10 @@ func TestPublicEmailDeliveryRequiresEnabledFlowAndTurnstile(t *testing.T) {
 			}
 			common.TurnstileCheckEnabled = tc.turnstile
 			common.TurnstileSecretKey = "test-secret"
+			common.CaptchaType, common.RegisterCaptchaType, common.HCaptchaEnabled = "turnstile", "", false
+			if tc.splitCaptcha {
+				common.CaptchaType, common.RegisterCaptchaType = "hcaptcha", "turnstile"
+			}
 			if tc.token == "unconfigured" {
 				common.TurnstileSecretKey = ""
 			}
