@@ -8016,6 +8016,7 @@
     "Unnamed group": "Unnamed group",
     "Enter a group name.": "Enter a group name.",
     "Enter at least one OAuth provider.": "Enter at least one OAuth provider.",
+    "Enter an amount from 0 to {{max}}.": "Enter an amount from 0 to {{max}}.",
     "Remove condition group": "Remove condition group",
     "Users can use this group only when the conditions below are met. The group needs a ratio in Group Pricing, or its threshold is dropped on save.": "Users can use this group only when the conditions below are met. The group needs a ratio in Group Pricing, or its threshold is dropped on save.",
     "Groups without a threshold have no extra requirement.": "Groups without a threshold have no extra requirement.",

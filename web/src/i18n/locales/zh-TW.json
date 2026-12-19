@@ -8016,6 +8016,7 @@
     "Unnamed group": "未命名分組",
     "Enter a group name.": "請輸入分組名稱。",
     "Enter at least one OAuth provider.": "請至少填寫一個 OAuth 供應商。",
+    "Enter an amount from 0 to {{max}}.": "請輸入 0 到 {{max}} 之間的金額。",
     "Remove condition group": "移除條件組",
     "Users can use this group only when the conditions below are met. The group needs a ratio in Group Pricing, or its threshold is dropped on save.": "使用者須符合以下條件才能使用此分組。分組須已在分組定價中設定倍率，否則儲存時會捨棄其門檻。",
     "Groups without a threshold have no extra requirement.": "未設定門檻的分組不受額外限制。",

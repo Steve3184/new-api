@@ -28,6 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { toIntlLocale } from '@/i18n/languages'
 
 import { SettingsPageFormActions } from '../components/settings-page-context'
 import { useUpdateOption } from '../hooks/use-update-option'
@@ -61,7 +62,7 @@ function formatThresholds(thresholds: GroupAccessThreshold[]): string {
 }
 
 export function GroupAccessRulesSection(props: { defaultValue: string }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const updateOption = useUpdateOption()
   const initialValue = useMemo(
     () => normalizeJsonString(props.defaultValue || '[]'),
@@ -102,7 +103,12 @@ export function GroupAccessRulesSection(props: { defaultValue: string }) {
     predicateMessage: t('JSON structure is invalid'),
   })
   const visual = mode === 'visual' && thresholds !== null
-  const issues = visual ? groupAccessIssues(thresholds) : []
+  const issues = visual
+    ? groupAccessIssues(
+        thresholds,
+        toIntlLocale(i18n.resolvedLanguage || i18n.language)
+      )
+    : []
   const preview = visual ? thresholds : parseGroupAccessRules(value)
 
   const changeThresholds = (next: GroupAccessThreshold[]) => {

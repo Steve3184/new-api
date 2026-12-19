@@ -41,7 +41,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { toIntlLocale } from '@/i18n/languages'
-import { formatQuotaWithCurrency } from '@/lib/currency'
+import { getCurrencyLabel } from '@/lib/currency'
+import { parseQuotaFromDollars } from '@/lib/format'
 
 import { DraftNumberInput } from '../models/draft-number-input'
 import { EditorPreviewPanel } from '../models/editor-preview-panel'
@@ -60,6 +61,7 @@ import {
   describeGroupAccessCondition,
   describeGroupAccessRule,
   groupAccessRuleIds,
+  groupAccessQuotaToAmount,
   maxGroupAccessAmount,
   type GroupAccessCondition,
   type GroupAccessConditionType,
@@ -95,7 +97,7 @@ function IssueMessages(props: {
         role='alert'
         className={props.className}
       >
-        {t(issue.message)}
+        {t(issue.message, issue.values)}
       </p>
     ))
 }
@@ -129,6 +131,43 @@ function OAuthProvidersInput(props: {
   )
 }
 
+/**
+ * A balance or spend threshold typed as money in the site's display currency
+ * and kept as quota units, the way the backend stores and compares it.
+ */
+function QuotaAmountInput(props: {
+  quota: number
+  invalid: boolean
+  onChange: (quota: number) => void
+}) {
+  const { t } = useTranslation()
+  const [draft, setDraft] = useState(() =>
+    groupAccessQuotaToAmount(props.quota)
+  )
+  return (
+    <>
+      <Input
+        type='number'
+        inputMode='decimal'
+        min={0}
+        step='any'
+        aria-label={t('Condition value')}
+        aria-invalid={props.invalid || undefined}
+        value={draft}
+        onChange={(event) => {
+          setDraft(event.target.value)
+          props.onChange(parseQuotaFromDollars(Number(event.target.value)))
+        }}
+        onBlur={() => setDraft(groupAccessQuotaToAmount(props.quota))}
+        className='w-32'
+      />
+      <span className='text-muted-foreground text-xs'>
+        {getCurrencyLabel()}
+      </span>
+    </>
+  )
+}
+
 function GroupAccessConditionRow(props: {
   condition: GroupAccessCondition
   path: string
@@ -139,7 +178,7 @@ function GroupAccessConditionRow(props: {
   const { t } = useTranslation()
   const condition = props.condition
   const invalid = props.issues.some((issue) => issue.id === condition.id)
-  const max = maxGroupAccessAmount(condition.type)
+  const maxDays = maxGroupAccessAmount('github_registration_days')
   const typeItems = GROUP_ACCESS_CONDITION_TYPES.map((type) => ({
     value: type,
     label: t(CONDITION_TYPE_LABELS[type]),
@@ -186,7 +225,7 @@ function GroupAccessConditionRow(props: {
             </SelectGroup>
           </SelectContent>
         </Select>
-        {condition.type === 'oauth' ? (
+        {condition.type === 'oauth' && (
           <OAuthProvidersInput
             providers={condition.providers}
             invalid={invalid}
@@ -194,28 +233,34 @@ function GroupAccessConditionRow(props: {
               props.onChange({ ...condition, providers })
             }
           />
-        ) : (
+        )}
+        {condition.type === 'github_registration_days' && (
           <>
             <DraftNumberInput
               aria-label={t('Condition value')}
               min={0}
-              max={max}
+              max={maxDays}
               step={1}
               value={condition.amount}
               onValueChange={(next) =>
                 props.onChange({
                   ...condition,
-                  amount: Math.min(max, Math.max(0, Math.trunc(next))),
+                  amount: Math.min(maxDays, Math.max(0, Math.trunc(next))),
                 })
               }
               className='w-32'
             />
-            <span className='text-muted-foreground text-xs tabular-nums'>
-              {condition.type === 'github_registration_days'
-                ? t('days')
-                : `≈ ${formatQuotaWithCurrency(condition.amount)}`}
-            </span>
+            <span className='text-muted-foreground text-xs'>{t('days')}</span>
           </>
+        )}
+        {(condition.type === 'balance' || condition.type === 'spend') && (
+          <QuotaAmountInput
+            // A new type starts from zero rather than the previous draft.
+            key={condition.type}
+            quota={condition.amount}
+            invalid={invalid}
+            onChange={(amount) => props.onChange({ ...condition, amount })}
+          />
         )}
       </div>
       <IssueMessages

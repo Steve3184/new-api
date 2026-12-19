@@ -8016,6 +8016,7 @@
     "Unnamed group": "Groupe sans nom",
     "Enter a group name.": "Saisissez un nom de groupe.",
     "Enter at least one OAuth provider.": "Saisissez au moins un fournisseur OAuth.",
+    "Enter an amount from 0 to {{max}}.": "Saisissez un montant entre 0 et {{max}}.",
     "Remove condition group": "Supprimer le groupe de conditions",
     "Users can use this group only when the conditions below are met. The group needs a ratio in Group Pricing, or its threshold is dropped on save.": "Les utilisateurs ne peuvent utiliser ce groupe que s'ils remplissent les conditions ci-dessous. Le groupe doit avoir un ratio dans Tarification des groupes, sinon son seuil est supprimé à l'enregistrement.",
     "Groups without a threshold have no extra requirement.": "Les groupes sans seuil n'ont aucune exigence supplémentaire.",

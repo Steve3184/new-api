@@ -18,8 +18,12 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import type { TOptions } from 'i18next'
 
-import { formatQuotaWithCurrency } from '@/lib/currency'
-import { formatNumber } from '@/lib/format'
+import { formatLocalCurrencyAmount, getCurrencyDisplay } from '@/lib/currency'
+import {
+  formatNumber,
+  parseQuotaFromDollars,
+  quotaUnitsToDollars,
+} from '@/lib/format'
 
 // The visual model of `console_setting.group_access_rules`. The stored JSON is
 // the one the backend writes (setting/console_setting/group_access.go): fields
@@ -57,7 +61,11 @@ export type GroupAccessRule = {
 
 export type GroupAccessThreshold = GroupAccessRule & { group: string }
 
-export type GroupAccessIssue = { id: string; message: string }
+export type GroupAccessIssue = {
+  id: string
+  message: string
+  values?: Record<string, string>
+}
 
 type StoredCondition = {
   type: string
@@ -99,6 +107,9 @@ const CONDITION_KEYS = new Set([
   'min_spend',
 ])
 const RULE_KEYS = new Set(['group', 'logic', 'conditions', 'rules'])
+
+/** Enough decimals to reach a single quota unit at any realistic rate. */
+const MAX_AMOUNT_DIGITS = 8
 
 let nextId = 0
 
@@ -255,9 +266,47 @@ export function serializeGroupAccessRules(
   }))
 }
 
+/**
+ * The amount an admin edits for a balance or spend threshold: the stored quota
+ * in the site's display currency (raw quota when the site shows tokens), with
+ * the fewest decimals that still convert back to exactly that quota.
+ */
+export function groupAccessQuotaToAmount(quota: number): string {
+  const amount = quotaUnitsToDollars(quota)
+  for (let digits = 0; digits <= MAX_AMOUNT_DIGITS; digits++) {
+    const fixed = amount.toFixed(digits)
+    const text = digits === 0 ? fixed : fixed.replace(/\.?0+$/, '')
+    if (parseQuotaFromDollars(Number(text)) === quota) return text
+  }
+  return amount.toFixed(MAX_AMOUNT_DIGITS)
+}
+
+/** A balance or spend threshold as money, exact to the quota unit. */
+export function formatGroupAccessQuota(quota: number, locale?: string): string {
+  const amount = Number(groupAccessQuotaToAmount(quota))
+  if (getCurrencyDisplay().meta.kind === 'tokens') {
+    return formatNumber(amount, locale)
+  }
+  return formatLocalCurrencyAmount(amount, {
+    digitsLarge: MAX_AMOUNT_DIGITS,
+    digitsSmall: MAX_AMOUNT_DIGITS,
+    locale,
+  })
+}
+
+/** The largest balance or spend amount the backend accepts, rounded down to cents. */
+function maxGroupAccessQuotaLabel(locale?: string): string {
+  if (getCurrencyDisplay().meta.kind === 'tokens') {
+    return formatNumber(GROUP_ACCESS_MAX_QUOTA, locale)
+  }
+  const amount = quotaUnitsToDollars(GROUP_ACCESS_MAX_QUOTA)
+  return formatLocalCurrencyAmount(Math.floor(amount * 100) / 100, { locale })
+}
+
 function collectRuleIssues(
   rule: GroupAccessRule,
-  issues: GroupAccessIssue[]
+  issues: GroupAccessIssue[],
+  locale?: string
 ): void {
   if (rule.conditions.length === 0 && rule.rules.length === 0) {
     issues.push({
@@ -275,13 +324,24 @@ function collectRuleIssues(
         message: 'Enter at least one OAuth provider.',
       })
     }
+    if (
+      (condition.type === 'balance' || condition.type === 'spend') &&
+      (condition.amount < 0 || condition.amount > GROUP_ACCESS_MAX_QUOTA)
+    ) {
+      issues.push({
+        id: condition.id,
+        message: 'Enter an amount from 0 to {{max}}.',
+        values: { max: maxGroupAccessQuotaLabel(locale) },
+      })
+    }
   }
-  for (const child of rule.rules) collectRuleIssues(child, issues)
+  for (const child of rule.rules) collectRuleIssues(child, issues, locale)
 }
 
 /** Problems the backend would reject, or would silently drop on save. */
 export function groupAccessIssues(
-  thresholds: GroupAccessThreshold[]
+  thresholds: GroupAccessThreshold[],
+  locale?: string
 ): GroupAccessIssue[] {
   const issues: GroupAccessIssue[] = []
   for (const threshold of thresholds) {
@@ -291,7 +351,7 @@ export function groupAccessIssues(
         message: 'Enter a group name.',
       })
     }
-    collectRuleIssues(threshold, issues)
+    collectRuleIssues(threshold, issues, locale)
   }
   return issues
 }
@@ -323,7 +383,7 @@ export function describeGroupAccessCondition(
       days: formatNumber(condition.amount, locale),
     })
   }
-  const amount = formatQuotaWithCurrency(condition.amount)
+  const amount = formatGroupAccessQuota(condition.amount, locale)
   return condition.type === 'balance'
     ? t('Balance at least {{amount}}', { amount })
     : t('Total spend at least {{amount}}', { amount })

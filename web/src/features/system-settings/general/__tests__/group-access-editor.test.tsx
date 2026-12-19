@@ -23,6 +23,10 @@ import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { api } from '@/lib/api'
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  useSystemConfigStore,
+} from '@/stores/system-config-store'
 
 import { SettingsPageProvider } from '../../components/settings-page-context'
 import { GroupAccessRulesSection } from '../group-access-rules-section'
@@ -73,6 +77,9 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  useSystemConfigStore
+    .getState()
+    .setConfig({ currency: DEFAULT_CURRENCY_CONFIG })
 })
 
 describe('group access threshold editor', () => {
@@ -160,5 +167,57 @@ describe('group access threshold editor', () => {
     expect(
       screen.queryByRole('button', { name: 'Add group' })
     ).not.toBeInTheDocument()
+  })
+
+  test('a spend typed as money is stored as quota units', async () => {
+    const user = renderSection(
+      '[{"group":"vip","logic":"and","conditions":[{"type":"spend","min_spend":5000000}]}]'
+    )
+    const amount = screen.getByRole('spinbutton', { name: 'Condition value' })
+    expect(amount).toHaveValue(10)
+
+    await user.clear(amount)
+    await user.type(amount, '25.5')
+
+    await user.click(saveButton())
+    await expectSaved(
+      '[{"group":"vip","logic":"and","conditions":[{"type":"spend","min_spend":12750000}]}]'
+    )
+  })
+
+  test('a stored balance shows as its amount in the site currency', () => {
+    useSystemConfigStore.getState().setConfig({
+      currency: {
+        ...DEFAULT_CURRENCY_CONFIG,
+        quotaDisplayType: 'CNY',
+        usdExchangeRate: 7,
+      },
+    })
+    renderSection(
+      '[{"group":"vip","logic":"and","conditions":[{"type":"balance","min_quota":5000000}]}]'
+    )
+
+    expect(
+      screen.getByRole('spinbutton', { name: 'Condition value' })
+    ).toHaveValue(70)
+    expect(
+      screen.getByRole('complementary', { name: 'Preview' })
+    ).toHaveTextContent('Balance at least ¥70')
+  })
+
+  test('an amount above the backend limit shows the largest allowed and blocks saving', async () => {
+    const user = renderSection(
+      '[{"group":"vip","logic":"and","conditions":[{"type":"spend","min_spend":5000000}]}]'
+    )
+    const amount = screen.getByRole('spinbutton', { name: 'Condition value' })
+
+    await user.clear(amount)
+    await user.type(amount, '5000')
+
+    expect(amount).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Enter an amount from 0 to $4,294.96.'
+    )
+    expect(saveButton()).toBeDisabled()
   })
 })

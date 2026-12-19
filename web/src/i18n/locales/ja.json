@@ -8016,6 +8016,7 @@
     "Unnamed group": "名前のないグループ",
     "Enter a group name.": "グループ名を入力してください。",
     "Enter at least one OAuth provider.": "OAuth プロバイダーを 1 つ以上入力してください。",
+    "Enter an amount from 0 to {{max}}.": "0〜{{max}} の金額を入力してください。",
     "Remove condition group": "条件グループを削除",
     "Users can use this group only when the conditions below are met. The group needs a ratio in Group Pricing, or its threshold is dropped on save.": "以下の条件を満たすユーザーだけがこのグループを使用できます。グループ料金で倍率が設定されていないグループの利用条件は、保存時に破棄されます。",
     "Groups without a threshold have no extra requirement.": "利用条件のないグループには追加の制限はありません。",

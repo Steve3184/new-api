@@ -903,4 +903,5 @@ export const STATIC_I18N_KEYS = [
   'User spend',
   'Enter a group name.',
   'Enter at least one OAuth provider.',
+  'Enter an amount from 0 to {{max}}.',
 ] as const

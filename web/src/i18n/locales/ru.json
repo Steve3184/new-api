@@ -8016,6 +8016,7 @@
     "Unnamed group": "Группа без имени",
     "Enter a group name.": "Введите имя группы.",
     "Enter at least one OAuth provider.": "Укажите хотя бы одного поставщика OAuth.",
+    "Enter an amount from 0 to {{max}}.": "Введите сумму от 0 до {{max}}.",
     "Remove condition group": "Удалить группу условий",
     "Users can use this group only when the conditions below are met. The group needs a ratio in Group Pricing, or its threshold is dropped on save.": "Пользователи могут использовать эту группу, только если выполнены условия ниже. У группы должен быть коэффициент в «Тарификации групп», иначе её порог будет удалён при сохранении.",
     "Groups without a threshold have no extra requirement.": "Для групп без порога дополнительных требований нет.",

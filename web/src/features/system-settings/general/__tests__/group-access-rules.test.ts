@@ -16,10 +16,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { assert, describe, expect, test } from 'vitest'
+import i18next, { type TOptions } from 'i18next'
+import { afterEach, assert, describe, expect, test } from 'vitest'
+
+import { parseQuotaFromDollars } from '@/lib/format'
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  useSystemConfigStore,
+  type CurrencyDisplayType,
+} from '@/stores/system-config-store'
 
 import {
+  describeGroupAccessCondition,
   groupAccessIssues,
+  groupAccessQuotaToAmount,
   parseGroupAccessRules,
   serializeGroupAccessRules,
 } from '../group-access-rules'
@@ -116,5 +126,75 @@ describe('group access rules model', () => {
     assert(thresholds)
 
     expect(groupAccessIssues(thresholds)).toEqual([])
+  })
+})
+
+function useCurrency(quotaDisplayType: CurrencyDisplayType, rate = 1) {
+  useSystemConfigStore.getState().setConfig({
+    currency: {
+      ...DEFAULT_CURRENCY_CONFIG,
+      quotaDisplayType,
+      usdExchangeRate: rate,
+    },
+  })
+}
+
+const t = (key: string, options?: TOptions) => i18next.t(key, options)
+
+describe('balance and spend amounts', () => {
+  afterEach(() => {
+    useSystemConfigStore
+      .getState()
+      .setConfig({ currency: DEFAULT_CURRENCY_CONFIG })
+  })
+
+  // 500,000 quota units make 1 USD by default.
+  test.each([
+    ['USD', 1, 5_000_000, '10'],
+    ['USD', 1, 250_000, '0.5'],
+    ['USD', 1, 10, '0.00002'],
+    ['USD', 1, 333, '0.000666'],
+    ['USD', 1, 2_147_483_647, '4294.967294'],
+    ['CNY', 7, 5_000_000, '70'],
+    ['CNY', 7, 1, '0.00001'],
+    ['TOKENS', 1, 5_000_000, '5000000'],
+  ] as const)(
+    'in %s at rate %d, quota %d edits as %s and converts back unchanged',
+    (displayType, rate, quota, amount) => {
+      useCurrency(displayType, rate)
+
+      expect(groupAccessQuotaToAmount(quota)).toBe(amount)
+      expect(parseQuotaFromDollars(Number(amount))).toBe(quota)
+    }
+  )
+
+  test('a spend threshold reads as money exact to the quota unit', () => {
+    const [threshold] = parseGroupAccessRules(
+      '[{"group":"vip","logic":"and","conditions":[{"type":"spend","min_spend":5000000},{"type":"spend","min_spend":10}]}]'
+    ) ?? [null]
+    assert(threshold)
+
+    expect(
+      threshold.conditions.map((condition) =>
+        describeGroupAccessCondition(condition, t, 'en')
+      )
+    ).toEqual(['Total spend at least $10', 'Total spend at least $0.00002'])
+  })
+
+  test('an amount above the backend quota limit is reported with the largest amount allowed', () => {
+    const thresholds = parseGroupAccessRules(
+      '[{"group":"vip","logic":"and","conditions":[{"type":"balance","min_quota":1}]}]'
+    )
+    assert(thresholds)
+    const condition = thresholds[0].conditions[0]
+    condition.amount = 2_147_483_648
+
+    expect(groupAccessIssues(thresholds, 'en')).toEqual([
+      {
+        id: condition.id,
+        message: 'Enter an amount from 0 to {{max}}.',
+        values: { max: '$4,294.96' },
+      },
+    ])
   })
 })
