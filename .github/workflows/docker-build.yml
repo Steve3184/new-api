@@ -71,8 +71,10 @@ jobs:
             ${{ env.IMAGE }}:latest-${{ matrix.arch }}
             ${{ env.IMAGE }}:${{ env.SHA }}-${{ matrix.arch }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # One cache scope per architecture: a shared scope lets the amd64
+          # and arm64 jobs overwrite each other's cache, so neither reuses it.
+          cache-from: type=gha,scope=docker-${{ matrix.arch }}
+          cache-to: type=gha,scope=docker-${{ matrix.arch }},mode=max
           provenance: mode=max
           sbom: true
 
