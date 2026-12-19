@@ -8,15 +8,16 @@ type TaskError struct {
 	// ClientError is an opt-in plugin projection, separate from retry/log details.
 	ClientError *TaskClientError `json:"-"`
 	// NoRetry prevents duplicate upstream work after a response has been accepted.
-	NoRetry              bool   `json:"-"`
-	Code                 string `json:"code"`
-	Message              string `json:"message"`
-	Data                 any    `json:"data"`
-	StatusCode           int    `json:"-"`
-	UpstreamStatusCode   int    `json:"-"`
-	UpstreamResponseBody string `json:"-"`
-	LocalError           bool   `json:"-"`
-	Error                error  `json:"-"`
+	NoRetry              bool               `json:"-"`
+	Code                 string             `json:"code"`
+	Message              string             `json:"message"`
+	Data                 any                `json:"data"`
+	StatusCode           int                `json:"-"`
+	UpstreamStatusCode   int                `json:"-"`
+	UpstreamResponseBody string             `json:"-"`
+	LocalError           bool               `json:"-"`
+	Error                error              `json:"-"`
+	Upstream             *TaskUpstreamError `json:"-"`
 }
 
 type TaskClientError struct {
