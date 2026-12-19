@@ -638,6 +638,7 @@ describe('model cards', () => {
           'perf-metrics-summary',
           24,
           ['example-model'],
+          undefined,
         ])?.status
       ).toBe('error')
     )
@@ -689,11 +690,33 @@ describe('model cards', () => {
     expect(screen.getByRole('heading', { name: 'model-1' })).toBeVisible()
   })
 
-  it('switches the card grid to three columns at the xl breakpoint instead of 2xl', () => {
-    queryClient.setQueryData(['perf-metrics-summary', 24, ['example-model']], {
-      success: true,
-      data: { models: [] },
+  it('requests the card statuses for the selected group when a group filter is set', () => {
+    const request = vi.spyOn(api, 'get').mockResolvedValue({
+      data: { success: true, data: { models: [] } },
     })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ModelCardGrid
+          models={[pricingModel()]}
+          onModelClick={vi.fn()}
+          selectedGroup='premium'
+        />
+      </QueryClientProvider>
+    )
+    expect(request).toHaveBeenCalledWith('/api/perf-metrics/summary', {
+      params: { hours: 24, recent_model: ['example-model'], group: 'premium' },
+      paramsSerializer: { indexes: null },
+    })
+  })
+
+  it('switches the card grid to three columns at the xl breakpoint instead of 2xl', () => {
+    queryClient.setQueryData(
+      ['perf-metrics-summary', 24, ['example-model'], undefined],
+      {
+        success: true,
+        data: { models: [] },
+      }
+    )
     render(
       <QueryClientProvider client={queryClient}>
         <ModelCardGrid models={[pricingModel()]} onModelClick={vi.fn()} />

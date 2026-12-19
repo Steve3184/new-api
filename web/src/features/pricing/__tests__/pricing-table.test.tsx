@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
+import type { AxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
@@ -99,5 +100,57 @@ describe('pricing table', () => {
       expect(within(perfBadge()).getByText('99.50%')).toBeVisible()
     )
     expect(within(perfBadge()).getByText('1.20s')).toBeVisible()
+  })
+
+  it('shows the selected group status instead of every group when a group filter is set', async () => {
+    const request = vi
+      .spyOn(api, 'get')
+      .mockImplementation(
+        (_url: string, config?: AxiosRequestConfig) =>
+          Promise.resolve({
+            data: {
+              success: true,
+              data: {
+                models: [
+                  {
+                    model_name: 'example-model',
+                    avg_latency_ms: 1200,
+                    avg_tps: 42,
+                    success_rate:
+                      config?.params?.group === 'premium' ? 80 : 99.5,
+                  },
+                ],
+              },
+            },
+          })
+      )
+    const perfBadge = () =>
+      screen.getByLabelText('Performance metrics for the last 24 hours')
+
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <PricingTable models={[pricingModel()]} selectedGroup='all' />
+      </QueryClientProvider>
+    )
+    await waitFor(() =>
+      expect(within(perfBadge()).getByText('99.50%')).toBeVisible()
+    )
+    expect(request).toHaveBeenLastCalledWith(
+      '/api/perf-metrics/summary',
+      expect.objectContaining({ params: { hours: 24 } })
+    )
+
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <PricingTable models={[pricingModel()]} selectedGroup='premium' />
+      </QueryClientProvider>
+    )
+    await waitFor(() =>
+      expect(within(perfBadge()).getByText('80.00%')).toBeVisible()
+    )
+    expect(request).toHaveBeenLastCalledWith(
+      '/api/perf-metrics/summary',
+      expect.objectContaining({ params: { hours: 24, group: 'premium' } })
+    )
   })
 })

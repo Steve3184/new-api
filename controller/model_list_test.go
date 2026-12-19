@@ -20,6 +20,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -248,6 +249,24 @@ func TestModelSquareGroupVisibility(t *testing.T) {
 			allowed := modelSquareData[perfmetrics.QueryResult](t, GetPerfMetrics, detailPath+"&group=internal", "internal")
 			require.Len(t, allowed.Groups, 1)
 			assert.Equal(t, "internal", allowed.Groups[0].Group)
+
+			// A group filter scopes the summary to that group instead of every visible group.
+			const sharedSummaryPath = "/api/perf-metrics/summary?recent_model=shared"
+			memberAll := modelSquareData[perfmetrics.SummaryAllResult](t, GetPerfMetricsSummary, sharedSummaryPath, "internal")
+			require.Len(t, memberAll.Models, 2)
+			memberDefault := modelSquareData[perfmetrics.SummaryAllResult](t, GetPerfMetricsSummary, sharedSummaryPath+"&group=default", "internal")
+			require.Len(t, memberDefault.Models, 1)
+			assert.Equal(t, "shared", memberDefault.Models[0].ModelName)
+			assert.Equal(t, 100.0, memberDefault.Models[0].SuccessRate)
+			require.Len(t, memberDefault.RecentSuccessSeries["shared"], 1)
+			assert.Equal(t, 100.0, memberDefault.RecentSuccessSeries["shared"][0].SuccessRate)
+			memberInternal := modelSquareData[perfmetrics.SummaryAllResult](t, GetPerfMetricsSummary, sharedSummaryPath+"&group=internal", "internal")
+			assert.ElementsMatch(t, []string{"shared", "private-only"}, lo.Map(memberInternal.Models, func(m perfmetrics.ModelSummary, _ int) string { return m.ModelName }))
+			require.Len(t, memberInternal.RecentSuccessSeries["shared"], 1)
+			assert.Equal(t, 0.0, memberInternal.RecentSuccessSeries["shared"][0].SuccessRate)
+			guestInternal := modelSquareData[perfmetrics.SummaryAllResult](t, GetPerfMetricsSummary, sharedSummaryPath+"&group=internal", "")
+			assert.Empty(t, guestInternal.Models)
+			assert.Empty(t, guestInternal.RecentSuccessSeries)
 
 			require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{}`))
 			assert.Empty(t, modelSquareData[[]model.Pricing](t, GetPricing, "/api/pricing", ""))

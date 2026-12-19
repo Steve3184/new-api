@@ -33,6 +33,7 @@ import { requireServerSuccess } from '@/lib/server-error-message'
 import {
   DEFAULT_PRICING_TABLE_PAGE_SIZE,
   DEFAULT_TOKEN_UNIT,
+  FILTER_ALL,
 } from '../constants'
 import type { PricingModel, TokenUnit } from '../types'
 import type { ModelPerfBadgeData } from './model-perf-badge'
@@ -75,9 +76,15 @@ export function PricingTable(props: PricingTableProps) {
     })
   }, [props.pageSize])
 
+  // Statuses follow the group filter; "all" keeps every visible group.
+  const perfGroup =
+    selectedGroup && selectedGroup !== FILTER_ALL ? selectedGroup : undefined
   const perfQuery = useQuery({
-    queryKey: ['perf-metrics-summary', 24],
-    queryFn: async () => requireServerSuccess(await getPerfMetricsSummary(24)),
+    queryKey: ['perf-metrics-summary', 24, perfGroup],
+    queryFn: async () =>
+      requireServerSuccess(
+        await getPerfMetricsSummary(24, undefined, perfGroup)
+      ),
     staleTime: 60 * 1000,
     retry: false,
     meta: { errorToast: false },

@@ -36,7 +36,17 @@ func usablePerfMetricGroups(c *gin.Context) []string {
 }
 
 func GetPerfMetricsSummary(c *gin.Context) {
-	getPerfMetricsSummary(c, usablePerfMetricGroups(c))
+	groups := usablePerfMetricGroups(c)
+	// The model square's group filter scopes statuses to that one group; a
+	// group the viewer cannot see yields no data rather than every group.
+	if group := c.Query("group"); group != "" {
+		if slices.Contains(groups, group) {
+			groups = []string{group}
+		} else {
+			groups = []string{}
+		}
+	}
+	getPerfMetricsSummary(c, groups)
 }
 
 func GetDashboardPerfMetricsSummary(c *gin.Context) {
