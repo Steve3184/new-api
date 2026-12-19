@@ -185,6 +185,8 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"DELETE /api/user/:id/bindings/:binding_type":       accessTokenScopeRule("user:write"),
 	"GET /api/user/:id":                                 accessTokenScopeRule("user:read"),
 	"GET /api/user/:id/registration-risk":               accessTokenScopeRule("user:read"),
+	"GET /api/user/:id/group-overrides":                 accessTokenScopeRule("user:read"),
+	"PUT /api/user/:id/group-overrides":                 accessTokenScopeRule("user:write"),
 	"POST /api/user/":                                   accessTokenScopeRule("user:write"),
 	"POST /api/user/manage":                             accessTokenScopeRule("user:write"),
 	"PUT /api/user/":                                    accessTokenScopeRule("user:write"),

@@ -193,6 +193,8 @@ func SetApiRouter(router *gin.Engine) {
 				adminRoute.DELETE("/:id/bindings/:binding_type", controller.AdminClearUserBinding)
 				adminRoute.GET("/:id", controller.GetUser)
 				adminRoute.GET("/:id/registration-risk", controller.AdminGetUserRegistrationRisk)
+				adminRoute.GET("/:id/group-overrides", controller.GetUserGroupOverrides)
+				adminRoute.PUT("/:id/group-overrides", controller.UpdateUserGroupOverrides)
 				adminRoute.POST("/", controller.CreateUser)
 				adminRoute.POST("/manage", controller.ManageUser)
 				adminRoute.POST("/manage/batch", controller.BatchManageUsers)

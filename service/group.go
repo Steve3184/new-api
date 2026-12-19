@@ -1,6 +1,7 @@
 package service
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -86,7 +87,37 @@ func GetUserGroupAccessSnapshot(userID int, userGroup string) (map[string]string
 			delete(groups, group)
 		}
 	}
+	// An administrator's per-user grant is applied last, so neither the access
+	// rules nor a special "-:" removal hides an exclusive group.
+	overrides, err := model.GetUserGroupOverrides(userID)
+	if err != nil {
+		return map[string]string{}, scoped, err
+	}
+	for _, override := range overrides {
+		if _, exists := groups[override.Group]; exists || !isGrantableUserGroup(override.Group, scoped) {
+			continue
+		}
+		groups[override.Group] = setting.GetUsableGroupDescription(override.Group)
+	}
 	return groups, scoped, nil
+}
+
+// IsGrantableUserGroup reports whether a group can be an exclusive group of one
+// user: a priced group other than Auto that no subscription plan binds. A
+// stored grant of a group that stops qualifying grants and prices nothing.
+func IsGrantableUserGroup(group string) (bool, error) {
+	scoped, err := model.SubscriptionGroupNames()
+	if err != nil {
+		return false, err
+	}
+	return isGrantableUserGroup(group, scoped), nil
+}
+
+func isGrantableUserGroup(group string, subscriptionGroups []string) bool {
+	if group == "" || group == "auto" || !ratio_setting.ContainsGroupRatio(group) {
+		return false
+	}
+	return !slices.Contains(subscriptionGroups, group)
 }
 
 func GroupInUserUsableGroups(userGroup, groupName string) bool {
@@ -263,16 +294,51 @@ func GetGroupsEnabledModels(groups []string) []string {
 	return models
 }
 
-// GetUserGroupRatio 获取用户使用某个分组的倍率
-// userGroup 用户分组
-// group 需要获取倍率的分组
-func GetUserGroupRatio(userGroup, group string) (float64, bool, error) {
+// GetUserGroupRatio returns the group ratio a user pays in a group and whether
+// it is a special ratio. A subscription group bills 1. Otherwise the user's
+// exclusive ratio replaces the special ratio of their user group, which in
+// turn replaces the group ratio.
+func GetUserGroupRatio(userID int, userGroup, group string) (float64, bool, error) {
+	exclusive, err := model.GetUserGroupOverrideRatio(userID, group)
+	if err != nil {
+		return 0, false, err
+	}
+	return resolveUserGroupRatio(userGroup, group, exclusive)
+}
+
+// GetUserGroupRatios returns the GetUserGroupRatio ratio of each group,
+// reading the user's exclusive ratios once.
+func GetUserGroupRatios(userID int, userGroup string, groups []string) (map[string]float64, error) {
+	overrides, err := model.GetUserGroupOverrides(userID)
+	if err != nil {
+		return nil, err
+	}
+	exclusive := make(map[string]*float64, len(overrides))
+	for _, override := range overrides {
+		exclusive[override.Group] = override.Ratio
+	}
+	ratios := make(map[string]float64, len(groups))
+	for _, group := range groups {
+		ratio, _, err := resolveUserGroupRatio(userGroup, group, exclusive[group])
+		if err != nil {
+			return nil, err
+		}
+		ratios[group] = ratio
+	}
+	return ratios, nil
+}
+
+func resolveUserGroupRatio(userGroup, group string, exclusive *float64) (float64, bool, error) {
 	scoped, err := model.IsSubscriptionGroup(group)
 	if err != nil {
 		return 0, false, err
 	}
 	if scoped {
 		return 1, false, nil
+	}
+	// A grant of a group removed from the ratio table prices nothing.
+	if exclusive != nil && ratio_setting.ContainsGroupRatio(group) {
+		return *exclusive, true, nil
 	}
 	ratio, ok := ratio_setting.GetGroupGroupRatio(userGroup, group)
 	if ok {
@@ -298,9 +364,9 @@ func GetGroupModelRatio(group, billingModel, originModel string) (float64, bool)
 // GetUserGroupModelRatio returns the effective group ratio of a request for a
 // model: the GetUserGroupRatio base multiplied by the matching group model
 // ratio rule. Subscription groups use base 1, so the rule alone applies.
-func GetUserGroupModelRatio(userGroup, group, billingModel, originModel string) (types.GroupRatioInfo, error) {
+func GetUserGroupModelRatio(userID int, userGroup, group, billingModel, originModel string) (types.GroupRatioInfo, error) {
 	info := types.GroupRatioInfo{GroupRatio: 1, GroupSpecialRatio: -1}
-	ratio, special, err := GetUserGroupRatio(userGroup, group)
+	ratio, special, err := GetUserGroupRatio(userID, userGroup, group)
 	if err != nil {
 		return info, err
 	}

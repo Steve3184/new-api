@@ -110,7 +110,7 @@ func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usag
 	if autoGroup, exists := common.GetContextKey(ctx, constant.ContextKeyAutoGroup); exists {
 		relayInfo.UsingGroup = autoGroup.(string)
 	}
-	groupRatioInfo, err := GetUserGroupModelRatio(relayInfo.UserGroup, relayInfo.UsingGroup, relayInfo.GetBillingModelName(), relayInfo.OriginModelName)
+	groupRatioInfo, err := GetUserGroupModelRatio(relayInfo.UserId, relayInfo.UserGroup, relayInfo.UsingGroup, relayInfo.GetBillingModelName(), relayInfo.OriginModelName)
 	if err != nil {
 		return 0, err
 	}

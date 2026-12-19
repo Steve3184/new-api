@@ -275,7 +275,7 @@ func TestSubscriptionOnlyBillingDatabaseMatrix(t *testing.T) {
 				// The cached group bindings came from this test database's plans.
 				_ = model.PurgeSubscriptionPlanCache()
 			})
-			require.NoError(t, db.AutoMigrate(&model.User{}, &model.SubscriptionPlan{}, &model.UserSubscription{}, &model.SubscriptionPreConsumeRecord{}, &model.Option{}, &model.SystemTask{}))
+			require.NoError(t, db.AutoMigrate(&model.User{}, &model.SubscriptionPlan{}, &model.UserSubscription{}, &model.SubscriptionPreConsumeRecord{}, &model.Option{}, &model.SystemTask{}, &model.UserGroupOverride{}))
 			versionQuery := "select version()"
 			if dialect.name == common.DatabaseTypeSQLite {
 				versionQuery = "select sqlite_version()"
@@ -440,7 +440,7 @@ func verifyCoexistingSubscriptions(t *testing.T) {
 		oldRatios := ratio_setting.GroupRatio2JSONString()
 		t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(oldRatios)) })
 		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"vip":2}`))
-		ratio, special, err := GetUserGroupRatio(user.Group, "vip")
+		ratio, special, err := GetUserGroupRatio(user.Id, user.Group, "vip")
 		require.NoError(t, err)
 		assert.Equal(t, 1.0, ratio)
 		assert.False(t, special)
@@ -450,10 +450,10 @@ func verifyCoexistingSubscriptions(t *testing.T) {
 		t.Cleanup(func() { groupSettings.GroupModelRatio = oldModelRatios })
 		groupSettings.GroupModelRatio = hosttypes.NewRWMap[string, map[string]float64]()
 		groupSettings.GroupModelRatio.Set("vip", map[string]float64{"gpt-*": 0.5})
-		info, err := GetUserGroupModelRatio(user.Group, "vip", "gpt-4o", "gpt-4o")
+		info, err := GetUserGroupModelRatio(user.Id, user.Group, "vip", "gpt-4o", "gpt-4o")
 		require.NoError(t, err)
 		assert.Equal(t, hosttypes.GroupRatioInfo{GroupRatio: 0.5, GroupSpecialRatio: -1, GroupModelRatio: 0.5, HasGroupModelRatio: true}, info, "a subscription group bills base 1 times the rule")
-		info, err = GetUserGroupModelRatio(user.Group, "vip", "claude-sonnet", "claude-sonnet")
+		info, err = GetUserGroupModelRatio(user.Id, user.Group, "vip", "claude-sonnet", "claude-sonnet")
 		require.NoError(t, err)
 		assert.Equal(t, hosttypes.GroupRatioInfo{GroupRatio: 1, GroupSpecialRatio: -1}, info, "an unmatched model keeps the base ratio")
 	})

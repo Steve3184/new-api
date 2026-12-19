@@ -95,7 +95,7 @@ func openNativeRouteTestDB(t *testing.T) *gorm.DB {
 	// SQLite :memory: databases are private to each connection.
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, database.AutoMigrate(&model.User{}, &model.Channel{}, &model.Task{}, &model.Log{}, &model.SubscriptionPlan{}))
+	require.NoError(t, database.AutoMigrate(&model.User{}, &model.Channel{}, &model.Task{}, &model.Log{}, &model.SubscriptionPlan{}, &model.UserGroupOverride{}))
 	return database
 }
 

@@ -119,6 +119,28 @@ export interface ApiResponse<T = unknown> {
   data?: T
 }
 
+// An exclusive group of one user: the grant itself, plus an optional ratio
+// that replaces the group ratio the user pays there (null keeps it).
+export interface UserGroupOverrideItem {
+  group: string
+  ratio: number | null
+}
+
+// A group an administrator may grant, with the ratio the user pays there
+// without an exclusive ratio and whether their user group already allows it.
+export interface UserGroupOverrideGroup {
+  group: string
+  desc: string
+  base_ratio: number
+  usable: boolean
+}
+
+export interface UserGroupOverridesData {
+  user_group: string
+  groups: UserGroupOverrideGroup[]
+  items: UserGroupOverrideItem[]
+}
+
 export type UserSortBy =
   | 'id'
   | 'username'

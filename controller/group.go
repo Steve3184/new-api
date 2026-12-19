@@ -39,24 +39,24 @@ func GetUserGroups(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	for groupName := range ratio_setting.GetGroupRatioCopy() {
-		// UserUsableGroups contains the groups that the user can use
-		if desc, ok := userUsableGroups[groupName]; ok {
-			_, subscription := slices.BinarySearch(subscriptionGroups, groupName)
-			ratio := 1.0
-			if !subscription {
-				if special, ok := ratio_setting.GetGroupGroupRatio(userGroup, groupName); ok {
-					ratio = special
-				} else {
-					ratio = ratio_setting.GetGroupRatio(groupName)
-				}
-			}
-			usableGroups[groupName] = map[string]interface{}{
-				"ratio":         ratio,
-				"desc":          desc,
-				"default_model": ratio_setting.GetGroupDefaultModel(groupName),
-				"subscription":  subscription,
-			}
+	groupNames := make([]string, 0, len(userUsableGroups))
+	for groupName := range userUsableGroups {
+		if ratio_setting.ContainsGroupRatio(groupName) {
+			groupNames = append(groupNames, groupName)
+		}
+	}
+	ratios, err := service.GetUserGroupRatios(userId, userGroup, groupNames)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	for _, groupName := range groupNames {
+		_, subscription := slices.BinarySearch(subscriptionGroups, groupName)
+		usableGroups[groupName] = map[string]interface{}{
+			"ratio":         ratios[groupName],
+			"desc":          userUsableGroups[groupName],
+			"default_model": ratio_setting.GetGroupDefaultModel(groupName),
+			"subscription":  subscription,
 		}
 	}
 	if len(service.GetUserAutoGroupForUser(userId, userGroup)) > 0 {

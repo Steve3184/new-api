@@ -81,8 +81,8 @@ func HandleGroupRatio(ctx *gin.Context, relayInfo *relaycommon.RelayInfo) (hostt
 		relayInfo.UsingGroup = autoGroup.(string)
 	}
 
-	// user group special ratio or group ratio, times the group model ratio rule
-	return service.GetUserGroupModelRatio(relayInfo.UserGroup, relayInfo.UsingGroup, relayInfo.GetBillingModelName(), relayInfo.OriginModelName)
+	// exclusive, user group special or group ratio, times the group model ratio rule
+	return service.GetUserGroupModelRatio(relayInfo.UserId, relayInfo.UserGroup, relayInfo.UsingGroup, relayInfo.GetBillingModelName(), relayInfo.OriginModelName)
 }
 
 func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens int, meta *types.TokenCountMeta) (hosttypes.PriceData, error) {

@@ -215,7 +215,7 @@ func TestNovelAIChannelTestGeneratesAnImage(t *testing.T) {
 
 func TestGroupReferenceChannelTestServesThroughReferencedChannel(t *testing.T) {
 	user, _ := setupResponsesWSRequestTest(t)
-	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}, &model.Ability{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.UserGroupOverride{}))
 	service.InitHttpClient()
 	previousPrices := ratio_setting.ModelPrice2JSONString()
 	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"alias":0.01,"gpt-4.1-mini":0.01}`))

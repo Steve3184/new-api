@@ -1,10 +1,12 @@
 package controller
 
 import (
+	"bytes"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
@@ -52,7 +55,7 @@ func setupModelListControllerTestDB(t *testing.T) *gorm.DB {
 	model.DB = db
 	model.LOG_DB = db
 
-	require.NoError(t, db.AutoMigrate(&model.User{}, &model.Channel{}, &model.Ability{}, &model.Model{}, &model.Vendor{}, &model.SubscriptionPlan{}, &model.UserSubscription{}))
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.Channel{}, &model.Ability{}, &model.Model{}, &model.Vendor{}, &model.SubscriptionPlan{}, &model.UserSubscription{}, &model.UserGroupOverride{}))
 
 	t.Cleanup(func() {
 		sqlDB, err := db.DB()
@@ -828,4 +831,114 @@ func TestSetupLoginDoesNotTouchPasswordWhenPasswordFieldOmitted(t *testing.T) {
 	var stored model.User
 	require.NoError(t, db.First(&stored, user.Id).Error)
 	assert.Equal(t, hashedPassword, stored.Password)
+}
+
+func TestUserGroupOverridesDatabaseMatrix(t *testing.T) {
+	originalGroups := setting.UserUsableGroups2JSONString()
+	originalRatios := ratio_setting.GroupRatio2JSONString()
+	originalSpecial := ratio_setting.GroupGroupRatio2JSONString()
+	t.Cleanup(func() {
+		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(originalGroups))
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(originalRatios))
+		require.NoError(t, ratio_setting.UpdateGroupGroupRatioByJSONString(originalSpecial))
+	})
+
+	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
+		t.Run(dialect.kind, func(t *testing.T) {
+			if dialect.env != "" && os.Getenv(dialect.env) == "" {
+				t.Skip("set " + dialect.env + " to run this database")
+			}
+			db := modelManagementDB(t, dialect.kind, os.Getenv(dialect.env))
+			// Signed-in group resolution also reads the user's subscriptions.
+			require.NoError(t, db.AutoMigrate(&model.UserSubscription{}))
+			require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Public"}`))
+			require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"private":2}`))
+			require.NoError(t, ratio_setting.UpdateGroupGroupRatioByJSONString(`{"default":{"private":1.5}}`))
+			model.InvalidatePricingCache()
+			t.Cleanup(model.InvalidatePricingCache)
+			customer := &model.User{Username: "customer", Password: "password123", Group: "default", AffCode: "customer", Role: common.RoleCommonUser}
+			peer := &model.User{Username: "peer-admin", Password: "password123", Group: "default", AffCode: "peer-admin", Role: common.RoleAdminUser}
+			require.NoError(t, db.Create(customer).Error)
+			require.NoError(t, db.Create(peer).Error)
+
+			type overridesResponse struct {
+				Success bool                   `json:"success"`
+				Data    userGroupOverridesView `json:"data"`
+			}
+			call := func(handler gin.HandlerFunc, role, userID int, body any) overridesResponse {
+				t.Helper()
+				encoded, err := common.Marshal(body)
+				require.NoError(t, err)
+				recorder := httptest.NewRecorder()
+				ctx, _ := gin.CreateTestContext(recorder)
+				ctx.Request = httptest.NewRequest(http.MethodPut, "/api/user/"+strconv.Itoa(userID)+"/group-overrides", bytes.NewReader(encoded))
+				ctx.Params = gin.Params{{Key: "id", Value: strconv.Itoa(userID)}}
+				ctx.Set("role", role)
+				handler(ctx)
+				var response overridesResponse
+				require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response), recorder.Body.String())
+				return response
+			}
+			const root = common.RoleRootUser
+
+			invalid := map[string][]map[string]any{
+				"negative ratio":  {{"group": "private", "ratio": -1}},
+				"unknown group":   {{"group": "missing"}},
+				"auto":            {{"group": "auto"}},
+				"duplicate group": {{"group": "private"}, {"group": "private", "ratio": 1}},
+			}
+			for name, items := range invalid {
+				assert.False(t, call(UpdateUserGroupOverrides, root, customer.Id, map[string]any{"items": items}).Success, name)
+			}
+			stored, err := model.GetUserGroupOverrides(customer.Id)
+			require.NoError(t, err)
+			assert.Empty(t, stored, "a rejected list stores nothing")
+			assert.False(t, call(GetUserGroupOverrides, common.RoleAdminUser, peer.Id, nil).Success, "an admin cannot manage a peer admin")
+
+			saved := call(UpdateUserGroupOverrides, root, customer.Id, map[string]any{"items": []map[string]any{{"group": "private", "ratio": 0.4}, {"group": "default", "ratio": nil}}})
+			require.True(t, saved.Success)
+			assert.Equal(t, []userGroupOverrideItem{{Group: "private", Ratio: common.GetPointer(0.4)}, {Group: "default"}}, saved.Data.Items)
+			assert.Equal(t, []userGroupOverrideGroup{
+				{Group: "default", Desc: "Public", BaseRatio: 1, Usable: true},
+				{Group: "private", Desc: setting.GetUsableGroupDescription("private"), BaseRatio: 1.5, Usable: false},
+			}, saved.Data.Groups, "base ratios include the user group special ratio but not the exclusive one")
+			// The per-request lookup filters on the reserved "group" column.
+			billed, err := service.GetUserGroupModelRatio(customer.Id, customer.Group, "private", "any-model", "any-model")
+			require.NoError(t, err)
+			assert.Equal(t, 0.4, billed.GroupRatio, "requests in the granted group bill the exclusive ratio")
+			assert.True(t, billed.HasSpecialRatio)
+			var audits int64
+			require.NoError(t, db.Model(&model.AuditLog{}).Where("action = ?", "user.group_overrides").Count(&audits).Error)
+			assert.EqualValues(t, 1, audits)
+
+			recorder := httptest.NewRecorder()
+			ctx, _ := gin.CreateTestContext(recorder)
+			ctx.Request = httptest.NewRequest(http.MethodGet, "/api/user/self/groups", nil)
+			ctx.Set("id", customer.Id)
+			GetUserGroups(ctx)
+			var selfGroups struct {
+				Data map[string]struct {
+					Ratio any `json:"ratio"` // "auto" reports the string "auto"
+				} `json:"data"`
+			}
+			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &selfGroups), recorder.Body.String())
+			assert.Equal(t, 0.4, selfGroups.Data["private"].Ratio, "the customer sees the granted group at the exclusive ratio")
+			assert.Equal(t, 1.0, selfGroups.Data["default"].Ratio)
+
+			recorder = httptest.NewRecorder()
+			ctx, _ = gin.CreateTestContext(recorder)
+			ctx.Request = httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
+			ctx.Set("id", customer.Id)
+			common.SetContextKey(ctx, constant.ContextKeyUserGroup, customer.Group)
+			GetPricing(ctx)
+			var pricing struct {
+				GroupRatio map[string]float64 `json:"group_ratio"`
+			}
+			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &pricing), recorder.Body.String())
+			assert.Equal(t, map[string]float64{"default": 1, "private": 0.4}, pricing.GroupRatio)
+
+			require.True(t, call(UpdateUserGroupOverrides, root, customer.Id, map[string]any{"items": []any{}}).Success)
+			assert.NotContains(t, service.GetUserUsableGroupsForUser(customer.Id, customer.Group), "private", "clearing the list withdraws the grant")
+		})
+	}
 }

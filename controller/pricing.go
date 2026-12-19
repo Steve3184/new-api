@@ -116,21 +116,18 @@ func GetPricing(c *gin.Context) {
 		}
 		return true
 	})
-	groupRatio := ratio_setting.GetGroupRatioCopy()
-	for group := range groupRatio {
-		if _, ok := groups.shown[group]; !ok {
-			delete(groupRatio, group)
-			continue
-		}
-		if userGroup != "" {
-			if ratio, ok := ratio_setting.GetGroupGroupRatio(userGroup, group); ok {
-				groupRatio[group] = ratio
-			}
+	pricedGroups := make([]string, 0, len(groups.shown))
+	for group := range groups.shown {
+		if ratio_setting.ContainsGroupRatio(group) {
+			pricedGroups = append(pricedGroups, group)
 		}
 	}
-	// Subscription groups are paid for by the plan, not by a group ratio.
-	for _, name := range groups.subscription {
-		groupRatio[name] = 1
+	// The ratio this viewer pays: subscription groups bill 1 (the plan pays),
+	// and exclusive or user group special ratios replace the group ratio.
+	groupRatio, err := service.GetUserGroupRatios(userID, userGroup, pricedGroups)
+	if err != nil {
+		common.ApiError(c, err)
+		return
 	}
 
 	ruleGroups := make([]string, 0)

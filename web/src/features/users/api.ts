@@ -30,6 +30,8 @@ import type {
   SearchUsersParams,
   UserFormData,
   UserRegistrationRiskData,
+  UserGroupOverrideItem,
+  UserGroupOverridesData,
   ManageUserAction,
   ManageUserQuotaPayload,
   ApiResponse,
@@ -114,6 +116,27 @@ export async function getUserRegistrationRisk(
   id: number,
 ): Promise<ApiResponse<UserRegistrationRiskData>> {
   const res = await api.get(`/api/user/${id}/registration-risk`);
+  return res.data;
+}
+
+/**
+ * Get the exclusive groups of a user and the groups that can be granted (admin)
+ */
+export async function getUserGroupOverrides(
+  id: number,
+): Promise<ApiResponse<UserGroupOverridesData>> {
+  const res = await api.get(`/api/user/${id}/group-overrides`);
+  return res.data;
+}
+
+/**
+ * Replace the exclusive groups of a user (admin)
+ */
+export async function updateUserGroupOverrides(
+  id: number,
+  items: UserGroupOverrideItem[],
+): Promise<ApiResponse<UserGroupOverridesData>> {
+  const res = await api.put(`/api/user/${id}/group-overrides`, { items });
   return res.data;
 }
 

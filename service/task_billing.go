@@ -547,16 +547,23 @@ func taskTokenRatios(task *model.Task) (float64, float64, error) {
 	if !ok || ratio <= 0 {
 		return 0, 0, nil
 	}
+	// task.Group is the group the task used; special ratios key on the
+	// user's own group, as they did when the task was submitted.
+	userGroup := ""
+	if user, err := model.GetUserById(task.UserId, false); err == nil {
+		userGroup = user.Group
+	}
 	group := task.Group
 	if group == "" {
-		if user, err := model.GetUserById(task.UserId, false); err == nil {
-			group = user.Group
-		}
+		group = userGroup
 	}
 	if group == "" {
 		return 0, 0, fmt.Errorf("task billing group is missing")
 	}
-	groupRatioInfo, err := GetUserGroupModelRatio(group, group, modelName, modelName)
+	if userGroup == "" {
+		userGroup = group
+	}
+	groupRatioInfo, err := GetUserGroupModelRatio(task.UserId, userGroup, group, modelName, modelName)
 	return ratio, groupRatioInfo.GroupRatio, err
 }
 
