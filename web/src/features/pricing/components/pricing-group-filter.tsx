@@ -20,6 +20,7 @@ import { ChevronDown, Search } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { IconByKey } from '@/components/icon-by-key'
 import {
   Collapsible,
   CollapsibleContent,
@@ -30,7 +31,6 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from '@/components/ui/input-group'
-import { getLobeIcon } from '@/lib/lobe-icon'
 
 import { FILTER_ALL } from '../constants'
 import { PricingFilterRow } from './pricing-filter-row'
@@ -54,6 +54,11 @@ export interface PricingGroupFilterProps {
   groupCategories?: Record<string, string>
   /** Category name -> Lobe icon key shown before the heading. */
   groupCategoryIcons?: Record<string, string>
+  /**
+   * Categorized groups in the order set by the administrator; a category is
+   * listed where its first group is.
+   */
+  groupCategoryOrder?: readonly string[]
   onChange: (value: string) => void
 }
 
@@ -91,9 +96,17 @@ export function PricingGroupFilter(props: PricingGroupFilterProps) {
   const [query, setQuery] = useState('')
   const keyword = query.trim().toLowerCase()
 
+  const position = new Map(
+    props.groupCategoryOrder?.map((group, index) => [group, index])
+  )
+  const groups = [...props.groups].sort(
+    (a, b) =>
+      (position.get(a) ?? Number.MAX_SAFE_INTEGER) -
+      (position.get(b) ?? Number.MAX_SAFE_INTEGER)
+  )
   const uncategorized: GroupRow[] = []
   const categories = new Map<string, GroupRow[]>()
-  for (const group of props.groups) {
+  for (const group of groups) {
     const category = props.groupCategories?.[group]
     const matches =
       !keyword ||
@@ -162,7 +175,10 @@ export function PricingGroupFilter(props: PricingGroupFilterProps) {
               <ChevronDown className='size-3.5 shrink-0 -rotate-90 transition-transform group-data-[panel-open]:rotate-0' />
               {props.groupCategoryIcons?.[title] && (
                 <span className='flex shrink-0' aria-hidden='true'>
-                  {getLobeIcon(props.groupCategoryIcons[title], 14)}
+                  <IconByKey
+                    iconKey={props.groupCategoryIcons[title]}
+                    size={14}
+                  />
                 </span>
               )}
               <span className='truncate'>{title}</span>

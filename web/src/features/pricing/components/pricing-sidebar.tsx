@@ -77,6 +77,8 @@ export interface PricingSidebarProps {
   groupCategories?: Record<string, string>
   /** Category name -> Lobe icon key. */
   groupCategoryIcons?: Record<string, string>
+  /** Categorized groups in display order. */
+  groupCategoryOrder?: readonly string[]
   tags: string[]
   models: PricingModel[]
   hasActiveFilters: boolean
@@ -312,6 +314,7 @@ export const PricingSidebar = memo(function PricingSidebar(
           subscriptionGroups={props.subscriptionGroups}
           groupCategories={props.groupCategories}
           groupCategoryIcons={props.groupCategoryIcons}
+          groupCategoryOrder={props.groupCategoryOrder}
           onChange={props.onGroupChange}
         />
         <FilterSection

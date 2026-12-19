@@ -62,6 +62,8 @@ const getGroupDefaults = (settings: BillingSettings) => ({
     settings['console_setting.model_square_group_categories'],
   ModelSquareGroupCategoryIcons:
     settings['console_setting.model_square_group_category_icons'],
+  ModelSquareGroupCategoryOrder:
+    settings['console_setting.model_square_group_category_order'],
 })
 
 const BILLING_SECTIONS = [

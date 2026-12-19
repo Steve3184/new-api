@@ -364,6 +364,10 @@ func validateOptionValue(key string, value string) error {
 		_, err := console_setting.NormalizeModelSquareGroupCategoryIcons(value)
 		return err
 	}
+	if key == "console_setting.model_square_group_category_order" {
+		_, err := console_setting.NormalizeModelSquareGroupCategoryOrder(value)
+		return err
+	}
 	if key == "console_setting.group_access_rules" {
 		_, err := console_setting.NormalizeGroupAccessRules(value)
 		return err
@@ -465,6 +469,8 @@ func normalizeOptionValue(key, value string) (string, error) {
 		return console_setting.NormalizeModelSquareGroupCategories(value)
 	case "console_setting.model_square_group_category_icons":
 		return console_setting.NormalizeModelSquareGroupCategoryIcons(value)
+	case "console_setting.model_square_group_category_order":
+		return console_setting.NormalizeModelSquareGroupCategoryOrder(value)
 	case "console_setting.group_access_rules":
 		return console_setting.NormalizeGroupAccessRules(value)
 	default:

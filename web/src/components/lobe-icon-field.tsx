@@ -23,6 +23,8 @@ import { Button } from '@/components/ui/button'
 import { Combobox } from '@/components/ui/combobox'
 import { getLobeIcon, getLobeIconNames } from '@/lib/lobe-icon'
 
+import { IconByKey } from './icon-by-key'
+
 export function LobeIconField(props: {
   id?: string
   value: string
@@ -33,6 +35,9 @@ export function LobeIconField(props: {
   /** Inline picker for table cells: the chosen icon sits beside the picker
    * instead of in the preview panel, and the hint is hidden. */
   compact?: boolean
+  /** Also accept react-icons component names such as SiOpenai; only for
+   * values shown through `IconByKey`. */
+  allowReactIcons?: boolean
   'aria-label'?: string
 }) {
   const { t } = useTranslation()
@@ -48,6 +53,12 @@ export function LobeIconField(props: {
     []
   )
   const effectiveIcon = props.value || props.inheritedIcon
+  const renderIcon = (size: number) =>
+    props.allowReactIcons ? (
+      <IconByKey iconKey={effectiveIcon} size={size} />
+    ) : (
+      getLobeIcon(effectiveIcon, size)
+    )
   return (
     <div className='space-y-3'>
       {props.allowInheritance && (
@@ -82,7 +93,7 @@ export function LobeIconField(props: {
               className='flex size-6 shrink-0 items-center justify-center'
               aria-hidden='true'
             >
-              {getLobeIcon(effectiveIcon, 18)}
+              {renderIcon(18)}
             </span>
           )}
           <Combobox
@@ -92,7 +103,11 @@ export function LobeIconField(props: {
             value={props.value}
             onValueChange={(value) => props.onChange(value ?? '')}
             allowCustomValue
-            searchPlaceholder={t('Search icons or enter an icon key')}
+            searchPlaceholder={
+              props.allowReactIcons
+                ? t('Search icons or enter an icon key or react-icons name')
+                : t('Search icons or enter an icon key')
+            }
             emptyText={t('No matching icons')}
             className='min-w-0 flex-1'
           />
@@ -111,7 +126,7 @@ export function LobeIconField(props: {
       {!props.compact && (
         <div className='bg-muted/40 flex items-center gap-3 rounded-lg border p-3'>
           <span className='flex size-9 shrink-0 items-center justify-center'>
-            {getLobeIcon(effectiveIcon, 28)}
+            {renderIcon(28)}
           </span>
           <div className='min-w-0 text-xs'>
             <p className='font-medium'>{t('Effective icon')}</p>

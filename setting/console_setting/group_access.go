@@ -1,9 +1,11 @@
 package console_setting
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -343,6 +345,76 @@ func NormalizeModelSquareGroupCategoryIcons(value string) (string, error) {
 		return "", err
 	}
 	data, err := common.Marshal(icons)
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+// parseModelSquareGroupCategoryOrder reads the JSON array of group names that
+// orders the model square categories, keeping each priced group once.
+func parseModelSquareGroupCategoryOrder(value string) ([]string, error) {
+	order := []string{}
+	if strings.TrimSpace(value) == "" {
+		return order, nil
+	}
+	var raw []string
+	if err := common.UnmarshalJsonStr(value, &raw); err != nil {
+		return nil, common.NewMessage("Group category order must be a JSON array of group names")
+	}
+	valid := ratio_setting.GetGroupRatioCopy()
+	for _, group := range raw {
+		group = strings.TrimSpace(group)
+		if _, exists := valid[group]; !exists || slices.Contains(order, group) {
+			continue
+		}
+		order = append(order, group)
+	}
+	return order, nil
+}
+
+// GetModelSquareGroupCategoryOrder returns the groups of categories in the
+// order the model square lists them: the saved order first, then groups
+// without a saved position by category name and group name, case-insensitively.
+func GetModelSquareGroupCategoryOrder(categories map[string]string) []string {
+	saved, err := parseModelSquareGroupCategoryOrder(consoleSetting.ModelSquareGroupCategoryOrder)
+	if err != nil {
+		common.SysLog("failed to parse model square group category order: " + err.Error())
+		saved = nil
+	}
+	order := make([]string, 0, len(categories))
+	for _, group := range saved {
+		if _, ok := categories[group]; ok {
+			order = append(order, group)
+		}
+	}
+	rest := make([]string, 0, len(categories)-len(order))
+	for group := range categories {
+		if !slices.Contains(order, group) {
+			rest = append(rest, group)
+		}
+	}
+	slices.SortFunc(rest, func(a, b string) int {
+		return cmp.Or(
+			compareFoldedNames(categories[a], categories[b]),
+			compareFoldedNames(a, b),
+		)
+	})
+	return append(order, rest...)
+}
+
+// compareFoldedNames orders names case-insensitively, the same way the admin
+// editor lists categories that have no saved position.
+func compareFoldedNames(a, b string) int {
+	return cmp.Or(cmp.Compare(strings.ToLower(a), strings.ToLower(b)), cmp.Compare(a, b))
+}
+
+func NormalizeModelSquareGroupCategoryOrder(value string) (string, error) {
+	order, err := parseModelSquareGroupCategoryOrder(value)
+	if err != nil {
+		return "", err
+	}
+	data, err := common.Marshal(order)
 	if err != nil {
 		return "", err
 	}

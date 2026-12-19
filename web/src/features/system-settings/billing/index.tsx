@@ -68,6 +68,7 @@ const defaultBillingSettings: BillingSettings = {
   'console_setting.model_square_visible_groups': '[]',
   'console_setting.model_square_group_categories': '{}',
   'console_setting.model_square_group_category_icons': '{}',
+  'console_setting.model_square_group_category_order': '[]',
   'console_setting.group_access_rules': '[]',
   PayAddress: '',
   EpayId: '',

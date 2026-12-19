@@ -216,6 +216,12 @@ export function getLobeIcon(
   )
 }
 
+/** Whether the key names an installed LobeHub (or custom) icon. */
+export function isLobeIconKey(iconName: string): boolean {
+  const baseKey = iconName.trim().split('.')[0]
+  return Boolean(CUSTOM_ICONS[baseKey]) || ICON_METADATA.has(baseKey)
+}
+
 // The selector uses the same installed icon registry as the renderer.
 export function getLobeIconNames(): string[] {
   const names = toc.flatMap((icon) =>

@@ -82,6 +82,7 @@ export interface PricingToolbarProps {
   subscriptionGroups?: readonly string[]
   groupCategories?: Record<string, string>
   groupCategoryIcons?: Record<string, string>
+  groupCategoryOrder?: readonly string[]
   tags: string[]
   models: PricingModel[]
   hasActiveFilters: boolean
@@ -245,6 +246,7 @@ export function PricingToolbar(props: PricingToolbarProps) {
               subscriptionGroups={props.subscriptionGroups}
               groupCategories={props.groupCategories}
               groupCategoryIcons={props.groupCategoryIcons}
+              groupCategoryOrder={props.groupCategoryOrder}
               tags={props.tags}
               models={props.models}
               hasActiveFilters={props.hasActiveFilters}

@@ -51,6 +51,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { cn } from '@/lib/utils'
 
 const sectionCardClassName = 'min-w-0 shadow-none'
 const sectionHeaderClassName = 'gap-2 border-b'
@@ -336,6 +337,7 @@ export function GroupSpecialUsableRulesEditor(
   props: GroupSpecialUsableRulesEditorProps
 ) {
   const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
   const [rules, setRules] = useState<Rule[]>(() =>
     flattenRules(safeParseJson(props.value))
   )
@@ -413,49 +415,69 @@ export function GroupSpecialUsableRulesEditor(
     return props.groupOptions.filter((name) => !used.has(name))
   }, [grouped, props.groupOptions])
 
+  // Rarely edited, so the section starts collapsed to keep the page short.
   return (
-    <Card className={sectionCardClassName}>
-      <CardHeader className={sectionHeaderClassName}>
-        <CardTitle>{t('Special usable group rules')}</CardTitle>
-        <CardDescription>
-          {t(
-            'Make extra groups visible to, or hide default groups from, users of a specific group.'
-          )}
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div className='space-y-3'>
-          {grouped.length === 0 ? (
-            <EmptyState
-              className='min-h-40'
-              title={t('No rules yet. Add a group below to get started.')}
-            />
-          ) : (
-            grouped.map((group) => (
-              <GroupSection
-                key={group.name}
-                groupName={group.name}
-                items={group.items}
-                groupOptions={props.groupOptions}
-                onUpdate={updateRule}
-                onRemove={removeRule}
-                onAdd={addRuleToGroup}
-                onRemoveGroup={removeGroup}
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <Card className={sectionCardClassName}>
+        <CardHeader
+          className={cn(sectionHeaderClassName, !open && 'border-b-0')}
+        >
+          <CardTitle>
+            <CollapsibleTrigger className='group/trigger focus-visible:ring-ring/50 -mx-1 flex w-full items-center gap-2 rounded-md px-1 text-left outline-none focus-visible:ring-3'>
+              <ChevronDown
+                aria-hidden='true'
+                className='text-muted-foreground h-4 w-4 shrink-0 -rotate-90 transition-transform group-data-[panel-open]/trigger:rotate-0'
               />
-            ))
-          )}
+              <span className='min-w-0'>{t('Special usable group rules')}</span>
+              {rules.length > 0 && (
+                <StatusBadge variant='neutral' copyable={false}>
+                  {rules.length} {t('rules')}
+                </StatusBadge>
+              )}
+            </CollapsibleTrigger>
+          </CardTitle>
+          <CardDescription>
+            {t(
+              'Make extra groups visible to, or hide default groups from, users of a specific group.'
+            )}
+          </CardDescription>
+        </CardHeader>
+        <CollapsibleContent>
+          <CardContent>
+            <div className='space-y-3'>
+              {grouped.length === 0 ? (
+                <EmptyState
+                  className='min-h-40'
+                  title={t('No rules yet. Add a group below to get started.')}
+                />
+              ) : (
+                grouped.map((group) => (
+                  <GroupSection
+                    key={group.name}
+                    groupName={group.name}
+                    items={group.items}
+                    groupOptions={props.groupOptions}
+                    onUpdate={updateRule}
+                    onRemove={removeRule}
+                    onAdd={addRuleToGroup}
+                    onRemoveGroup={removeGroup}
+                  />
+                ))
+              )}
 
-          <div className='flex items-center justify-center pt-2'>
-            <GroupSelect
-              className='w-full sm:w-72'
-              options={newGroupCandidates}
-              value=''
-              placeholder={t('Add rules for a user group')}
-              onValueChange={addRuleToGroup}
-            />
-          </div>
-        </div>
-      </CardContent>
-    </Card>
+              <div className='flex items-center justify-center pt-2'>
+                <GroupSelect
+                  className='w-full sm:w-72'
+                  options={newGroupCandidates}
+                  value=''
+                  placeholder={t('Add rules for a user group')}
+                  onValueChange={addRuleToGroup}
+                />
+              </div>
+            </div>
+          </CardContent>
+        </CollapsibleContent>
+      </Card>
+    </Collapsible>
   )
 }

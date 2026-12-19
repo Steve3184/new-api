@@ -94,6 +94,8 @@ export function usePricingData(enabled = true) {
     modelSquareGroupCategories: data?.model_square_group_categories ?? {},
     modelSquareGroupCategoryIcons:
       data?.model_square_group_category_icons ?? {},
+    modelSquareGroupCategoryOrder:
+      data?.model_square_group_category_order ?? EMPTY_GROUPS,
     modelOrder: data?.model_order,
     isLoading,
     error,

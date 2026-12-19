@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { IconBaseProps, IconType } from 'react-icons'
 
 type IconPackModule = Record<string, unknown>
@@ -136,6 +136,8 @@ async function resolveReactIcon(iconName: string): Promise<IconType | null> {
 
 type ReactIconByNameProps = IconBaseProps & {
   name?: string | null
+  /** Shown instead of nothing when the name matches no react-icons icon. */
+  fallback?: ReactNode
 }
 
 type ResolvedIconState = {
@@ -143,7 +145,11 @@ type ResolvedIconState = {
   Icon: IconType | null
 }
 
-export function ReactIconByName({ name, ...props }: ReactIconByNameProps) {
+export function ReactIconByName({
+  name,
+  fallback = null,
+  ...props
+}: ReactIconByNameProps) {
   const iconName = normalizeIconName(name)
   const [resolvedIcon, setResolvedIcon] = useState<ResolvedIconState | null>(
     null
@@ -163,9 +169,11 @@ export function ReactIconByName({ name, ...props }: ReactIconByNameProps) {
     }
   }, [iconName])
 
-  if (!iconName || resolvedIcon?.iconName !== iconName || !resolvedIcon.Icon) {
-    return null
-  }
+  if (!iconName || getCandidatePacks(iconName).length === 0) return fallback
+  // Nothing while the icon pack loads, so a valid name does not flash the
+  // fallback first.
+  if (resolvedIcon?.iconName !== iconName) return null
+  if (!resolvedIcon.Icon) return fallback
 
   const Icon = resolvedIcon.Icon
 

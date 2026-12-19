@@ -42,6 +42,9 @@ type ConsoleSetting struct {
 	ModelSquareGroupCategories string `json:"model_square_group_categories"`
 	// ModelSquareGroupCategoryIcons maps a category name to a Lobe icon key.
 	ModelSquareGroupCategoryIcons string `json:"model_square_group_category_icons"`
+	// ModelSquareGroupCategoryOrder lists categorized groups in the order the
+	// model square shows them; a category sits where its first group is.
+	ModelSquareGroupCategoryOrder string `json:"model_square_group_category_order"`
 	GroupAccessRules              string `json:"group_access_rules"`
 	HomepageStyle                 string `json:"homepage_style"`
 	HomepagePresetTitleMode       string `json:"homepage_preset_title_mode"`
@@ -83,6 +86,7 @@ var defaultConsoleSetting = ConsoleSetting{
 	ModelSquareVisibleGroups:      "[]",
 	ModelSquareGroupCategories:    "{}",
 	ModelSquareGroupCategoryIcons: "{}",
+	ModelSquareGroupCategoryOrder: "[]",
 	GroupAccessRules:              "[]",
 	HomepageStyle:                 "default",
 	HomepagePresetTitleMode:       "i18n",

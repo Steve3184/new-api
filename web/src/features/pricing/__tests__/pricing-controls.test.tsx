@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -345,6 +345,50 @@ describe('pricing controls', () => {
     await user.click(claude)
     expect(screen.queryByRole('button', { name: /^claude-max/ })).toBeNull()
     expect(screen.getByRole('button', { name: /^gpt-plus/ })).toBeVisible()
+  })
+
+  it('lists categories and the groups inside them in the saved category order', () => {
+    render(
+      <PricingSidebar
+        {...toolbarProps()}
+        groups={['default', 'claude-max', 'claude-pro', 'gpt-plus']}
+        groupCategories={{
+          'claude-max': 'Claude',
+          'claude-pro': 'Claude',
+          'gpt-plus': 'GPT',
+        }}
+        groupCategoryOrder={['gpt-plus', 'claude-pro', 'claude-max']}
+      />
+    )
+
+    const names = screen
+      .getAllByRole('button')
+      .map((button) => button.textContent ?? '')
+      .filter((name) => /^(GPT|Claude|claude-|gpt-)/.test(name))
+      .map((name) => name.replace(/x[\d.]+$/, ''))
+    expect(names).toEqual([
+      'GPT',
+      'gpt-plus',
+      'Claude',
+      'claude-pro',
+      'claude-max',
+    ])
+  })
+
+  it('shows a react-icons category icon before the category heading', async () => {
+    render(
+      <PricingSidebar
+        {...toolbarProps()}
+        groups={['default', 'alipay-pro']}
+        groupCategories={{ 'alipay-pro': 'Pay' }}
+        groupCategoryIcons={{ Pay: 'SiAlipay' }}
+      />
+    )
+
+    const heading = screen.getByRole('button', { name: 'Pay' })
+    // The chevron and, once its pack loads, the category icon.
+    await waitFor(() => expect(heading.querySelectorAll('svg')).toHaveLength(2))
+    expect(heading).toHaveTextContent(/^Pay$/)
   })
 
   it('searches a long group list by group or category name', async () => {

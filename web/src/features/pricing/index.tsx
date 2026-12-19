@@ -55,6 +55,7 @@ export function Pricing() {
     modelSquareGroups,
     modelSquareGroupCategories,
     modelSquareGroupCategoryIcons,
+    modelSquareGroupCategoryOrder,
     endpointMap,
     autoGroups,
     modelOrder,
@@ -228,6 +229,7 @@ export function Pricing() {
               subscriptionGroups={subscriptionGroups}
               groupCategories={modelSquareGroupCategories}
               groupCategoryIcons={modelSquareGroupCategoryIcons}
+              groupCategoryOrder={modelSquareGroupCategoryOrder}
               tags={availableTags}
               models={models || []}
               hasActiveFilters={hasActiveFilters}
@@ -263,6 +265,7 @@ export function Pricing() {
                 subscriptionGroups={subscriptionGroups}
                 groupCategories={modelSquareGroupCategories}
                 groupCategoryIcons={modelSquareGroupCategoryIcons}
+                groupCategoryOrder={modelSquareGroupCategoryOrder}
                 tags={availableTags}
                 models={models || []}
                 hasActiveFilters={hasActiveFilters}

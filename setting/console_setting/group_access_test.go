@@ -77,6 +77,42 @@ func TestNormalizeModelSquareGroupCategoryIconsTrimsAndBoundsEntries(t *testing.
 	assert.Error(t, err)
 }
 
+func TestNormalizeModelSquareGroupCategoryOrderKeepsPricedGroupsOnce(t *testing.T) {
+	previous := ratio_setting.GetGroupRatioCopy()
+	t.Cleanup(func() {
+		data, err := common.Marshal(previous)
+		require.NoError(t, err)
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(string(data)))
+	})
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"claude-max":1,"gpt-plus":2}`))
+
+	normalized, err := NormalizeModelSquareGroupCategoryOrder(`[" gpt-plus ","missing","claude-max","gpt-plus",""]`)
+	require.NoError(t, err)
+	assert.Equal(t, `["gpt-plus","claude-max"]`, normalized)
+
+	_, err = NormalizeModelSquareGroupCategoryOrder(`{"claude-max":"Claude"}`)
+	assert.Error(t, err)
+}
+
+func TestGetModelSquareGroupCategoryOrderPlacesUnsavedGroupsByName(t *testing.T) {
+	previousRatios := ratio_setting.GetGroupRatioCopy()
+	previousOrder := consoleSetting.ModelSquareGroupCategoryOrder
+	t.Cleanup(func() {
+		data, err := common.Marshal(previousRatios)
+		require.NoError(t, err)
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(string(data)))
+		consoleSetting.ModelSquareGroupCategoryOrder = previousOrder
+	})
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"vip":1,"default":1,"gpt":1,"gemini":1,"removed":1}`))
+	categories := map[string]string{"default": "Zeta", "vip": "Zeta", "gpt": "GPT", "gemini": "Gemini"}
+
+	consoleSetting.ModelSquareGroupCategoryOrder = `["removed","vip"]`
+	assert.Equal(t, []string{"vip", "gemini", "gpt", "default"}, GetModelSquareGroupCategoryOrder(categories))
+
+	consoleSetting.ModelSquareGroupCategoryOrder = `not json`
+	assert.Equal(t, []string{"gemini", "gpt", "default", "vip"}, GetModelSquareGroupCategoryOrder(categories))
+}
+
 func TestNormalizeModelSquareVisibleGroupsPreservesDescriptions(t *testing.T) {
 	previous := ratio_setting.GetGroupRatioCopy()
 	t.Cleanup(func() {

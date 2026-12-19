@@ -145,6 +145,8 @@ export type PricingData = {
   model_square_group_categories?: Record<string, string>
   /** Category name -> Lobe icon key. */
   model_square_group_category_icons?: Record<string, string>
+  /** Categorized groups in the order the group filter lists them. */
+  model_square_group_category_order?: string[]
   model_order?: ModelOrder
   /** Groups whose spending comes from a subscription plan. */
   subscription_groups?: string[]

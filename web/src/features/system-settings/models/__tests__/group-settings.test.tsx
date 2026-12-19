@@ -51,6 +51,7 @@ const defaults = {
   ModelSquareVisibleGroups: '{}',
   ModelSquareGroupCategories: '{}',
   ModelSquareGroupCategoryIcons: '{}',
+  ModelSquareGroupCategoryOrder: '[]',
 }
 
 const schema = z.object({
@@ -69,6 +70,7 @@ const schema = z.object({
   ModelSquareVisibleGroups: z.string(),
   ModelSquareGroupCategories: z.string(),
   ModelSquareGroupCategoryIcons: z.string(),
+  ModelSquareGroupCategoryOrder: z.string(),
 })
 
 function Fixture(props: {
@@ -249,6 +251,89 @@ describe('group settings workspace', () => {
   })
 })
 
+describe('auto assignment order', () => {
+  it('shows the auto groups as a numbered chain in priority order', () => {
+    render(<Fixture initial={{ AutoGroups: '["vip","default"]' }} />)
+
+    const chain = screen.getByRole('list', { name: 'Auto assignment order' })
+    expect(
+      within(chain)
+        .getAllByRole('button', { name: /^Drag .* to reorder$/ })
+        .map((chip) => chip.textContent)
+    ).toEqual(['1vip', '2default'])
+  })
+
+  it('moves a focused auto group later with the arrow key and saves the order in the same JSON format', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async (_values: typeof defaults) => {})
+    render(<Fixture onSave={onSave} />)
+
+    const chip = screen.getByRole('button', { name: 'Drag default to reorder' })
+    chip.focus()
+    await user.keyboard('{ArrowRight}')
+
+    expect(chip).toHaveFocus()
+    expect(
+      screen.getByText('Moved default to position 2 of 2')
+    ).toHaveAttribute('aria-live', 'polite')
+    await user.click(screen.getByRole('button', { name: 'Save group ratios' }))
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(onSave.mock.calls[0][0].AutoGroups).toBe(
+      JSON.stringify(['vip', 'default'], null, 2)
+    )
+  })
+
+  it('removes an auto group from the chain', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async (_values: typeof defaults) => {})
+    render(<Fixture onSave={onSave} />)
+
+    await user.click(screen.getByRole('button', { name: 'Remove default' }))
+    await user.click(screen.getByRole('button', { name: 'Save group ratios' }))
+
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(JSON.parse(onSave.mock.calls[0][0].AutoGroups)).toEqual(['vip'])
+  })
+
+  it('flags an auto group that is missing from the pricing table', () => {
+    render(<Fixture initial={{ AutoGroups: '["default","legacy"]' }} />)
+
+    expect(
+      screen.getByRole('button', { name: 'Drag legacy to reorder' })
+    ).toHaveAccessibleDescription(
+      'Drag or use the arrow keys to reorder Not in pricing table'
+    )
+    expect(screen.getByText('Not in pricing table: legacy')).toBeVisible()
+  })
+})
+
+describe('special usable group rules', () => {
+  it('starts collapsed with the rule count and expands when the header is clicked', async () => {
+    const user = userEvent.setup()
+    render(
+      <Fixture
+        initial={{
+          GroupSpecialUsableGroup: '{"vip":{"+:default":"Extra access"}}',
+        }}
+      />
+    )
+
+    const trigger = screen.getByRole('button', {
+      name: /^Special usable group rules/,
+    })
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    expect(trigger).toHaveTextContent('1 rules')
+    expect(
+      screen.queryByRole('button', { name: 'Rules for vip' })
+    ).not.toBeInTheDocument()
+
+    await user.click(trigger)
+
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: 'Rules for vip' })).toBeVisible()
+  })
+})
+
 describe('model plaza group categories', () => {
   it('edits categories in their own card instead of a pricing table column', () => {
     render(
@@ -276,13 +361,14 @@ describe('model plaza group categories', () => {
     render(<Fixture onSave={onSave} />)
 
     await user.click(screen.getByRole('button', { name: 'Add category' }))
-    await user.type(
-      screen.getByRole('textbox', { name: 'Category name' }),
-      'Premium'
+    const name = screen.getByRole('textbox', { name: 'Category name' })
+    await user.type(name, 'Premium')
+    await user.click(
+      within(name.closest('tr') as HTMLElement).getByRole('combobox', {
+        name: 'Add group',
+      })
     )
-    await user.click(screen.getByRole('combobox', { name: 'Select groups' }))
     await user.click(screen.getByRole('option', { name: 'vip' }))
-    await user.keyboard('{Escape}')
     await user.click(screen.getByRole('button', { name: 'Save group ratios' }))
 
     await waitFor(() => expect(onSave).toHaveBeenCalled())
@@ -298,11 +384,12 @@ describe('model plaza group categories', () => {
     )
 
     await user.click(screen.getByRole('button', { name: 'Add category' }))
-    const groupSelects = screen.getAllByRole('combobox', {
-      name: 'Select groups',
-    })
-    expect(groupSelects).toHaveLength(2)
-    await user.click(groupSelects[1])
+    const newRow = screen
+      .getAllByRole('textbox', { name: 'Category name' })[1]
+      .closest('tr') as HTMLElement
+    await user.click(
+      within(newRow).getByRole('combobox', { name: 'Add group' })
+    )
 
     expect(screen.getByRole('option', { name: 'default' })).toBeVisible()
     expect(
@@ -376,7 +463,7 @@ describe('model plaza group categories', () => {
     }
   })
 
-  it('saves the loaded category value unchanged after a group is picked and removed again', async () => {
+  it('saves the loaded category value unchanged after a group is removed and added back', async () => {
     const user = userEvent.setup()
     const onSave = vi.fn(async (_values: typeof defaults) => {})
     const initialCategories = '{"default":"Zeta","vip":"Alpha"}'
@@ -391,17 +478,152 @@ describe('model plaza group categories', () => {
       .getByDisplayValue('Alpha')
       .closest('tr') as HTMLElement
     await user.click(
-      within(alphaRow).getByRole('combobox', { name: 'Select groups' })
+      within(alphaRow).getByRole('button', { name: 'Remove vip' })
+    )
+    await user.click(
+      within(alphaRow).getByRole('combobox', { name: 'Add group' })
     )
     await user.click(screen.getByRole('option', { name: 'vip' }))
-    await user.click(screen.getByRole('option', { name: 'vip' }))
-    await user.keyboard('{Escape}')
     await user.click(screen.getByRole('button', { name: 'Save group ratios' }))
 
     await waitFor(() => expect(onSave).toHaveBeenCalled())
     expect(onSave.mock.calls[0][0].ModelSquareGroupCategories).toBe(
       JSON.stringify(JSON.parse(initialCategories), null, 2)
     )
+  })
+
+  it('lists categories in the saved order instead of by name', () => {
+    render(
+      <Fixture
+        initial={{
+          ModelSquareGroupCategories: '{"default":"Alpha","vip":"Zeta"}',
+          ModelSquareGroupCategoryOrder: '["vip","default"]',
+        }}
+      />
+    )
+
+    expect(
+      screen
+        .getAllByRole<HTMLInputElement>('textbox', { name: 'Category name' })
+        .map((input) => input.value)
+    ).toEqual(['Zeta', 'Alpha'])
+  })
+
+  it('moves a category up with the arrow key and saves the new order without changing the category map', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async (_values: typeof defaults) => {})
+    const initialCategories = '{"default":"Zeta","vip":"Alpha"}'
+    render(
+      <Fixture
+        onSave={onSave}
+        initial={{ ModelSquareGroupCategories: initialCategories }}
+      />
+    )
+
+    const handle = screen.getByRole('button', { name: 'Drag Zeta to reorder' })
+    handle.focus()
+    await user.keyboard('{ArrowUp}')
+
+    expect(handle).toHaveFocus()
+    expect(
+      screen
+        .getAllByRole<HTMLInputElement>('textbox', { name: 'Category name' })
+        .map((input) => input.value)
+    ).toEqual(['Zeta', 'Alpha'])
+    await user.click(screen.getByRole('button', { name: 'Save group ratios' }))
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    const saved = onSave.mock.calls[0][0]
+    expect(JSON.parse(saved.ModelSquareGroupCategoryOrder)).toEqual([
+      'default',
+      'vip',
+    ])
+    expect(saved.ModelSquareGroupCategories).toBe(
+      JSON.stringify(JSON.parse(initialCategories), null, 2)
+    )
+  })
+
+  it('drags a category row below the next one', async () => {
+    const onSave = vi.fn(async (_values: typeof defaults) => {})
+    const user = userEvent.setup()
+    render(
+      <Fixture
+        onSave={onSave}
+        initial={{
+          ModelSquareGroupCategories: '{"default":"Alpha","vip":"Zeta"}',
+        }}
+      />
+    )
+    const zetaRow = screen
+      .getByDisplayValue('Zeta')
+      .closest('tr') as HTMLElement
+    vi.spyOn(zetaRow, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 100, 800, 40)
+    )
+    const elementFromPoint = vi.fn(() => zetaRow.querySelector('td'))
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: elementFromPoint,
+    })
+
+    try {
+      const handle = screen.getByRole('button', {
+        name: 'Drag Alpha to reorder',
+      })
+      fireEvent.pointerDown(handle, {
+        button: 0,
+        isPrimary: true,
+        pointerId: 1,
+        clientX: 10,
+        clientY: 60,
+      })
+      fireEvent.pointerMove(window, { pointerId: 1, clientX: 10, clientY: 130 })
+      expect(zetaRow).toHaveAttribute('data-drop', 'after')
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: 10, clientY: 130 })
+    } finally {
+      Reflect.deleteProperty(document, 'elementFromPoint')
+    }
+
+    expect(
+      screen
+        .getAllByRole<HTMLInputElement>('textbox', { name: 'Category name' })
+        .map((input) => input.value)
+    ).toEqual(['Zeta', 'Alpha'])
+    await user.click(screen.getByRole('button', { name: 'Save group ratios' }))
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(
+      JSON.parse(onSave.mock.calls[0][0].ModelSquareGroupCategoryOrder)
+    ).toEqual(['vip', 'default'])
+  })
+
+  it('moves a group earlier inside its category and saves the group order', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async (_values: typeof defaults) => {})
+    render(
+      <Fixture
+        onSave={onSave}
+        initial={{
+          ModelSquareGroupCategories: '{"default":"Basic","vip":"Basic"}',
+        }}
+      />
+    )
+
+    const groups = screen.getByRole('list', { name: 'Groups' })
+    const vip = within(groups).getByRole('button', {
+      name: 'Drag vip to reorder',
+    })
+    vip.focus()
+    await user.keyboard('{ArrowLeft}')
+
+    expect(
+      within(groups)
+        .getAllByRole('button', { name: /^Drag .* to reorder$/ })
+        .map((chip) => chip.textContent)
+    ).toEqual(['vip', 'default'])
+    await user.click(screen.getByRole('button', { name: 'Save group ratios' }))
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(
+      JSON.parse(onSave.mock.calls[0][0].ModelSquareGroupCategoryOrder)
+    ).toEqual(['vip', 'default'])
   })
 
   it('warns when a categorized group is missing from the pricing table', () => {

@@ -106,6 +106,7 @@ func GetPricing(c *gin.Context) {
 		_, ok := groups.shown[name]
 		return !ok
 	})
+	groupCategoryOrder := console_setting.GetModelSquareGroupCategoryOrder(groupCategories)
 	groupCategoryIcons := console_setting.GetModelSquareGroupCategoryIcons()
 	maps.DeleteFunc(groupCategoryIcons, func(category, _ string) bool {
 		for _, shownCategory := range groupCategories {
@@ -177,6 +178,7 @@ func GetPricing(c *gin.Context) {
 		"model_square_group_descriptions":   groups.descriptions,
 		"model_square_group_categories":     groupCategories,
 		"model_square_group_category_icons": groupCategoryIcons,
+		"model_square_group_category_order": groupCategoryOrder,
 		"supported_endpoint":                model.GetSupportedEndpointMap(),
 		"auto_groups":                       service.GetUserAutoGroupForUser(userID, userGroup),
 		"model_order":                       service.BuildModelSquareOrder(pricing),

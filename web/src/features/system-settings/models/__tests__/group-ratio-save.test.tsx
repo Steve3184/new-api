@@ -63,6 +63,7 @@ type GroupFormValues = {
   ModelSquareVisibleGroups: string
   ModelSquareGroupCategories: string
   ModelSquareGroupCategoryIcons: string
+  ModelSquareGroupCategoryOrder: string
 }
 
 const values: GroupFormValues = {
@@ -81,6 +82,7 @@ const values: GroupFormValues = {
   ModelSquareVisibleGroups: '[]',
   ModelSquareGroupCategories: '{}',
   ModelSquareGroupCategoryIcons: '{}',
+  ModelSquareGroupCategoryOrder: '[]',
 }
 
 function TestForm(props: {

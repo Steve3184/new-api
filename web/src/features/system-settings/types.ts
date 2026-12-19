@@ -519,6 +519,7 @@ export type BillingSettings = {
   'console_setting.model_square_visible_groups': string
   'console_setting.model_square_group_categories': string
   'console_setting.model_square_group_category_icons': string
+  'console_setting.model_square_group_category_order': string
   'console_setting.group_access_rules': string
   PayAddress: string
   EpayId: string

@@ -371,6 +371,40 @@ func TestModelSquareOrderFollowsSavedSetting(t *testing.T) {
 	}
 }
 
+func TestPricingListsCategorizedGroupsInSavedOrderWithoutHiddenGroups(t *testing.T) {
+	originalGroups := setting.UserUsableGroups2JSONString()
+	originalRatios := ratio_setting.GroupRatio2JSONString()
+	t.Cleanup(func() {
+		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(originalGroups))
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(originalRatios))
+	})
+	modelManagementDB(t, "sqlite", "")
+	model.InvalidatePricingCache()
+	t.Cleanup(model.InvalidatePricingCache)
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"cn":1,"vip":1}`))
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Public","cn":"China"}`))
+	require.NoError(t, model.UpdateOption("console_setting.model_square_group_categories", `{"default":"Zeta","cn":"Alpha","vip":"Zeta"}`))
+
+	pricingOrder := func() []string {
+		recorder := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(recorder)
+		ctx.Request = httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
+		GetPricing(ctx)
+		require.Equal(t, http.StatusOK, recorder.Code)
+		var response struct {
+			Order []string `json:"model_square_group_category_order"`
+		}
+		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+		return response.Order
+	}
+
+	// Without a saved order, categories follow their names.
+	assert.Equal(t, []string{"cn", "default"}, pricingOrder())
+	require.NoError(t, model.UpdateOption("console_setting.model_square_group_category_order", `["vip","default","cn"]`))
+	// vip is not shown to this viewer, so its name never reaches the response.
+	assert.Equal(t, []string{"default", "cn"}, pricingOrder())
+}
+
 func decodeUserModelsResponse(t *testing.T, recorder *httptest.ResponseRecorder) []string {
 	t.Helper()
 

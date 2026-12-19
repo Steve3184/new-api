@@ -43,7 +43,7 @@ import {
   sideDrawerHeaderClassName,
 } from '@/components/drawer-layout'
 import { LobeIconField } from '@/components/lobe-icon-field'
-import { MultiSelect } from '@/components/multi-select'
+import { SortableChipList } from '@/components/sortable-chip-list'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -71,6 +71,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
+import { useDragReorder } from '@/hooks/use-drag-reorder'
 
 import { safeJsonParse } from '../utils/json-parser'
 
@@ -81,6 +82,8 @@ type GroupRatioVisualEditorProps = {
   modelSquareVisibleGroups: string
   modelSquareGroupCategories: string
   modelSquareGroupCategoryIcons: string
+  /** JSON array of the categorized groups in model square order. */
+  modelSquareGroupCategoryOrder: string
   groupGroupRatio: string
   groupModelRatio: string
   autoGroups: string
@@ -183,22 +186,50 @@ function parseGroupCategories(value: string): Record<string, string> {
   return Object.fromEntries(entries)
 }
 
-function groupCategorySignature(
-  categories: Record<string, string>,
-  icons: Record<string, string>
-): string {
-  const sorted = (map: Record<string, string>) =>
-    Object.entries(map).sort(([a], [b]) => a.localeCompare(b))
-  return JSON.stringify([sorted(categories), sorted(icons)])
+// Case-insensitive name order, matching the backend's fallback for groups
+// that have no saved position yet.
+function compareCategoryNames(a: string, b: string): number {
+  const lowerA = a.toLowerCase()
+  const lowerB = b.toLowerCase()
+  if (lowerA !== lowerB) return lowerA < lowerB ? -1 : 1
+  if (a === b) return 0
+  return a < b ? -1 : 1
 }
 
+// Reads the saved order of categorized groups (a JSON array of group names).
+function parseGroupCategoryOrder(value: string): string[] {
+  const parsed = safeJsonParse<unknown>(value, { fallback: [], silent: true })
+  if (!Array.isArray(parsed)) return []
+  return parsed
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+// Rows follow the saved order: a category sits where its first group is
+// listed. Groups without a saved position follow, by category then group name.
 function buildGroupCategoryRows(
   value: string,
-  iconsValue: string
+  iconsValue: string,
+  orderValue: string
 ): GroupCategoryRow[] {
+  const categories = parseGroupCategories(value)
   const icons = parseGroupCategories(iconsValue)
+  const ordered = new Set(
+    parseGroupCategoryOrder(orderValue).filter((group) =>
+      Object.hasOwn(categories, group)
+    )
+  )
+  const unordered = Object.keys(categories)
+    .filter((group) => !ordered.has(group))
+    .sort(
+      (a, b) =>
+        compareCategoryNames(categories[a], categories[b]) ||
+        compareCategoryNames(a, b)
+    )
   const rowsByName = new Map<string, GroupCategoryRow>()
-  for (const [group, category] of Object.entries(parseGroupCategories(value))) {
+  for (const group of [...ordered, ...unordered]) {
+    const category = categories[group]
     const row = rowsByName.get(category)
     if (row) {
       row.groups.push(group)
@@ -211,7 +242,7 @@ function buildGroupCategoryRows(
       groups: [group],
     })
   }
-  return [...rowsByName.values()].sort((a, b) => a.name.localeCompare(b.name))
+  return [...rowsByName.values()]
 }
 
 // Keys are sorted the way the backend stores the map, so an edit that ends
@@ -251,6 +282,28 @@ function serializeGroupCategoryIcons(
     return a < b ? -1 : 1
   })
   return Object.fromEntries(entries)
+}
+
+// Groups of the saved categories in the order they are shown, which the
+// model square follows for categories and the groups inside them.
+function serializeGroupCategoryOrder(rows: GroupCategoryRow[]): string[] {
+  const order: string[] = []
+  for (const row of rows) {
+    if (!row.name.trim()) continue
+    for (const group of row.groups) {
+      const groupName = group.trim()
+      if (groupName && !order.includes(groupName)) order.push(groupName)
+    }
+  }
+  return order
+}
+
+function groupCategorySignature(rows: GroupCategoryRow[]): string {
+  return JSON.stringify([
+    serializeGroupCategoryRows(rows),
+    serializeGroupCategoryIcons(rows),
+    serializeGroupCategoryOrder(rows),
+  ])
 }
 
 function parseNestedRatioMap(
@@ -391,16 +444,6 @@ function sourceGroupPricingSignature(
   })
 }
 
-function UnknownGroupBadge() {
-  const { t } = useTranslation()
-  return (
-    <StatusBadge variant='danger' copyable={false}>
-      <AlertTriangle className='mr-1 h-3 w-3' />
-      {t('Not in pricing table')}
-    </StatusBadge>
-  )
-}
-
 type GroupNameSelectProps = {
   options: string[]
   value: string | null
@@ -438,6 +481,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
   modelSquareVisibleGroups,
   modelSquareGroupCategories,
   modelSquareGroupCategoryIcons,
+  modelSquareGroupCategoryOrder,
   groupGroupRatio,
   groupModelRatio,
   autoGroups,
@@ -487,28 +531,19 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
     [autoGroupsList, onChange]
   )
 
-  const handleAutoGroupDelete = useCallback(
-    (index: number) => {
-      const list = autoGroupsList.filter((_, i) => i !== index)
+  const handleAutoGroupsChange = useCallback(
+    (list: string[]) => {
       onChange('AutoGroups', JSON.stringify(list, null, 2))
     },
-    [autoGroupsList, onChange]
-  )
-
-  const handleAutoGroupMove = useCallback(
-    (index: number, direction: 'up' | 'down') => {
-      const list = [...autoGroupsList]
-      const newIndex = direction === 'up' ? index - 1 : index + 1
-      if (newIndex < 0 || newIndex >= list.length) return
-      ;[list[index], list[newIndex]] = [list[newIndex], list[index]]
-      onChange('AutoGroups', JSON.stringify(list, null, 2))
-    },
-    [autoGroupsList, onChange]
+    [onChange]
   )
 
   const autoGroupCandidates = useMemo(
     () => registryNames.filter((name) => !autoGroupsList.includes(name)),
     [registryNames, autoGroupsList]
+  )
+  const unknownAutoGroups = autoGroupsList.filter(
+    (name) => !registryNames.includes(name)
   )
 
   return (
@@ -527,6 +562,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
         groups={registryNames}
         value={modelSquareGroupCategories}
         iconsValue={modelSquareGroupCategoryIcons}
+        orderValue={modelSquareGroupCategoryOrder}
         onChange={onChange}
       />
 
@@ -550,56 +586,51 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
           <CardTitle>{t('Auto assignment order')}</CardTitle>
           <CardDescription>
             {t(
-              'Priority order for tokens in the auto group. The system tries groups from top to bottom.'
+              'Priority order for tokens in the auto group. The system tries groups in the numbered order, from first to last.'
             )}
           </CardDescription>
         </CardHeader>
         <CardContent>
           <div className='space-y-4'>
             {maxTokenAutoGroupsField}
-            <GroupNameSelect
-              options={autoGroupCandidates}
-              value={null}
-              placeholder={t('Add group')}
-              onValueChange={handleAutoGroupAdd}
-            />
+            <div className='flex flex-wrap items-center justify-between gap-2'>
+              <GroupNameSelect
+                options={autoGroupCandidates}
+                value={null}
+                placeholder={t('Add group')}
+                onValueChange={handleAutoGroupAdd}
+              />
+              {autoGroupsList.length > 1 && (
+                <p className='text-muted-foreground text-xs'>
+                  {t('Drag or use the arrow keys to reorder')}
+                </p>
+              )}
+            </div>
             {autoGroupsList.length > 0 && (
-              <div className='space-y-2'>
-                {autoGroupsList.map((group, index) => (
-                  <div
-                    key={group}
-                    className='flex items-center gap-2 rounded-md border p-3'
-                  >
-                    <GripVertical className='text-muted-foreground h-4 w-4' />
-                    <span className='font-medium'>{group}</span>
-                    {!registryNames.includes(group) && <UnknownGroupBadge />}
-                    <div className='ml-auto flex gap-1'>
-                      <Button
-                        variant='ghost'
-                        size='sm'
-                        disabled={index === 0}
-                        onClick={() => handleAutoGroupMove(index, 'up')}
-                      >
-                        ↑
-                      </Button>
-                      <Button
-                        variant='ghost'
-                        size='sm'
-                        disabled={index === autoGroupsList.length - 1}
-                        onClick={() => handleAutoGroupMove(index, 'down')}
-                      >
-                        ↓
-                      </Button>
-                      <Button
-                        variant='ghost'
-                        size='sm'
-                        onClick={() => handleAutoGroupDelete(index)}
-                      >
-                        <Trash2 className='h-4 w-4' />
-                      </Button>
-                    </div>
-                  </div>
-                ))}
+              <div className='bg-muted/20 space-y-2 rounded-lg border p-3'>
+                <SortableChipList
+                  chain
+                  aria-label={t('Auto assignment order')}
+                  items={autoGroupsList}
+                  onReorder={handleAutoGroupsChange}
+                  onRemove={(group) =>
+                    handleAutoGroupsChange(
+                      autoGroupsList.filter((item) => item !== group)
+                    )
+                  }
+                  getWarning={(group) =>
+                    registryNames.includes(group)
+                      ? undefined
+                      : t('Not in pricing table')
+                  }
+                />
+                {unknownAutoGroups.length > 0 && (
+                  <p className='text-destructive text-xs'>
+                    {t('Not in pricing table: {{names}}', {
+                      names: unknownAutoGroups.join(', '),
+                    })}
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -943,32 +974,36 @@ type GroupCategoryCardProps = {
   value: string
   /** Category name -> Lobe icon key JSON. */
   iconsValue: string
+  /** JSON array of the categorized groups in display order. */
+  orderValue: string
   onChange: (field: string, value: string) => void
 }
+
+const categoryRowClassName =
+  'data-[dragging]:opacity-50 data-[drop=after]:*:shadow-[inset_0_-2px_0_0_var(--primary)] data-[drop=before]:*:shadow-[inset_0_2px_0_0_var(--primary)]'
 
 function GroupCategoryCard(props: GroupCategoryCardProps) {
   const { t } = useTranslation()
   const [rows, setRows] = useState<GroupCategoryRow[]>(() =>
-    buildGroupCategoryRows(props.value, props.iconsValue)
+    buildGroupCategoryRows(props.value, props.iconsValue, props.orderValue)
   )
 
   // Keep local rows (including unnamed or empty categories that are not
   // serialized) unless the incoming value really differs, e.g. after a JSON
   // edit or a reset.
   useEffect(() => {
-    const incomingSignature = groupCategorySignature(
-      parseGroupCategories(props.value),
-      parseGroupCategories(props.iconsValue)
+    const incomingRows = buildGroupCategoryRows(
+      props.value,
+      props.iconsValue,
+      props.orderValue
     )
-    setRows((currentRows) => {
-      const currentSignature = groupCategorySignature(
-        serializeGroupCategoryRows(currentRows),
-        serializeGroupCategoryIcons(currentRows)
-      )
-      if (currentSignature === incomingSignature) return currentRows
-      return buildGroupCategoryRows(props.value, props.iconsValue)
-    })
-  }, [props.value, props.iconsValue])
+    const incomingSignature = groupCategorySignature(incomingRows)
+    setRows((currentRows) =>
+      groupCategorySignature(currentRows) === incomingSignature
+        ? currentRows
+        : incomingRows
+    )
+  }, [props.value, props.iconsValue, props.orderValue])
 
   const emitRows = (nextRows: GroupCategoryRow[]) => {
     setRows(nextRows)
@@ -979,6 +1014,10 @@ function GroupCategoryCard(props: GroupCategoryCardProps) {
     props.onChange(
       'ModelSquareGroupCategoryIcons',
       JSON.stringify(serializeGroupCategoryIcons(nextRows), null, 2)
+    )
+    props.onChange(
+      'ModelSquareGroupCategoryOrder',
+      JSON.stringify(serializeGroupCategoryOrder(nextRows), null, 2)
     )
   }
 
@@ -996,6 +1035,15 @@ function GroupCategoryCard(props: GroupCategoryCardProps) {
       { _id: createGroupCategoryId(), name: '', icon: '', groups: [] },
     ])
   }
+
+  const rowById = new Map(rows.map((row) => [row._id, row]))
+  const rowReorder = useDragReorder({
+    items: rows.map((row) => row._id),
+    axis: 'vertical',
+    followPointer: false,
+    onReorder: (ids) => emitRows(ids.flatMap((id) => rowById.get(id) ?? [])),
+    getLabel: (id) => rowById.get(id)?.name.trim() || t('Category name'),
+  })
 
   const knownGroups = new Set(props.groups)
   const categoryIdByGroup = new Map<string, string>()
@@ -1019,7 +1067,7 @@ function GroupCategoryCard(props: GroupCategoryCardProps) {
             <CardTitle>{t('Model plaza categories')}</CardTitle>
             <CardDescription>
               {t(
-                'The model plaza group filter lists uncategorized groups first, then each category under its own heading. A group belongs to at most one category; categories without groups are not saved.'
+                'The model plaza group filter lists uncategorized groups first, then each category under its own heading in the order below. A group belongs to at most one category; categories without groups are not saved.'
               )}
             </CardDescription>
           </div>
@@ -1033,11 +1081,34 @@ function GroupCategoryCard(props: GroupCategoryCardProps) {
         <StaticDataTable
           data={rows}
           getRowKey={(row) => row._id}
+          getRowProps={(row) => rowReorder.getItemProps(row._id)}
+          getRowClassName={() => categoryRowClassName}
           emptyClassName='text-muted-foreground h-20 text-sm'
           emptyContent={t(
             'No categories yet. All groups appear uncategorized in the model plaza.'
           )}
           columns={[
+            {
+              id: 'order',
+              header: <span className='sr-only'>{t('Reorder')}</span>,
+              className: 'w-10',
+              cellClassName: 'align-top',
+              cell: (row) => (
+                <Button
+                  type='button'
+                  variant='ghost'
+                  size='icon-sm'
+                  className='text-muted-foreground cursor-grab touch-none active:cursor-grabbing'
+                  aria-label={t('Drag {{group}} to reorder', {
+                    group: row.name.trim() || t('Category name'),
+                  })}
+                  title={t('Drag or use the arrow keys to reorder')}
+                  {...rowReorder.getHandleProps(row._id)}
+                >
+                  <GripVertical className='h-4 w-4' aria-hidden='true' />
+                </Button>
+              ),
+            },
             {
               id: 'name',
               header: t('Category name'),
@@ -1084,6 +1155,7 @@ function GroupCategoryCard(props: GroupCategoryCardProps) {
               cell: (row) => (
                 <LobeIconField
                   compact
+                  allowReactIcons
                   aria-label={t('Category icon')}
                   value={row.icon}
                   onChange={(icon) => updateRow(row._id, { icon })}
@@ -1099,28 +1171,41 @@ function GroupCategoryCard(props: GroupCategoryCardProps) {
                 const missingGroups = row.groups.filter(
                   (group) => !knownGroups.has(group)
                 )
-                const options = [
-                  ...props.groups
-                    .filter(
-                      (group) =>
-                        (categoryIdByGroup.get(group) ?? row._id) === row._id
-                    )
-                    .map((group) => ({ value: group, label: group })),
-                  ...missingGroups.map((group) => ({
-                    value: group,
-                    label: group,
-                    icon: <AlertTriangle className='text-destructive size-3' />,
-                  })),
-                ]
+                const candidates = props.groups.filter(
+                  (group) =>
+                    !row.groups.includes(group) &&
+                    (categoryIdByGroup.get(group) ?? row._id) === row._id
+                )
                 return (
                   <div className='space-y-1.5'>
-                    <MultiSelect
-                      options={options}
-                      selected={row.groups}
-                      onChange={(groups) => updateRow(row._id, { groups })}
-                      placeholder={t('Select groups')}
-                      emptyText={t('No groups available')}
-                    />
+                    <div className='flex flex-wrap items-center gap-1.5'>
+                      <SortableChipList
+                        aria-label={t('Groups')}
+                        items={row.groups}
+                        onReorder={(groups) => updateRow(row._id, { groups })}
+                        onRemove={(group) =>
+                          updateRow(row._id, {
+                            groups: row.groups.filter((item) => item !== group),
+                          })
+                        }
+                        getWarning={(group) =>
+                          knownGroups.has(group)
+                            ? undefined
+                            : t('Not in pricing table')
+                        }
+                      />
+                      <GroupNameSelect
+                        className='w-40'
+                        options={candidates}
+                        value={null}
+                        placeholder={t('Add group')}
+                        onValueChange={(group) =>
+                          updateRow(row._id, {
+                            groups: [...row.groups, group],
+                          })
+                        }
+                      />
+                    </div>
                     {missingGroups.length > 0 && (
                       <p className='text-destructive text-xs'>
                         {t('Not in pricing table: {{names}}', {
@@ -1152,6 +1237,9 @@ function GroupCategoryCard(props: GroupCategoryCardProps) {
             },
           ]}
         />
+        <span role='status' aria-live='polite' className='sr-only'>
+          {rowReorder.announcement}
+        </span>
       </CardContent>
     </Card>
   )
