@@ -74,6 +74,7 @@ function ChannelCardComponent({
   const balanceCell = renderCell('balance')
   const responseCell = renderCell('response_time')
   const testCell = renderCell('test_time')
+  const concurrencyCell = renderCell('in_flight')
 
   const labelClass = 'text-muted-foreground text-[11px] font-medium select-none'
 
@@ -107,7 +108,8 @@ function ChannelCardComponent({
         </div>
 
         {/* Both rows share their columns: identity/balance on the left,
-          priority/response and weight/last tested on the right. */}
+          priority/response and weight/last tested on the right, with the
+          requests in progress below the balance. */}
         <StatusBadgeTypeContext.Provider value='text'>
           <div className='grid grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-3'>
             <div className='min-w-0 overflow-hidden text-sm'>
@@ -150,6 +152,14 @@ function ChannelCardComponent({
                 <dt className={labelClass}>{t('Last Tested')}</dt>
                 <dd className='min-w-0 text-sm [&_[data-slot=status-badge]]:!ml-0'>
                   {testCell ?? <span className='text-muted-foreground'>-</span>}
+                </dd>
+              </div>
+              <div className='row-span-2 grid min-w-0 grid-rows-subgrid'>
+                <dt className={labelClass}>{t('Concurrency')}</dt>
+                <dd className='min-w-0 text-sm'>
+                  {concurrencyCell ?? (
+                    <span className='text-muted-foreground'>-</span>
+                  )}
                 </dd>
               </div>
             </dl>

@@ -93,6 +93,8 @@ export const channelSchema = z.object({
   balance: z.number().default(0), // in USD
   balance_updated_time: z.number(),
   balance_detail: channelBalanceDetailSchema.nullish(),
+  /** Requests in progress on the channel, on every node; list responses only. */
+  in_flight: z.number().optional(),
   models: z.string().default(''),
   group: z.string().default('default'),
   used_quota: z.number().default(0),

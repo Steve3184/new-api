@@ -8514,6 +8514,7 @@
     "The API keys page can write these files for you, with your key and model filled in.": "API キーのページでは、キーとモデルを入力済みの状態でこれらのファイルを生成できます。",
     "Routing, retries, and metering apply to every request automatically.": "ルーティング、リトライ、計量はすべてのリクエストに自動で適用されます。",
     "RPM (last 60s)": "RPM（直近60秒）",
+    "Concurrency": "同時実行数",
     "RPM entitlement group": "RPM 特典グループ",
     "RPM entitlement groups": "RPM 特典グループ",
     "RPM override": "RPM 上書き",

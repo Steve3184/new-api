@@ -32,6 +32,10 @@ type ModelRequest struct {
 
 func Distribute() func(c *gin.Context) {
 	return func(c *gin.Context) {
+		// API key routes are already tracked by TokenAuth; this covers the
+		// playground, which signs in with a user session.
+		endInFlight := service.TrackInFlight(c, 0)
+		defer endInFlight()
 		var channel *model.Channel
 		selectedModel := ""
 		defer func() {
@@ -740,6 +744,7 @@ func SetupContextForSelectedChannel(c *gin.Context, channel *model.Channel, mode
 		}
 	}
 	common.SetContextKey(c, constant.ContextKeyChannelId, channel.Id)
+	service.HoldInFlightChannel(c, channel.Id)
 	common.SetContextKey(c, constant.ContextKeyChannelName, channel.Name)
 	common.SetContextKey(c, constant.ContextKeyChannelType, channel.Type)
 	common.SetContextKey(c, constant.ContextKeyChannelCreateTime, channel.CreatedTime)

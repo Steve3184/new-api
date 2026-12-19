@@ -8514,6 +8514,7 @@
     "The API keys page can write these files for you, with your key and model filled in.": "Страница API-ключей может создать эти файлы за вас, подставив ваш ключ и модель.",
     "Routing, retries, and metering apply to every request automatically.": "Маршрутизация, повторы и учёт автоматически применяются к каждому запросу.",
     "RPM (last 60s)": "RPM (последние 60 с)",
+    "Concurrency": "Параллельные запросы",
     "RPM entitlement group": "Группа с RPM-привилегией",
     "RPM entitlement groups": "Группы RPM",
     "RPM override": "Переопределение RPM",

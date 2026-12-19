@@ -27,7 +27,9 @@ import { useMediaQuery } from '@/hooks'
 import { toIntlLocale } from '@/i18n/languages'
 import { getUserGroups } from '@/lib/api'
 import { getCurrencyDisplay } from '@/lib/currency'
+import { formatNumber } from '@/lib/format'
 import { requireServerSuccess } from '@/lib/server-error-message'
+import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { API_KEY_STATUSES } from '../constants'
@@ -165,6 +167,26 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
           </span>
         ),
         size: 120,
+        meta: { mobileHidden: true },
+      },
+      {
+        id: 'in_flight',
+        accessorKey: 'in_flight',
+        header: t('Concurrency'),
+        cell: ({ row }) => {
+          const inFlight = row.original.in_flight ?? 0
+          return (
+            <span
+              className={cn(
+                'font-medium tabular-nums',
+                inFlight === 0 && 'text-muted-foreground'
+              )}
+            >
+              {formatNumber(inFlight, locale)}
+            </span>
+          )
+        },
+        size: 110,
         meta: { mobileHidden: true },
       },
       {

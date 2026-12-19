@@ -664,6 +664,8 @@ func TokenAuth() func(c *gin.Context) {
 		if err != nil {
 			return
 		}
+		endInFlight := service.TrackInFlight(c, token.Id)
+		defer endInFlight()
 		c.Next()
 	}
 }

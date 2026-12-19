@@ -669,6 +669,7 @@ export function aggregateChannelsByTag(
         status: undefined as unknown as number,
         group: '',
         used_quota: 0,
+        in_flight: 0,
         response_time: 0,
         priority: -1 as unknown as number | null,
         weight: -1 as unknown as number | null,
@@ -694,6 +695,9 @@ export function aggregateChannelsByTag(
 
     // Aggregate used_quota (sum)
     tagRow.used_quota += channel.used_quota
+
+    // Aggregate requests in progress (sum)
+    tagRow.in_flight = (tagRow.in_flight ?? 0) + (channel.in_flight ?? 0)
 
     // Aggregate response_time (average)
     tagRow.response_time =

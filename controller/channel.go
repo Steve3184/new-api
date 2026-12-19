@@ -89,6 +89,15 @@ func channelIDsFromChannels(channels []*model.Channel) []int {
 	return ids
 }
 
+// setChannelInFlight sets the requests in progress on each listed channel.
+func setChannelInFlight(channels []*model.Channel) {
+	counts := service.ChannelInFlightCounts(channelIDsFromChannels(channels))
+	for _, channel := range channels {
+		count := counts[channel.Id]
+		channel.InFlight = &count
+	}
+}
+
 func closeActiveChannelWebSockets(channelIDs []int) {
 	service.CloseActiveWebSocketsForChannels(channelIDs, service.ChannelDisabledCloseReason)
 }
@@ -296,6 +305,7 @@ func GetAllChannels(c *gin.Context) {
 	for _, datum := range channelData {
 		clearChannelInfo(datum)
 	}
+	setChannelInFlight(channelData)
 
 	countQuery := buildChannelListQuery(groupFilter, statusFilter, -1)
 	var results []struct {
@@ -491,6 +501,7 @@ func SearchChannels(c *gin.Context) {
 	for _, datum := range pagedData {
 		clearChannelInfo(datum)
 	}
+	setChannelInFlight(pagedData)
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,

@@ -62,6 +62,7 @@ type tokenResponse struct {
 	AutoRoutes map[string][]string `json:"auto_routes,omitempty"`
 	TotalQuota int                 `json:"total_quota"`
 	RPM        int                 `json:"rpm"`
+	InFlight   int                 `json:"in_flight"`
 }
 
 const maxTokenRPMIDs = 100
@@ -76,7 +77,7 @@ func maxTokenQuota() int {
 	return quota
 }
 
-func buildMaskedTokenResponseWithStats(token *model.Token, rpm int) *tokenResponse {
+func buildMaskedTokenResponseWithStats(token *model.Token, rpm int, inFlight int) *tokenResponse {
 	if token == nil {
 		return nil
 	}
@@ -103,18 +104,19 @@ func buildMaskedTokenResponseWithStats(token *model.Token, rpm int) *tokenRespon
 	}
 	// Virtual model routes are deliberately omitted from list and detail
 	// responses. They are loaded through the token-scoped endpoint only when
-	// the editor is opened, while RPM remains a one-time list snapshot.
-	return &tokenResponse{Token: &maskedToken, AutoGroups: autoGroups, TotalQuota: totalQuota, RPM: rpm}
+	// the editor is opened, while RPM and in-flight requests remain one-time
+	// list snapshots.
+	return &tokenResponse{Token: &maskedToken, AutoGroups: autoGroups, TotalQuota: totalQuota, RPM: rpm, InFlight: inFlight}
 }
 
 func buildMaskedTokenResponse(token *model.Token) *tokenResponse {
-	return buildMaskedTokenResponseWithStats(token, 0)
+	return buildMaskedTokenResponseWithStats(token, 0, 0)
 }
 
-func buildMaskedTokenResponses(tokens []*model.Token, rpms map[int]int) []*tokenResponse {
+func buildMaskedTokenResponses(tokens []*model.Token, rpms map[int]int, inFlight map[int]int) []*tokenResponse {
 	maskedTokens := make([]*tokenResponse, 0, len(tokens))
 	for _, token := range tokens {
-		maskedTokens = append(maskedTokens, buildMaskedTokenResponseWithStats(token, rpms[token.Id]))
+		maskedTokens = append(maskedTokens, buildMaskedTokenResponseWithStats(token, rpms[token.Id], inFlight[token.Id]))
 	}
 	return maskedTokens
 }
@@ -238,7 +240,7 @@ func GetAllTokens(c *gin.Context) {
 		common.SysLog("failed to load token RPM: " + rpmErr.Error())
 	}
 	pageInfo.SetTotal(int(total))
-	pageInfo.SetItems(buildMaskedTokenResponses(tokens, rpms))
+	pageInfo.SetItems(buildMaskedTokenResponses(tokens, rpms, service.TokenInFlightCounts(tokenIDs)))
 	common.ApiSuccess(c, pageInfo)
 }
 
@@ -265,7 +267,7 @@ func SearchTokens(c *gin.Context) {
 		common.SysLog("failed to load token RPM: " + rpmErr.Error())
 	}
 	pageInfo.SetTotal(int(total))
-	pageInfo.SetItems(buildMaskedTokenResponses(tokens, rpms))
+	pageInfo.SetItems(buildMaskedTokenResponses(tokens, rpms, service.TokenInFlightCounts(tokenIDs)))
 	common.ApiSuccess(c, pageInfo)
 }
 

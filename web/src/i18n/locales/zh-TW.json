@@ -8514,6 +8514,7 @@
     "The API keys page can write these files for you, with your key and model filled in.": "API 金鑰頁面可以替你產生這些檔案，並填好你的金鑰和模型。",
     "Routing, retries, and metering apply to every request automatically.": "路由、重試與計量自動作用於每一次請求。",
     "RPM (last 60s)": "RPM（最近 60 秒）",
+    "Concurrency": "並行",
     "RPM entitlement group": "RPM 權益群組",
     "RPM entitlement groups": "RPM 權益群組",
     "RPM override": "RPM 覆寫值",

@@ -38,6 +38,8 @@ export const apiKeySchema = z.object({
   auto_routes: z.record(z.string(), z.array(z.string())).nullish(),
   total_quota: z.number().optional(),
   rpm: z.number().optional(),
+  /** Requests in progress with the key, on every node. */
+  in_flight: z.number().optional(),
   cross_group_retry: z
     .preprocess((v) => {
       if (v === 1) return true

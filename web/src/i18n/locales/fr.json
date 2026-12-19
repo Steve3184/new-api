@@ -8514,6 +8514,7 @@
     "The API keys page can write these files for you, with your key and model filled in.": "La page des clés API peut écrire ces fichiers pour vous, avec votre clé et votre modèle déjà renseignés.",
     "Routing, retries, and metering apply to every request automatically.": "Routage, nouvelles tentatives et mesure s'appliquent automatiquement à chaque requête.",
     "RPM (last 60s)": "RPM (60 dernières s)",
+    "Concurrency": "Requêtes simultanées",
     "RPM entitlement group": "Groupe éligible au RPM",
     "RPM entitlement groups": "Groupes RPM",
     "RPM override": "Remplacement RPM",

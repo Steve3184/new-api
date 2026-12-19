@@ -52,13 +52,13 @@ import {
   formatQuotaWithCurrency,
   getCurrencyLabel,
 } from '@/lib/currency'
-import { formatTimestampToDate } from '@/lib/format'
+import { formatNumber, formatTimestampToDate } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 import {
   createServerError,
   translateServerText,
 } from '@/lib/server-error-message'
-import { truncateText } from '@/lib/utils'
+import { cn, truncateText } from '@/lib/utils'
 
 import { getCodexUsage, updateChannelBalance } from '../api'
 import {
@@ -1259,6 +1259,28 @@ export function useChannelsColumns(
         header: t('Used / Remaining'),
         cell: ({ row }) => <BalanceCell channel={row.original} />,
         size: 180,
+      },
+
+      // Concurrency column (requests in progress, read-only)
+      {
+        accessorKey: 'in_flight',
+        header: t('Concurrency'),
+        meta: { mobileHidden: true },
+        cell: ({ row }) => {
+          const inFlight = row.original.in_flight ?? 0
+          return (
+            <span
+              className={cn(
+                'font-medium tabular-nums',
+                inFlight === 0 && 'text-muted-foreground'
+              )}
+            >
+              {formatNumber(inFlight, locale)}
+            </span>
+          )
+        },
+        size: 100,
+        enableSorting: false,
       },
 
       // Response Time column

@@ -8514,6 +8514,7 @@
     "The API keys page can write these files for you, with your key and model filled in.": "Trang khóa API có thể ghi các tệp này cho bạn, với khóa và mô hình đã được điền sẵn.",
     "Routing, retries, and metering apply to every request automatically.": "Định tuyến, thử lại và đo lường tự động áp dụng cho mọi yêu cầu.",
     "RPM (last 60s)": "RPM (60 giây gần nhất)",
+    "Concurrency": "Yêu cầu đồng thời",
     "RPM entitlement group": "Nhóm quyền lợi RPM",
     "RPM entitlement groups": "Nhóm quyền lợi RPM",
     "RPM override": "Ghi đè RPM",

@@ -372,6 +372,14 @@ it('combines creation and last use while keeping expiry, models and IP restricti
   expect(quotaTrigger.closest('td')).not.toHaveClass('pr-8')
 })
 
+it('shows the requests in progress of the key in the Concurrency column', async () => {
+  await renderKeysPage(1, { in_flight: 1234 })
+  const header = screen.getByRole('columnheader', { name: 'Concurrency' })
+  const column = screen.getAllByRole('columnheader').indexOf(header)
+  const cells = within(screen.getAllByRole('row')[1]).getAllByRole('cell')
+  expect(cells[column]).toHaveTextContent('1,234')
+})
+
 it('restores dates hidden by the old default and preserves unrelated column preferences', async () => {
   localStorage.setItem(
     'api-keys:column-visibility',
