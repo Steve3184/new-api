@@ -896,4 +896,11 @@ export const STATIC_I18N_KEYS = [
   'Open Cursor Settings, then Models, then API Keys, and add each model by its ID. The custom address applies to Chat and Agent; Tab keeps using Cursor models.',
   'Open the extension settings and choose OpenAI Compatible as the API provider.',
   'Open Settings, then Providers, and add a custom provider.',
+  // Group access threshold condition types and editor issues.
+  'OAuth',
+  'GitHub account age',
+  'Minimum balance',
+  'User spend',
+  'Enter a group name.',
+  'Enter at least one OAuth provider.',
 ] as const

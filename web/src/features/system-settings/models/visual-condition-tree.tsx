@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { FolderPlus, Plus, Ungroup, Trash2 } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { DataTableRowActionMenu } from '@/components/data-table'
@@ -143,6 +144,122 @@ type ConditionProps = {
   implicitRange?: boolean
 }
 
+/** The All/Any switch of a condition group. */
+export function ConditionKindSelect(props: {
+  value: 'all' | 'any'
+  onChange: (kind: 'all' | 'any') => void
+}) {
+  const { t } = useTranslation()
+  return (
+    <Select
+      items={[
+        { value: 'all', label: t('All conditions') },
+        { value: 'any', label: t('Any condition') },
+      ]}
+      value={props.value}
+      onValueChange={(kind) => kind && props.onChange(kind)}
+    >
+      <SelectTrigger
+        aria-label={t('Condition group')}
+        size='sm'
+        className='bg-background w-36'
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent alignItemWithTrigger={false}>
+        <SelectItem value='all'>{t('All conditions')}</SelectItem>
+        <SelectItem value='any'>{t('Any condition')}</SelectItem>
+      </SelectContent>
+    </Select>
+  )
+}
+
+/** The Add menu of a condition group: a new condition or a nested group. */
+export function ConditionAddMenu(props: {
+  path: string
+  onAdd: (group: boolean) => void
+}) {
+  const { t } = useTranslation()
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            type='button'
+            variant='ghost'
+            size='sm'
+            aria-label={t('Add to group {{path}}', { path: props.path })}
+          />
+        }
+      >
+        <Plus aria-hidden='true' className='size-3.5' />
+        {t('Add')}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align='end' className='w-48'>
+        <DropdownMenuItem onClick={() => props.onAdd(false)}>
+          <Plus aria-hidden='true' />
+          {t('Add condition')}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => props.onAdd(true)}>
+          <FolderPlus aria-hidden='true' />
+          {t('Add condition group')}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/** One leaf of a condition tree: its fields, then its actions at the end of the row. */
+export function ConditionRowFrame(props: {
+  path: string
+  actions: ReactNode
+  children: ReactNode
+}) {
+  const { t } = useTranslation()
+  return (
+    <div
+      role='group'
+      aria-label={t('Condition {{path}}', { path: props.path })}
+      className='billing-condition-row flex flex-wrap items-center gap-2'
+    >
+      {props.children}
+      <div className='ml-auto flex shrink-0 items-center gap-1 self-start'>
+        {props.actions}
+      </div>
+    </div>
+  )
+}
+
+/** A color-coded condition group whose children are drawn as a connected tree. */
+export function ConditionGroupFrame(props: {
+  kind: VisualCondition['kind']
+  path: string
+  combinator: ReactNode
+  actions: ReactNode
+  children: ReactNode
+}) {
+  const { t } = useTranslation()
+  return (
+    <section
+      role='group'
+      aria-label={t('Condition group {{path}}', { path: props.path })}
+      data-condition-kind={props.kind}
+      className='billing-condition-group min-w-0'
+    >
+      <div className='billing-condition-header flex flex-wrap items-center gap-2 px-3 py-2'>
+        {props.combinator}
+        <span className='billing-condition-label text-xs font-medium'>
+          {t('Group {{path}}', { path: props.path })}
+        </span>
+        <div className='ml-auto flex shrink-0 items-center gap-1 self-start'>
+          {props.actions}
+        </div>
+      </div>
+      {props.children}
+    </section>
+  )
+}
+
 function ConditionActions(props: ConditionProps & { group: boolean }) {
   const { t } = useTranslation()
   const node = props.node
@@ -158,33 +275,9 @@ function ConditionActions(props: ConditionProps & { group: boolean }) {
     )
   }
   return (
-    <div className='ml-auto flex shrink-0 items-center gap-1 self-start'>
+    <>
       {props.group && node.kind !== 'not' && (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                type='button'
-                variant='ghost'
-                size='sm'
-                aria-label={t('Add to group {{path}}', { path: props.path })}
-              />
-            }
-          >
-            <Plus aria-hidden='true' className='size-3.5' />
-            {t('Add')}
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align='end' className='w-48'>
-            <DropdownMenuItem onClick={() => addCondition(false)}>
-              <Plus aria-hidden='true' />
-              {t('Add condition')}
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => addCondition(true)}>
-              <FolderPlus aria-hidden='true' />
-              {t('Add condition group')}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <ConditionAddMenu path={props.path} onAdd={addCondition} />
       )}
       <DataTableRowActionMenu
         ariaLabel={t('Condition actions {{path}}', { path: props.path })}
@@ -239,7 +332,7 @@ function ConditionActions(props: ConditionProps & { group: boolean }) {
           </>
         )}
       </DataTableRowActionMenu>
-    </div>
+    </>
   )
 }
 
@@ -367,55 +460,32 @@ export function VisualConditionTree(props: ConditionProps) {
   const group = node.kind !== 'comparison' && !props.implicitRange
   if (!group) {
     return (
-      <div
-        role='group'
-        aria-label={t('Condition {{path}}', { path: props.path })}
-        className='billing-condition-row flex flex-wrap items-center gap-2'
+      <ConditionRowFrame
+        path={props.path}
+        actions={<ConditionActions {...props} group={false} />}
       >
         <ConditionFields {...props} />
-        <ConditionActions {...props} group={false} />
-      </div>
+      </ConditionRowFrame>
     )
   }
   return (
-    <section
-      role='group'
-      aria-label={t('Condition group {{path}}', { path: props.path })}
-      data-condition-kind={node.kind}
-      className='billing-condition-group min-w-0'
-    >
-      <div className='billing-condition-header flex flex-wrap items-center gap-2 px-3 py-2'>
-        {node.kind === 'not' ? (
+    <ConditionGroupFrame
+      kind={node.kind}
+      path={props.path}
+      combinator={
+        node.kind === 'not' ? (
           <Badge className='billing-condition-label' variant='outline'>
             {t('Negated group')}
           </Badge>
         ) : (
-          <Select
-            items={[
-              { value: 'all', label: t('All conditions') },
-              { value: 'any', label: t('Any condition') },
-            ]}
+          <ConditionKindSelect
             value={node.kind}
-            onValueChange={(kind) => kind && props.onChange({ ...node, kind })}
-          >
-            <SelectTrigger
-              aria-label={t('Condition group')}
-              size='sm'
-              className='bg-background w-36'
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent alignItemWithTrigger={false}>
-              <SelectItem value='all'>{t('All conditions')}</SelectItem>
-              <SelectItem value='any'>{t('Any condition')}</SelectItem>
-            </SelectContent>
-          </Select>
-        )}
-        <span className='billing-condition-label text-xs font-medium'>
-          {t('Group {{path}}', { path: props.path })}
-        </span>
-        <ConditionActions {...props} group />
-      </div>
+            onChange={(kind) => props.onChange({ ...node, kind })}
+          />
+        )
+      }
+      actions={<ConditionActions {...props} group />}
+    >
       {range ? (
         <div className='billing-condition-range'>
           <div className='billing-condition-row flex flex-wrap items-center gap-2'>
@@ -483,6 +553,6 @@ export function VisualConditionTree(props: ConditionProps) {
             {t(issue.message)}
           </p>
         ))}
-    </section>
+    </ConditionGroupFrame>
   )
 }

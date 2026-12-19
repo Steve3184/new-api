@@ -87,6 +87,7 @@ import { cn } from '@/lib/utils'
 import { usePricingPreferencesStore } from '@/stores/pricing-preferences-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
+import { EditorPreviewPanel } from './editor-preview-panel'
 import {
   EMPTY_LANE_ENABLED,
   EMPTY_LANE_PRICES,
@@ -1076,49 +1077,47 @@ export const ModelPricingEditorPanel = forwardRef<
                 </TaskPluginPricingEditor>
               </FieldGroup>
 
-              <aside
-                aria-label={t('Preview')}
-                className='bg-muted/20 min-w-0 rounded-lg border @min-[960px]/pricing-editor:sticky @min-[960px]/pricing-editor:top-0'
-              >
-                <div className='border-b px-3 py-2'>
-                  <div className='text-sm font-medium'>
+              <EditorPreviewPanel
+                label={t('Preview')}
+                title={
+                  <>
                     {!usesTaskPricing && pluginVariants?.length ? (
                       <>{t('Default price')} · </>
                     ) : null}
                     {t('Preview')}
-                  </div>
-                </div>
-                <div className='divide-y'>
-                  {pricingMode === 'per-token' && !effectivePreview && (
-                    <p
-                      className='text-muted-foreground px-3 py-2 text-xs'
-                      role='status'
-                    >
-                      {pricePreview.isError
-                        ? t('Failed to load model pricing')
-                        : t('Loading...')}
-                    </p>
-                  )}
-                  {(pricingMode !== 'per-token' || effectivePreview) &&
-                    previewRows.map((row) => (
-                      <div key={row.key} className='grid gap-1 px-3 py-2.5'>
-                        <span className='text-muted-foreground text-xs'>
-                          {row.label}
-                        </span>
-                        <span
-                          className={cn(
-                            'min-w-0 text-sm',
-                            row.multiline
-                              ? 'font-mono text-xs leading-5 break-words whitespace-pre-wrap'
-                              : 'truncate'
-                          )}
-                        >
-                          {row.value}
-                        </span>
-                      </div>
-                    ))}
-                </div>
-              </aside>
+                  </>
+                }
+                className='@min-[960px]/pricing-editor:sticky @min-[960px]/pricing-editor:top-0'
+              >
+                {pricingMode === 'per-token' && !effectivePreview && (
+                  <p
+                    className='text-muted-foreground px-3 py-2 text-xs'
+                    role='status'
+                  >
+                    {pricePreview.isError
+                      ? t('Failed to load model pricing')
+                      : t('Loading...')}
+                  </p>
+                )}
+                {(pricingMode !== 'per-token' || effectivePreview) &&
+                  previewRows.map((row) => (
+                    <div key={row.key} className='grid gap-1 px-3 py-2.5'>
+                      <span className='text-muted-foreground text-xs'>
+                        {row.label}
+                      </span>
+                      <span
+                        className={cn(
+                          'min-w-0 text-sm',
+                          row.multiline
+                            ? 'font-mono text-xs leading-5 break-words whitespace-pre-wrap'
+                            : 'truncate'
+                        )}
+                      >
+                        {row.value}
+                      </span>
+                    </div>
+                  ))}
+              </EditorPreviewPanel>
             </div>
           </div>
           {showActions && (
