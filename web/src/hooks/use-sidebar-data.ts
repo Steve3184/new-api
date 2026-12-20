@@ -172,7 +172,7 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             icon: Users,
           },
           {
-            title: t('Redemption Codes'),
+            title: t('Redemption & Promo Codes'),
             url: '/redemption-codes',
             icon: Ticket,
           },

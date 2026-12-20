@@ -33,6 +33,14 @@ const redemptionsSearchSchema = z.object({
     .array(z.enum(['admin', 'user']))
     .optional()
     .catch([]),
+  tab: z.enum(['redemption', 'promo']).optional().catch(undefined),
+  promo_page: z.number().optional().catch(1),
+  promo_page_size: z.number().optional().catch(20),
+  promo_filter: z.string().optional().catch(''),
+  promo_status: z
+    .array(z.enum(['1', '2']))
+    .optional()
+    .catch([]),
 })
 
 export const Route = createFileRoute('/_authenticated/redemption-codes/')({

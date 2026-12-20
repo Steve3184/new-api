@@ -613,6 +613,10 @@ const AUDIT_TEMPLATES: Record<string, string> = {
   'redemption.update': 'Updated a redemption code',
   'redemption.delete': 'Deleted a redemption code',
   'redemption.delete_invalid': 'Deleted invalid redemption codes',
+  // Promo codes
+  'promo.create': 'Created promo code {{code}}',
+  'promo.update': 'Updated promo code {{code}}',
+  'promo.delete': 'Deleted promo code {{code}}',
   // Prefill groups
   'prefill_group.create': 'Created a prefill group',
   'prefill_group.update': 'Updated a prefill group',
