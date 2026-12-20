@@ -32,10 +32,12 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatLocalCurrencyAmount } from '@/lib/currency'
+import { formatQuota } from '@/lib/format'
 
 import { DEFAULT_DISCOUNT_RATE } from '../../constants'
 import { formatCurrency, getPaymentIcon } from '../../lib'
-import type { PaymentMethod } from '../../types'
+import { formatPromoTerms, isPromoEffective } from '../../lib/promo'
+import type { PaymentMethod, PromoQuote } from '../../types'
 
 interface PaymentConfirmDialogProps {
   open: boolean
@@ -50,6 +52,8 @@ interface PaymentConfirmDialogProps {
   usdExchangeRate?: number
   amountLabel?: ReactNode
   amountDisplay?: ReactNode
+  /** The server's quote of the applied promo code for this method. */
+  promoQuote?: PromoQuote | null
 }
 
 export function PaymentConfirmDialog({
@@ -57,7 +61,7 @@ export function PaymentConfirmDialog({
   onOpenChange,
   onConfirm,
   topupAmount,
-  paymentAmount,
+  paymentAmount: quotedAmount,
   paymentMethod,
   calculating,
   processing,
@@ -65,8 +69,13 @@ export function PaymentConfirmDialog({
   usdExchangeRate = 1,
   amountLabel,
   amountDisplay,
+  promoQuote,
 }: PaymentConfirmDialogProps) {
   const { t } = useTranslation()
+  const promo = isPromoEffective(promoQuote) ? promoQuote : null
+  const paymentAmount = promo?.payable_amount
+    ? Number(promo.payable_amount)
+    : quotedAmount
   const fixedFee = Number(paymentMethod?.fee) || 0
   const feeRate = Number(paymentMethod?.fee_rate) || 0
   const hasFee = fixedFee > 0 || feeRate > 0
@@ -74,7 +83,13 @@ export function PaymentConfirmDialog({
     ? (paymentAmount - fixedFee) / (1 + feeRate / 100)
     : paymentAmount
   const feeAmount = hasFee ? paymentAmount - baseBeforeFee : 0
-  const hasDiscount = discountRate > 0 && discountRate < 1 && baseBeforeFee > 0
+  // A promo code quote carries its own breakdown, so the tier discount is
+  // not worked back out of the price.
+  const hasDiscount =
+    !promo && discountRate > 0 && discountRate < 1 && baseBeforeFee > 0
+  const promoOriginal = promo ? Number(promo.original_amount) : 0
+  const promoSaving =
+    promo?.mode === 'discount' ? Math.max(0, promoOriginal - paymentAmount) : 0
   const originalBaseAmount = hasDiscount
     ? baseBeforeFee / discountRate
     : baseBeforeFee
@@ -126,9 +141,53 @@ export function PaymentConfirmDialog({
                     {formatCurrency(originalAmount)}
                   </span>
                 )}
+                {promoSaving > 0 && (
+                  <span className='text-muted-foreground text-sm line-through'>
+                    {formatCurrency(promoOriginal)}
+                  </span>
+                )}
               </div>
             )}
           </div>
+
+          {promo && !calculating && (
+            <div
+              className='bg-muted/50 space-y-1.5 rounded-lg p-3'
+              data-testid='promo-breakdown'
+            >
+              <div className='flex items-center justify-between gap-2 text-sm'>
+                <span className='text-muted-foreground'>{t('Promo code')}</span>
+                <span className='font-mono font-semibold'>{promo.code}</span>
+              </div>
+              <p className='text-muted-foreground text-right text-xs'>
+                {formatPromoTerms(promo, t)}
+              </p>
+              {promo.mode === 'discount' ? (
+                <div className='flex items-center justify-between text-sm'>
+                  <span className='text-muted-foreground'>
+                    {t('Promo discount')}
+                  </span>
+                  <span className='font-semibold text-green-600'>
+                    -{formatCurrency(promoSaving)}
+                  </span>
+                </div>
+              ) : (
+                <div className='flex items-center justify-between text-sm'>
+                  <span className='text-muted-foreground'>
+                    {t('Promo bonus')}
+                  </span>
+                  <span className='font-semibold text-green-600'>
+                    +{formatQuota(promo.estimated_bonus_quota)}
+                  </span>
+                </div>
+              )}
+              {promo.amount_discount_dropped && (
+                <p className='text-muted-foreground text-xs'>
+                  {t('The promo code replaces the amount discount')}
+                </p>
+              )}
+            </div>
+          )}
 
           {paymentMethod?.price_excludes_tax === 'true' && (
             <p className='text-muted-foreground -mt-2 text-right text-xs'>

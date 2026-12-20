@@ -67,6 +67,22 @@ export function formatTimestamp(ts: number): string {
   return dayjs(ts * 1000).format('YYYY-MM-DD HH:mm:ss')
 }
 
+/**
+ * The end of one more billing period of plan after `from` (Unix seconds), as
+ * a renewal extends a subscription. The server computes the real end time.
+ */
+export function addPlanDuration(
+  from: number,
+  plan: Partial<SubscriptionPlan>
+): number {
+  const unit = plan?.duration_unit || 'month'
+  if (unit === 'custom') return from + Number(plan?.custom_seconds || 0)
+  const value = Number(plan?.duration_value || 1)
+  return dayjs(from * 1000)
+    .add(value, unit)
+    .unix()
+}
+
 /** Billing period suffix shown after a price, such as "/ month". */
 export function formatBillingPeriod(
   plan: Partial<SubscriptionPlan>,

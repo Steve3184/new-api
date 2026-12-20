@@ -154,33 +154,44 @@ export interface PaymentProcessors {
   regular: (
     topupAmount: number,
     paymentType: string,
-    epayGateway?: string
+    epayGateway?: string,
+    promoCode?: string
   ) => Promise<boolean>
-  waffo: (topupAmount: number, payMethodIndex: number) => Promise<boolean>
-  waffoPancake: (topupAmount: number) => Promise<boolean>
+  waffo: (
+    topupAmount: number,
+    payMethodIndex: number,
+    promoCode?: string
+  ) => Promise<boolean>
+  waffoPancake: (topupAmount: number, promoCode?: string) => Promise<boolean>
 }
 
+/**
+ * Start the payment of the selected method. promoCode is sent only when the
+ * method takes the applied code; otherwise the order goes ahead without it.
+ */
 export async function dispatchSelectedPayment(
   paymentMethod: PaymentMethod,
   topupAmount: number,
   waffoMethodIndex: number | null,
-  processors: PaymentProcessors
+  processors: PaymentProcessors,
+  promoCode?: string
 ): Promise<boolean> {
   if (isWaffoPayment(paymentMethod.type)) {
     if (waffoMethodIndex === null) {
       return false
     }
-    return processors.waffo(topupAmount, waffoMethodIndex)
+    return processors.waffo(topupAmount, waffoMethodIndex, promoCode)
   }
 
   if (isWaffoPancakePayment(paymentMethod.type)) {
-    return processors.waffoPancake(topupAmount)
+    return processors.waffoPancake(topupAmount, promoCode)
   }
 
   return processors.regular(
     topupAmount,
     paymentMethod.type,
-    paymentMethod.gateway
+    paymentMethod.gateway,
+    promoCode
   )
 }
 

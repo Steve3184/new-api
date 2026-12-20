@@ -32,6 +32,7 @@ import {
   getStatusConfig,
 } from '../lib/billing'
 import type { TopupRecord } from '../types'
+import { OrderPromo } from './order-promo'
 
 const CRYPTO_PROVIDERS = new Set(['nowpayments', 'monero'])
 
@@ -96,17 +97,20 @@ export function useOrdersColumns(
       accessorKey: 'amount',
       header: t('Amount'),
       cell: ({ row }) => (
-        <span className='font-semibold'>
-          {row.original.order_type === 'subscription'
-            ? t('Subscription')
-            : formatCurrencyFromUSD(row.original.amount, {
-                digitsLarge: 2,
-                digitsSmall: 2,
-                abbreviate: false,
-              })}
-        </span>
+        <div className='space-y-0.5'>
+          <span className='font-semibold'>
+            {row.original.order_type === 'subscription'
+              ? t('Subscription')
+              : formatCurrencyFromUSD(row.original.amount, {
+                  digitsLarge: 2,
+                  digitsSmall: 2,
+                  abbreviate: false,
+                })}
+          </span>
+          {row.original.promo && <OrderPromo promo={row.original.promo} />}
+        </div>
       ),
-      size: 110,
+      size: 150,
     },
     {
       accessorKey: 'money',

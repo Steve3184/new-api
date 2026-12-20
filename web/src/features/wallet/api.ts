@@ -49,6 +49,8 @@ import type {
   RedemptionPurchaseRequest,
   RedemptionPurchaseResponse,
   UserRedemptionsResponse,
+  PromoQuoteRequest,
+  PromoQuoteResponse,
 } from './types'
 
 // ============================================================================
@@ -197,9 +199,24 @@ export async function requestWaffoPancakePayment(
 }
 
 export async function requestMoneroPayment(
-  amount: number
+  amount: number,
+  promoCode?: string
 ): Promise<MoneroPaymentResponse> {
-  const res = await api.post('/api/user/monero/pay', { amount }, {
+  const res = await api.post(
+    '/api/user/monero/pay',
+    { amount, promo_code: promoCode },
+    { skipBusinessError: true } as Record<string, unknown>
+  )
+  return res.data
+}
+
+/**
+ * Check a promo code against the order about to be placed
+ */
+export async function quotePromoCode(
+  request: PromoQuoteRequest
+): Promise<PromoQuoteResponse> {
+  const res = await api.post('/api/user/promo/quote', request, {
     skipBusinessError: true,
   } as Record<string, unknown>)
   return res.data
@@ -253,11 +270,12 @@ export async function getMoneroPaymentStatus(
 
 export async function requestNowPaymentsPayment(
   amount: number,
-  payCurrency: string
+  payCurrency: string,
+  promoCode?: string
 ): Promise<NowPaymentsPaymentResponse> {
   const res = await api.post(
     '/api/user/nowpayments/pay',
-    { amount, pay_currency: payCurrency },
+    { amount, pay_currency: payCurrency, promo_code: promoCode },
     { skipBusinessError: true } as Record<string, unknown>
   )
   return res.data

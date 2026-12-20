@@ -128,7 +128,12 @@ export function usePayment() {
 
   // Process payment
   const processPayment = useCallback(
-    async (topupAmount: number, paymentType: string, epayGateway?: string) => {
+    async (
+      topupAmount: number,
+      paymentType: string,
+      epayGateway?: string,
+      promoCode?: string
+    ) => {
       try {
         setProcessing(true)
 
@@ -139,11 +144,13 @@ export function usePayment() {
           ? await requestStripePayment({
               amount,
               payment_method: 'stripe',
+              promo_code: promoCode,
             })
           : await requestPayment({
               amount,
               payment_method: paymentType,
               epay_gateway: epayGateway,
+              promo_code: promoCode,
             })
 
         if (!isApiSuccess(response)) {

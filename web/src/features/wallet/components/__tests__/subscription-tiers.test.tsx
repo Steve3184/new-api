@@ -156,3 +156,55 @@ describe('my subscription item', () => {
     ).not.toBeInTheDocument()
   })
 })
+
+describe('manual renewal', () => {
+  test('renews the current plan at its tier from the plan card', () => {
+    const onRenew = vi.fn()
+    renderTile({ currentSubscription: activeSubscription, onRenew })
+    fireEvent.click(screen.getByRole('button', { name: 'Renew Pro' }))
+    expect(onRenew).toHaveBeenCalledWith(
+      activeSubscription,
+      expect.objectContaining({ id: 1, price_amount: 10 }),
+      1
+    )
+  })
+
+  test('keeps the current plan card disabled when renewal is not offered', () => {
+    renderTile({ currentSubscription: activeSubscription })
+    expect(
+      screen.getByRole('button', { name: 'Your current plan' })
+    ).toBeDisabled()
+  })
+
+  test('offers renewal on an active subscription of a plan still sold', () => {
+    const onRenew = vi.fn()
+    render(
+      <MySubscriptionItem
+        subscription={activeSubscription}
+        plan={{ ...pro, allow_auto_renew: false }}
+        canUpgrade={false}
+        onUpgrade={vi.fn()}
+        onRenew={onRenew}
+        onChanged={vi.fn()}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Renew' }))
+    expect(onRenew).toHaveBeenCalledWith(activeSubscription)
+  })
+
+  test('hides renewal for an expired subscription', () => {
+    render(
+      <MySubscriptionItem
+        subscription={{ ...activeSubscription, status: 'expired', end_time: 1 }}
+        plan={pro}
+        canUpgrade={false}
+        onUpgrade={vi.fn()}
+        onRenew={vi.fn()}
+        onChanged={vi.fn()}
+      />
+    )
+    expect(
+      screen.queryByRole('button', { name: 'Renew' })
+    ).not.toBeInTheDocument()
+  })
+})

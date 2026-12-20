@@ -162,6 +162,7 @@ export async function quoteSubscriptionPayment(data: {
   multiplier: number
   payment_method: string
   epay_gateway?: string
+  renew_subscription_id?: number
 }): Promise<ApiResponse<{ amount: number; currency: string }>> {
   const res = await api.post('/api/subscription/payment/quote', data)
   return res.data
@@ -199,6 +200,8 @@ export async function paySubscriptionNowPayments(data: {
   plan_id: number
   multiplier: number
   pay_currency: string
+  renew_subscription_id?: number
+  promo_code?: string
 }): Promise<ApiResponse<NowPaymentsInvoice>> {
   const res = await api.post('/api/subscription/nowpayments/pay', data)
   return res.data

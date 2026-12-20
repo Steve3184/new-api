@@ -51,6 +51,7 @@ import { SubscriptionPurchaseDialog } from '@/features/subscriptions/components/
 import { SubscriptionUpgradeDialog } from '@/features/subscriptions/components/dialogs/subscription-upgrade-dialog'
 import { usePendingExtraCreditsPurchase } from '@/features/subscriptions/hooks/use-pending-extra-credits-purchase'
 import {
+  applyUsageTier,
   getUpgradeOptions,
   getUpgradePlanIds,
   isActiveSubscription,
@@ -81,6 +82,8 @@ interface SubscriptionSectionProps {
   recharge?: ReactNode
   userQuota?: number
   onPurchaseSuccess?: () => void | Promise<void>
+  /** The promo code applied in the wallet, offered again at plan checkout. */
+  promoCode?: string
 }
 
 function getEpayMethods(payMethods: PaymentMethod[] = []): PaymentMethod[] {
@@ -134,6 +137,7 @@ export function SubscriptionSection({
   recharge,
   userQuota,
   onPurchaseSuccess,
+  promoCode,
 }: SubscriptionSectionProps) {
   const { t } = useTranslation()
 
@@ -155,8 +159,15 @@ export function SubscriptionSection({
   const [refreshing, setRefreshing] = useState(false)
 
   const [purchaseOpen, setPurchaseOpen] = useState(false)
+  // Each opening remounts the purchase dialog, so it starts from a clean
+  // checkout with the wallet's promo code.
+  const [purchaseKey, setPurchaseKey] = useState(0)
   const [selectedPlan, setSelectedPlan] = useState<PlanRecord | null>(null)
   const [selectedMultiplier, setSelectedMultiplier] = useState(1)
+  const [renewTarget, setRenewTarget] = useState<{
+    id: number
+    endTime: number
+  } | null>(null)
   const [upgradeOpen, setUpgradeOpen] = useState(false)
   const [upgradeSubscription, setUpgradeSubscription] =
     useState<UserSubscription | null>(null)
@@ -290,6 +301,26 @@ export function SubscriptionSection({
       .map((entry) => entry.subscription)
       .filter((sub) => sub && isActiveSubscription(sub, now))
   }, [activeSubscriptions])
+
+  const openPurchase = (
+    tierPlan: SubscriptionPlan,
+    multiplier: number,
+    renew: UserSubscription | null
+  ) => {
+    setSelectedPlan({ plan: tierPlan })
+    setSelectedMultiplier(multiplier)
+    setRenewTarget(renew ? { id: renew.id, endTime: renew.end_time } : null)
+    setPurchaseKey((key) => key + 1)
+    setPurchaseOpen(true)
+  }
+
+  // Renewal keeps the subscription's tier, priced as the plan sells it now.
+  const openRenewal = (subscription: UserSubscription) => {
+    const plan = publicPlans.find((item) => item.id === subscription.plan_id)
+    if (!plan) return
+    const multiplier = Math.max(1, Number(subscription.multiplier || 1))
+    openPurchase(applyUsageTier(plan, multiplier), multiplier, subscription)
+  }
 
   const openUpgrade = (
     subscription: UserSubscription,
@@ -499,6 +530,13 @@ export function SubscriptionSection({
                         getUpgradeOptions(subscription, publicPlans).length > 0
                       }
                       onUpgrade={(sub) => openUpgrade(sub)}
+                      onRenew={
+                        publicPlans.some(
+                          (plan) => plan.id === subscription.plan_id
+                        )
+                          ? openRenewal
+                          : undefined
+                      }
                       onChanged={handleSubscriptionChanged}
                       onBuyExtraCredits={openExtraCredits}
                     />
@@ -562,11 +600,12 @@ export function SubscriptionSection({
                     activeCount={planActiveCountMap.get(plan.id) || 0}
                     currentSubscription={currentSubscription}
                     upgradeSource={upgradeSource}
-                    onSubscribe={(tierPlan, multiplier) => {
-                      setSelectedPlan({ plan: tierPlan })
-                      setSelectedMultiplier(multiplier)
-                      setPurchaseOpen(true)
-                    }}
+                    onSubscribe={(tierPlan, multiplier) =>
+                      openPurchase(tierPlan, multiplier, null)
+                    }
+                    onRenew={(subscription, tierPlan, multiplier) =>
+                      openPurchase(tierPlan, multiplier, subscription)
+                    }
                     onUpgrade={(subscription, targetPlan, multiplier) =>
                       openUpgrade(subscription, {
                         plan: targetPlan,
@@ -582,6 +621,9 @@ export function SubscriptionSection({
       )}
 
       <SubscriptionPurchaseDialog
+        key={purchaseKey}
+        renewSubscription={renewTarget}
+        initialPromoCode={promoCode}
         open={purchaseOpen}
         onOpenChange={(open) => {
           setPurchaseOpen(open)

@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQueries } from '@tanstack/react-query'
 import { CalendarClock, Crown, Package, WalletCards } from 'lucide-react'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -31,13 +31,25 @@ import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { NowPaymentsCurrencyDialog } from '@/features/wallet/components/dialogs/nowpayments-currency-dialog'
 import { PaymentMethodCard } from '@/features/wallet/components/payment-method-card'
+import { PromoCodeField } from '@/features/wallet/components/promo-code-field'
+import { usePromoCode } from '@/features/wallet/hooks/use-promo-code'
 import { submitPaymentForm } from '@/features/wallet/lib/payment'
-import type { NowPaymentsInvoice } from '@/features/wallet/types'
+import {
+  isPromoEffective,
+  isPromoMethodSupported,
+} from '@/features/wallet/lib/promo'
+import type {
+  NowPaymentsInvoice,
+  PromoCheckoutContext,
+} from '@/features/wallet/types'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatBillingCurrencyFromUSD } from '@/lib/currency'
 import { formatQuota, formatNumber } from '@/lib/format'
-import { requireServerSuccess } from '@/lib/server-error-message'
+import {
+  getServerMessage,
+  requireServerSuccess,
+} from '@/lib/server-error-message'
 import { DEFAULT_CURRENCY_CONFIG } from '@/stores/system-config-store'
 
 import {
@@ -50,9 +62,11 @@ import {
   paySubscriptionNowPayments,
 } from '../../api'
 import {
+  addPlanDuration,
   formatDuration,
   formatMultiplier,
   formatResetPeriod,
+  formatTimestamp,
   getUsageTierOptions,
 } from '../../lib'
 import type { PlanRecord } from '../../types'
@@ -92,6 +106,10 @@ interface Props {
   userQuota?: number
   onPurchaseSuccess?: () => void | Promise<void>
   onNowPaymentsInvoice?: (invoice: NowPaymentsInvoice) => void
+  /** Renew this active subscription for one more period instead of buying. */
+  renewSubscription?: { id: number; endTime: number } | null
+  /** A promo code to fill in and apply when the dialog opens. */
+  initialPromoCode?: string
 }
 
 export function SubscriptionPurchaseDialog(props: Props) {
@@ -101,6 +119,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
   const [autoRenew, setAutoRenew] = useState(false)
   const [selectedPayment, setSelectedPayment] = useState('balance')
   const multiplier = Math.max(1, props.multiplier || 1)
+  const renewId = props.renewSubscription?.id
   const [selectedNowPaymentsCurrency, setSelectedNowPaymentsCurrency] =
     useState('')
   const [nowPaymentsCurrencyDialogOpen, setNowPaymentsCurrencyDialogOpen] =
@@ -171,6 +190,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
           multiplier,
           option.method,
           gateway,
+          renewId,
         ],
         queryFn: async () => {
           if (!props.plan) throw new Error(t('Payment request failed'))
@@ -179,6 +199,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
             multiplier,
             payment_method: option.method,
             epay_gateway: gateway,
+            renew_subscription_id: renewId,
           })
           // A method whose minimum this plan cannot reach is not offered, so
           // resolve to null instead of failing (which would show an error).
@@ -216,6 +237,40 @@ export function SubscriptionPurchaseDialog(props: Props) {
     if (selectedBelowMinimum) setSelectedPayment(fallbackPayment)
   }, [selectedBelowMinimum, fallbackPayment])
 
+  const selectedMethodType = selectedPayment.startsWith('epay-')
+    ? (selectedEpayMethodConfig?.type ?? '')
+    : selectedPayment
+  const planId = props.plan?.plan.id
+  const promoContext = useMemo<PromoCheckoutContext | null>(() => {
+    if (!props.open || !planId || !selectedMethodType) return null
+    return {
+      scope: 'subscription',
+      plan_id: planId,
+      multiplier,
+      payment_method: selectedMethodType,
+      epay_gateway: selectedEpayMethodConfig?.gateway,
+      renew_subscription_id: renewId,
+    }
+  }, [
+    props.open,
+    planId,
+    multiplier,
+    selectedMethodType,
+    selectedEpayMethodConfig?.gateway,
+    renewId,
+  ])
+  // The section remounts the dialog each time it opens, so the initial
+  // code is applied once per opening.
+  const promo = usePromoCode(promoContext, props.initialPromoCode)
+  const promoAutoApplied = useRef(false)
+  useEffect(() => {
+    if (!props.initialPromoCode || !promoContext || promoAutoApplied.current) {
+      return
+    }
+    promoAutoApplied.current = true
+    void promo.apply()
+  }, [props.initialPromoCode, promoContext, promo])
+
   const plan = props.plan?.plan
   if (!plan) return null
 
@@ -228,22 +283,45 @@ export function SubscriptionPurchaseDialog(props: Props) {
   const hasEpay =
     props.enableOnlineTopUp && (props.epayMethods || []).length > 0
   const totalAmount = Number(plan.total_amount || 0)
-  const price = formatBillingCurrencyFromUSD(Number(plan.price_amount || 0), {
-    digitsLarge: 2,
-    digitsSmall: 2,
-    abbreviate: false,
-  })
+  const promoQuote = isPromoEffective(promo.quote) ? promo.quote : null
+  const promoCode = promoQuote ? (promo.appliedCode ?? undefined) : undefined
+  // A discount code lowers the plan price by the share it takes off.
+  const promoPriceRatio =
+    promoQuote?.mode === 'discount' && promoQuote.order_value_quota > 0
+      ? 1 - promoQuote.discount_quota / promoQuote.order_value_quota
+      : 1
+  const listPrice = Number(plan.price_amount || 0)
+  const priceOptions = { digitsLarge: 2, digitsSmall: 2, abbreviate: false }
+  const price = formatBillingCurrencyFromUSD(
+    listPrice * promoPriceRatio,
+    priceOptions
+  )
+  const listPriceLabel =
+    promoPriceRatio < 1
+      ? formatBillingCurrencyFromUSD(listPrice, priceOptions)
+      : ''
+  const renewEnd = props.renewSubscription
+    ? addPlanDuration(props.renewSubscription.endTime, plan)
+    : 0
+  const failureText = (response: unknown) =>
+    getServerMessage(response) ?? t('Payment request failed')
+  const promoDescription = (methodType: string) =>
+    isPromoMethodSupported(promo.quote, methodType)
+      ? undefined
+      : t('Promo code not supported')
   const quotaPerUnit =
     currency?.quotaPerUnit && currency.quotaPerUnit > 0
       ? currency.quotaPerUnit
       : DEFAULT_CURRENCY_CONFIG.quotaPerUnit
   const balanceCost = Math.max(
     0,
-    Math.ceil(Number(plan.price_amount || 0) * quotaPerUnit)
+    Math.ceil(listPrice * promoPriceRatio * quotaPerUnit)
   )
   const userQuota = Math.max(0, Number(props.userQuota || 0))
   const allowBalancePay = plan.allow_balance_pay !== false
-  const canAutoRenew = allowBalancePay && plan.allow_auto_renew === true
+  // A renewal keeps the subscription's own auto-renewal setting.
+  const canAutoRenew =
+    !renewId && allowBalancePay && plan.allow_auto_renew === true
   const hasUsageTiers = getUsageTierOptions(plan).length > 1
   const insufficientBalance = userQuota < balanceCost
   const limitReached =
@@ -252,25 +330,26 @@ export function SubscriptionPurchaseDialog(props: Props) {
   const activeLimitReached =
     (props.activePurchaseLimit || 0) > 0 &&
     (props.activePurchaseCount || 0) >= (props.activePurchaseLimit || 0)
-  const blocked = limitReached || activeLimitReached
+  // The server checks a renewal against the purchase limit itself; the
+  // active limit does not apply because a renewal adds no subscription.
+  const blocked = !renewId && (limitReached || activeLimitReached)
+  const checkoutFields = {
+    plan_id: plan.id,
+    multiplier,
+    renew_subscription_id: renewId,
+    promo_code: promoCode,
+  }
 
   const handlePayStripe = async () => {
     setPaying(true)
     try {
-      const res = await paySubscriptionStripe({
-        plan_id: plan.id,
-        multiplier,
-      })
+      const res = await paySubscriptionStripe(checkoutFields)
       if (res.message === 'success' && res.data?.pay_link) {
         window.open(res.data.pay_link, '_blank')
         toast.success(t('Payment page opened'))
         props.onOpenChange(false)
       } else {
-        toast.error(
-          res.message && res.message !== 'success'
-            ? res.message
-            : t('Payment request failed')
-        )
+        toast.error(failureText(res))
       }
     } catch {
       toast.error(t('Payment request failed'))
@@ -282,20 +361,13 @@ export function SubscriptionPurchaseDialog(props: Props) {
   const handlePayCreem = async () => {
     setPaying(true)
     try {
-      const res = await paySubscriptionCreem({
-        plan_id: plan.id,
-        multiplier,
-      })
+      const res = await paySubscriptionCreem(checkoutFields)
       if (res.message === 'success' && res.data?.checkout_url) {
         window.open(res.data.checkout_url, '_blank')
         toast.success(t('Payment page opened'))
         props.onOpenChange(false)
       } else {
-        toast.error(
-          res.message && res.message !== 'success'
-            ? res.message
-            : t('Payment request failed')
-        )
+        toast.error(failureText(res))
       }
     } catch {
       toast.error(t('Payment request failed'))
@@ -309,19 +381,12 @@ export function SubscriptionPurchaseDialog(props: Props) {
   const handlePayWaffoPancake = async () => {
     setPaying(true)
     try {
-      const res = await paySubscriptionWaffoPancake({
-        plan_id: plan.id,
-        multiplier,
-      })
+      const res = await paySubscriptionWaffoPancake(checkoutFields)
       if (res.message === 'success' && res.data?.checkout_url) {
         toast.success(t('Redirecting to payment page...'))
         window.location.href = res.data.checkout_url
       } else {
-        toast.error(
-          res.message && res.message !== 'success'
-            ? res.message
-            : t('Payment request failed')
-        )
+        toast.error(failureText(res))
       }
     } catch {
       toast.error(t('Payment request failed'))
@@ -338,8 +403,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
     setPaying(true)
     try {
       const res = await paySubscriptionEpay({
-        plan_id: plan.id,
-        multiplier,
+        ...checkoutFields,
         payment_method: selectedEpayMethodConfig.type,
         epay_gateway: selectedEpayMethodConfig.gateway,
       })
@@ -348,11 +412,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
         toast.success(t('Payment initiated'))
         props.onOpenChange(false)
       } else {
-        toast.error(
-          res.message && res.message !== 'success'
-            ? res.message
-            : t('Payment request failed')
-        )
+        toast.error(failureText(res))
       }
     } catch {
       toast.error(t('Payment request failed'))
@@ -369,20 +429,19 @@ export function SubscriptionPurchaseDialog(props: Props) {
     setPaying(true)
     try {
       const res = await paySubscriptionBalance({
-        plan_id: plan.id,
-        multiplier,
+        ...checkoutFields,
         auto_renew: canAutoRenew && autoRenew,
       })
       if (res.success) {
-        toast.success(t('Subscription purchased successfully'))
+        toast.success(
+          renewId
+            ? t('Subscription renewed successfully')
+            : t('Subscription purchased successfully')
+        )
         void props.onPurchaseSuccess?.()
         props.onOpenChange(false)
       } else {
-        toast.error(
-          res.message && res.message !== 'success'
-            ? res.message
-            : t('Payment request failed')
-        )
+        toast.error(failureText(res))
       }
     } catch {
       toast.error(t('Payment request failed'))
@@ -399,8 +458,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
     setPaying(true)
     try {
       const res = await paySubscriptionNowPayments({
-        plan_id: plan.id,
-        multiplier,
+        ...checkoutFields,
         pay_currency: selectedNowPaymentsCurrency,
       })
       if (res.success && res.data) {
@@ -408,11 +466,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
         props.onNowPaymentsInvoice?.(res.data)
         props.onOpenChange(false)
       } else {
-        toast.error(
-          res.message && res.message !== 'success'
-            ? res.message
-            : t('Payment request failed')
-        )
+        toast.error(failureText(res))
       }
     } catch {
       toast.error(t('Payment request failed'))
@@ -421,9 +475,18 @@ export function SubscriptionPurchaseDialog(props: Props) {
     }
   }
 
+  let nowPaymentsPrice: string | undefined
+  if (promoCode && promoQuote?.payable_amount) {
+    nowPaymentsPrice = promoQuote.payable_amount
+  } else if (nowPaymentsQuote?.currency.toUpperCase() === 'USD') {
+    nowPaymentsPrice = String(nowPaymentsQuote.amount)
+  }
+
   let payableLabel = '—'
   if (selectedPayment === 'balance') payableLabel = price
-  else if (
+  else if (promoQuote?.payable_amount && !promo.quoting) {
+    payableLabel = `${promoQuote.currency} ${formatNumber(Number(promoQuote.payable_amount), toIntlLocale(i18n.resolvedLanguage || i18n.language))}`
+  } else if (
     paymentQuote?.data &&
     !paymentQuote.isFetching &&
     !paymentQuote.isError
@@ -439,7 +502,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
         title={
           <>
             <Crown className='h-5 w-5' />
-            {t('Purchase Subscription')}
+            {renewId ? t('Renew Subscription') : t('Purchase Subscription')}
           </>
         }
         contentClassName='max-sm:w-[calc(100vw-1.5rem)] sm:max-w-md'
@@ -459,6 +522,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
               disabled={
                 blocked ||
                 paying ||
+                promo.quoting ||
                 !selectedPayment ||
                 (selectedPayment !== 'balance' &&
                   (!paymentQuote?.data ||
@@ -537,11 +601,47 @@ export function SubscriptionPurchaseDialog(props: Props) {
                 <GroupBadge group={plan.upgrade_group} />
               </div>
             )}
+            {props.renewSubscription && (
+              <div
+                className='flex items-center justify-between gap-2'
+                data-testid='renewal-period'
+              >
+                <span className='text-muted-foreground text-sm'>
+                  {t('Ends')}
+                </span>
+                <span className='text-right text-xs tabular-nums'>
+                  {formatTimestamp(props.renewSubscription.endTime)} →{' '}
+                  {formatTimestamp(renewEnd)}
+                </span>
+              </div>
+            )}
             <Separator />
+            <PromoCodeField
+              id='subscription-promo-code'
+              promo={promo}
+              disabled={paying}
+            />
             <div className='flex items-center justify-between'>
               <span className='text-sm font-medium'>{t('Amount Due')}</span>
-              <span className='text-primary text-lg font-bold'>{price}</span>
+              <span className='flex items-baseline gap-2'>
+                {listPriceLabel && (
+                  <span className='text-muted-foreground text-sm line-through'>
+                    {listPriceLabel}
+                  </span>
+                )}
+                <span className='text-primary text-lg font-bold'>{price}</span>
+              </span>
             </div>
+            {promoQuote?.mode === 'bonus' && (
+              <div className='flex items-center justify-between text-sm'>
+                <span className='text-muted-foreground'>
+                  {t('Promo bonus')}
+                </span>
+                <span className='font-semibold text-green-600'>
+                  +{formatQuota(promoQuote.estimated_bonus_quota)}
+                </span>
+              </div>
+            )}
           </div>
 
           {blocked && (
@@ -592,6 +692,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
                   selected={selectedPayment === 'stripe'}
                   onClick={() => setSelectedPayment('stripe')}
                   disabled={blocked || paying || quoteFor('stripe')?.isError}
+                  description={promoDescription('stripe')}
                 />
               )}
               {hasCreem && !isBelowMinimum('creem') && (
@@ -607,6 +708,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
                   selected={selectedPayment === 'creem'}
                   onClick={() => setSelectedPayment('creem')}
                   disabled={blocked || paying || quoteFor('creem')?.isError}
+                  description={promoDescription('creem')}
                 />
               )}
               {hasWaffoPancake && !isBelowMinimum('waffo_pancake') && (
@@ -627,6 +729,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
                   disabled={
                     blocked || paying || quoteFor('waffo_pancake')?.isError
                   }
+                  description={promoDescription('waffo_pancake')}
                 />
               )}
               {hasNowPayments && !isBelowMinimum('nowpayments') && (
@@ -728,11 +831,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
         onSelectedCurrencyChange={setSelectedNowPaymentsCurrency}
         onConfirm={handlePayNowPayments}
         loading={paying}
-        priceAmount={
-          nowPaymentsQuote?.currency.toUpperCase() === 'USD'
-            ? String(nowPaymentsQuote.amount)
-            : undefined
-        }
+        priceAmount={nowPaymentsPrice}
         priceLoading={quoteFor('nowpayments')?.isPending}
       />
     </>

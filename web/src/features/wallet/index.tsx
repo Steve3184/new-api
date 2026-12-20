@@ -42,6 +42,7 @@ import { NowPaymentsCurrencyDialog } from './components/dialogs/nowpayments-curr
 import { NowPaymentsPaymentDialog } from './components/dialogs/nowpayments-payment-dialog'
 import { PaymentConfirmDialog } from './components/dialogs/payment-confirm-dialog'
 import { TransferDialog } from './components/dialogs/transfer-dialog'
+import { PromoCodeField } from './components/promo-code-field'
 import { RechargeFormCard } from './components/recharge-form-card'
 import { RedemptionPurchaseCard } from './components/redemption-purchase-card'
 import { SubscriptionSection } from './components/subscription-section'
@@ -58,6 +59,7 @@ import {
   useMoneroPayment,
   useNowPaymentsPayment,
 } from './hooks'
+import { usePromoCode } from './hooks/use-promo-code'
 import {
   getDefaultPaymentType,
   getMinTopupAmount,
@@ -65,6 +67,11 @@ import {
   getPaymentMethodKey,
   dispatchSelectedPayment,
 } from './lib'
+import {
+  isPromoEffective,
+  isPromoMethodSupported,
+  readPromoCodeParam,
+} from './lib/promo'
 import type {
   UserWalletData,
   PaymentMethod,
@@ -73,6 +80,8 @@ import type {
   WaffoPayMethod,
   MoneroInvoice,
   NowPaymentsInvoice,
+  PromoCheckoutContext,
+  PromoQuote,
 } from './types'
 
 interface WalletProps {
@@ -109,6 +118,9 @@ export function Wallet(props: WalletProps) {
     useState(false)
   const [selectedNowPaymentsCurrency, setSelectedNowPaymentsCurrency] =
     useState('')
+  const [confirmPromoQuote, setConfirmPromoQuote] = useState<PromoQuote | null>(
+    null
+  )
 
   const { status } = useStatus()
   const { currency } = useSystemConfig()
@@ -231,6 +243,54 @@ export function Wallet(props: WalletProps) {
     return selectedPaymentMethod?.type || getDefaultPaymentType(topupInfo)
   }, [selectedPaymentMethod, topupInfo])
 
+  // A promo code in the page address (?promo=CODE) is filled in and applied
+  // once the top-up form can be quoted.
+  const [initialPromoCode] = useState(() =>
+    readPromoCodeParam(window.location.search)
+  )
+  const promoContext = useMemo<PromoCheckoutContext | null>(() => {
+    if (!topupInfo || topupAmount <= 0) return null
+    return {
+      scope: 'topup',
+      amount: topupAmount,
+      payment_method:
+        selectedPaymentMethod?.type || getDefaultPaymentType(topupInfo),
+      epay_gateway: selectedPaymentMethod?.gateway,
+    }
+  }, [topupInfo, topupAmount, selectedPaymentMethod])
+  const promo = usePromoCode(promoContext, initialPromoCode)
+  const promoAutoApplied = useRef(false)
+  useEffect(() => {
+    if (!initialPromoCode || !promoContext || promoAutoApplied.current) return
+    promoAutoApplied.current = true
+    void promo.apply()
+  }, [initialPromoCode, promoContext, promo])
+
+  /** The applied code to send with a payment of methodType, if it takes it. */
+  const promoCodeFor = (methodType: string, quote = promo.quote) => {
+    if (!promo.appliedCode || !quote?.applied) return undefined
+    return isPromoMethodSupported(quote, methodType)
+      ? promo.appliedCode
+      : undefined
+  }
+
+  // Quote the applied code for the method about to be confirmed, so the
+  // confirmation shows what this method charges.
+  const quotePromoForMethod = async (method: PaymentMethod) => {
+    if (!promo.appliedCode) {
+      setConfirmPromoQuote(null)
+      return null
+    }
+    const quote = await promo.quoteFor({
+      scope: 'topup',
+      amount: topupAmount,
+      payment_method: method.type,
+      epay_gateway: method.gateway,
+    })
+    setConfirmPromoQuote(quote)
+    return quote
+  }
+
   const getCurrentEpayGateway = useCallback(
     () => selectedPaymentMethod?.gateway,
     [selectedPaymentMethod]
@@ -277,13 +337,17 @@ export function Wallet(props: WalletProps) {
       // price and an estimate in the chosen coin.
       if (method.type === PAYMENT_TYPES.NOWPAYMENTS) {
         void calculatePaymentAmount(topupAmount, method.type)
+        void quotePromoForMethod(method)
         setNowPaymentsCurrencyDialogOpen(true)
         return
       }
 
       // Monero confirms its USD price here like other methods; the XMR amount
       // is fixed only when the invoice is created.
-      await calculatePaymentAmount(topupAmount, method.type, method.gateway)
+      await Promise.all([
+        calculatePaymentAmount(topupAmount, method.type, method.gateway),
+        quotePromoForMethod(method),
+      ])
       setConfirmDialogOpen(true)
     } finally {
       setPaymentLoading(null)
@@ -298,7 +362,11 @@ export function Wallet(props: WalletProps) {
       return
     }
 
-    const invoice = await createNowPaymentsInvoice(topupAmount, currency)
+    const invoice = await createNowPaymentsInvoice(
+      topupAmount,
+      currency,
+      promoCodeFor(PAYMENT_TYPES.NOWPAYMENTS, confirmPromoQuote)
+    )
     if (invoice) {
       setNowPaymentsCurrencyDialogOpen(false)
       setNowPaymentsInvoice(invoice)
@@ -310,8 +378,12 @@ export function Wallet(props: WalletProps) {
   const handlePaymentConfirm = async () => {
     if (!selectedPaymentMethod) return
 
+    const promoCode = promoCodeFor(
+      selectedPaymentMethod.type,
+      confirmPromoQuote
+    )
     if (selectedPaymentMethod.type === PAYMENT_TYPES.MONERO) {
-      const invoice = await createInvoice(topupAmount)
+      const invoice = await createInvoice(topupAmount, promoCode)
       if (invoice) {
         setConfirmDialogOpen(false)
         setMoneroInvoice(invoice)
@@ -328,7 +400,8 @@ export function Wallet(props: WalletProps) {
         regular: processPayment,
         waffo: processWaffoPayment,
         waffoPancake: processWaffoPancakePayment,
-      }
+      },
+      promoCode
     )
 
     if (success) {
@@ -404,7 +477,10 @@ export function Wallet(props: WalletProps) {
   const handleCreemConfirm = async () => {
     if (!selectedCreemProduct) return
 
-    const success = await processCreemPayment(selectedCreemProduct.productId)
+    const success = await processCreemPayment(
+      selectedCreemProduct.productId,
+      promoCodeFor(PAYMENT_TYPES.CREEM)
+    )
     if (success) {
       setCreemDialogOpen(false)
       setSelectedCreemProduct(null)
@@ -426,7 +502,10 @@ export function Wallet(props: WalletProps) {
     setPaymentLoading(loadingKey)
 
     try {
-      await calculatePaymentAmount(topupAmount, PAYMENT_TYPES.WAFFO)
+      await Promise.all([
+        calculatePaymentAmount(topupAmount, PAYMENT_TYPES.WAFFO),
+        quotePromoForMethod({ name: method.name, type: PAYMENT_TYPES.WAFFO }),
+      ])
       setConfirmDialogOpen(true)
     } finally {
       setPaymentLoading(null)
@@ -437,6 +516,13 @@ export function Wallet(props: WalletProps) {
   const getDiscountRate = useCallback(() => {
     return topupInfo?.discount?.[topupAmount] || DEFAULT_DISCOUNT_RATE
   }, [topupInfo, topupAmount])
+
+  let nowPaymentsPriceAmount: string | undefined
+  if (isPromoEffective(confirmPromoQuote) && confirmPromoQuote.payable_amount) {
+    nowPaymentsPriceAmount = confirmPromoQuote.payable_amount
+  } else if (!calculating && paymentAmount > 0) {
+    nowPaymentsPriceAmount = String(paymentAmount)
+  }
 
   return (
     <>
@@ -514,6 +600,7 @@ export function Wallet(props: WalletProps) {
               topupInfo={topupInfo}
               userQuota={user?.quota}
               onPurchaseSuccess={fetchUser}
+              promoCode={promo.appliedCode ?? undefined}
               recharge={
                 <div id='wallet-add-funds' className='scroll-mt-4'>
                   <RechargeFormCard
@@ -553,6 +640,14 @@ export function Wallet(props: WalletProps) {
                     nowPaymentsCurrencies={
                       topupInfo?.nowpayments_pay_currencies
                     }
+                    promoField={
+                      <PromoCodeField
+                        id='wallet-promo-code'
+                        promo={promo}
+                        disabled={topupLoading}
+                      />
+                    }
+                    promoQuote={promo.quote}
                   />
                 </div>
               }
@@ -604,6 +699,7 @@ export function Wallet(props: WalletProps) {
         }
         discountRate={getDiscountRate()}
         usdExchangeRate={effectiveUsdExchangeRate}
+        promoQuote={confirmPromoQuote}
       />
 
       <TransferDialog
@@ -636,9 +732,7 @@ export function Wallet(props: WalletProps) {
         onSelectedCurrencyChange={setSelectedNowPaymentsCurrency}
         onConfirm={handleNowPaymentsCurrencyConfirm}
         loading={nowPaymentsProcessing}
-        priceAmount={
-          !calculating && paymentAmount > 0 ? String(paymentAmount) : undefined
-        }
+        priceAmount={nowPaymentsPriceAmount}
         priceLoading={calculating}
       />
       <NowPaymentsPaymentDialog

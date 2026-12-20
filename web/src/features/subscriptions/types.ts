@@ -132,6 +132,9 @@ export interface SubscriptionPayRequest {
   multiplier?: number
   payment_method?: string
   auto_renew?: boolean
+  /** The active subscription this order renews for one more period. */
+  renew_subscription_id?: number
+  promo_code?: string
 }
 
 /** A purchasable usage multiplier of a plan; the plan itself is 1x. */

@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Gift, ExternalLink, Loader2, Receipt, WalletCards } from 'lucide-react'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, type ReactNode } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -35,7 +35,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import { formatNumber } from '@/lib/format'
+import { formatNumber, formatQuota } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import {
@@ -48,9 +48,11 @@ import {
   getTopupPaymentMethods,
   calculatePresetPricing,
 } from '../lib'
+import { isPromoEffective, isPromoMethodSupported } from '../lib/promo'
 import type {
   PaymentMethod,
   PresetAmount,
+  PromoQuote,
   TopupInfo,
   CreemProduct,
   WaffoPayMethod,
@@ -89,6 +91,54 @@ interface RechargeFormCardProps {
   enableMoneroTopup?: boolean
   enableNowPaymentsTopup?: boolean
   nowPaymentsCurrencies?: string[]
+  /** The promo code field, shown between the amount and the methods. */
+  promoField?: ReactNode
+  /** The quote of the applied promo code for the current order. */
+  promoQuote?: PromoQuote | null
+}
+
+/**
+ * The payable amount, with what an applied promo code changes: a discount
+ * strikes out the price without it, a bonus adds the extra credit.
+ */
+function PayableAmount(props: {
+  paymentAmount: number
+  promoQuote?: PromoQuote | null
+}) {
+  const { t } = useTranslation()
+  const quote = props.promoQuote
+  if (!isPromoEffective(quote) || !quote.payable_amount) {
+    return (
+      <span className='text-sm font-semibold'>
+        {formatCurrency(props.paymentAmount)}
+      </span>
+    )
+  }
+  const payable = formatCurrency(Number(quote.payable_amount))
+  const original = formatCurrency(Number(quote.original_amount))
+  return (
+    <span className='flex flex-col items-end leading-tight'>
+      <span className='flex items-baseline gap-1.5'>
+        {original !== payable && (
+          <span
+            className='text-muted-foreground text-xs line-through'
+            data-testid='promo-original-amount'
+          >
+            {original}
+          </span>
+        )}
+        <span className='text-sm font-semibold'>{payable}</span>
+      </span>
+      {quote.mode === 'bonus' && (
+        <span className='text-[11px] text-emerald-600 dark:text-emerald-400'>
+          {t('Credited {{amount}} + bonus {{bonus}}', {
+            amount: formatQuota(quote.order_value_quota),
+            bonus: formatQuota(quote.estimated_bonus_quota),
+          })}
+        </span>
+      )}
+    </span>
+  )
 }
 
 export function RechargeFormCard({
@@ -122,6 +172,8 @@ export function RechargeFormCard({
   enableMoneroTopup,
   enableNowPaymentsTopup,
   nowPaymentsCurrencies = [],
+  promoField,
+  promoQuote,
 }: RechargeFormCardProps) {
   const { t } = useTranslation()
   const [localAmount, setLocalAmount] = useState(topupAmount.toString())
@@ -334,13 +386,16 @@ export function RechargeFormCard({
                     {calculating ? (
                       <Skeleton className='h-5 w-16' />
                     ) : (
-                      <span className='text-sm font-semibold'>
-                        {formatCurrency(paymentAmount)}
-                      </span>
+                      <PayableAmount
+                        paymentAmount={paymentAmount}
+                        promoQuote={promoQuote}
+                      />
                     )}
                   </div>
                 </div>
               </div>
+
+              {promoField}
 
               <div className='space-y-2.5 sm:space-y-3'>
                 <Label className='text-muted-foreground text-xs font-medium tracking-wider uppercase'>
@@ -360,9 +415,15 @@ export function RechargeFormCard({
                             amount: minTopup,
                           })
                         : undefined
-                      const disabledLabel = disabled
+                      let disabledLabel = disabled
                         ? `${t('Minimum:')} ${minTopup}`
                         : undefined
+                      if (
+                        !disabled &&
+                        !isPromoMethodSupported(promoQuote, method.type)
+                      ) {
+                        disabledLabel = t('Promo code not supported')
+                      }
 
                       const button = (
                         <PaymentMethodCard
@@ -525,6 +586,9 @@ export function RechargeFormCard({
             >
               {t('Have a Code?')}
             </Label>
+            <span className='text-muted-foreground text-xs'>
+              {t('Redemption codes are credited to your balance right away')}
+            </span>
           </div>
           <div className='grid grid-cols-[minmax(0,1fr)_auto] gap-2'>
             <Input

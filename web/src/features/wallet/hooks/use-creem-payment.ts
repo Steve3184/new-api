@@ -30,29 +30,33 @@ import { requestCreemPayment, isApiSuccess } from '../api'
 export function useCreemPayment() {
   const [processing, setProcessing] = useState(false)
 
-  const processCreemPayment = useCallback(async (productId: string) => {
-    setProcessing(true)
-    try {
-      const response = await requestCreemPayment({
-        product_id: productId,
-        payment_method: 'creem',
-      })
+  const processCreemPayment = useCallback(
+    async (productId: string, promoCode?: string) => {
+      setProcessing(true)
+      try {
+        const response = await requestCreemPayment({
+          product_id: productId,
+          payment_method: 'creem',
+          promo_code: promoCode,
+        })
 
-      if (isApiSuccess(response) && response.data?.checkout_url) {
-        window.open(response.data.checkout_url, '_blank')
-        toast.success(i18next.t('Redirecting to Creem checkout...'))
-        return true
+        if (isApiSuccess(response) && response.data?.checkout_url) {
+          window.open(response.data.checkout_url, '_blank')
+          toast.success(i18next.t('Redirecting to Creem checkout...'))
+          return true
+        }
+
+        handleServerError(response, i18next.t('Payment request failed'))
+        return false
+      } catch (_error) {
+        handleServerError(_error, i18next.t('Payment request failed'))
+        return false
+      } finally {
+        setProcessing(false)
       }
-
-      handleServerError(response, i18next.t('Payment request failed'))
-      return false
-    } catch (_error) {
-      handleServerError(_error, i18next.t('Payment request failed'))
-      return false
-    } finally {
-      setProcessing(false)
-    }
-  }, [])
+    },
+    []
+  )
 
   return { processing, processCreemPayment }
 }

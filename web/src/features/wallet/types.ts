@@ -186,6 +186,8 @@ export interface CreemPaymentRequest {
   product_id: string
   /** Payment method identifier */
   payment_method: 'creem'
+  /** Bonus promo code applied at checkout */
+  promo_code?: string
 }
 
 /**
@@ -310,6 +312,8 @@ export interface PaymentRequest {
   payment_method: string
   /** Epay gateway identifier for methods shared by multiple providers */
   epay_gateway?: string
+  /** Promo code applied at checkout */
+  promo_code?: string
 }
 
 /**
@@ -320,6 +324,8 @@ export interface WaffoPaymentRequest {
   amount: number
   /** Optional server-side Waffo payment method index */
   pay_method_index?: number
+  /** Promo code applied at checkout */
+  promo_code?: string
 }
 
 /**
@@ -328,7 +334,65 @@ export interface WaffoPaymentRequest {
 export interface WaffoPancakePaymentRequest {
   /** Topup amount */
   amount: number
+  /** Promo code applied at checkout */
+  promo_code?: string
 }
+
+export type PromoMode = 'discount' | 'bonus'
+export type PromoValueType = 'percent' | 'fixed'
+export type PromoScope = 'topup' | 'subscription'
+
+/** A web console message the backend sends as an English locale key. */
+export interface ServerMessage {
+  key: string
+  params?: Record<string, unknown>
+}
+
+/** The order a promo code is checked against, without the code itself. */
+export interface PromoCheckoutContext {
+  scope: PromoScope
+  amount?: number
+  payment_method?: string
+  epay_gateway?: string
+  product_id?: string
+  plan_id?: number
+  multiplier?: number
+  renew_subscription_id?: number
+}
+
+export interface PromoQuoteRequest extends PromoCheckoutContext {
+  code: string
+}
+
+/** What a promo code does to one checkout; quota fields are quota units. */
+export interface PromoQuote {
+  code: string
+  name: string
+  mode: PromoMode
+  value_type: PromoValueType
+  percent: number
+  fixed_quota: number
+  max_quota: number
+  min_order_quota: number
+  stack_with_amount_discount: boolean
+  /** False when the amount discount is the better deal. */
+  applied: boolean
+  reason?: ServerMessage
+  /** The code replaces the amount discount of the order. */
+  amount_discount_dropped: boolean
+  order_value_quota: number
+  discount_quota: number
+  estimated_bonus_quota: number
+  /** Whether the quoted payment method takes the code. */
+  method_supported: boolean
+  /** Payment method types that cannot take the code. */
+  unsupported_methods: string[]
+  original_amount?: string
+  payable_amount?: string
+  currency?: string
+}
+
+export type PromoQuoteResponse = ApiResponse<PromoQuote>
 
 /**
  * Amount calculation request
@@ -410,6 +474,18 @@ export interface TopupRecord {
   can_continue_payment?: boolean
   /** Quoted and received crypto amounts for NOWPayments / Monero orders */
   crypto_payment?: TopupCryptoPayment
+  /** Promo code the order was placed with */
+  promo?: TopupPromo
+}
+
+export interface TopupPromo {
+  code: string
+  mode: PromoMode
+  status: 'reserved' | 'used' | 'released'
+  discount_quota: number
+  original_money: number
+  estimated_bonus_quota: number
+  credited_bonus_quota: number
 }
 
 export interface TopupCryptoPayment {

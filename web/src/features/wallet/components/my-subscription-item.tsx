@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { ArrowUpCircle, Coins } from 'lucide-react'
+import { ArrowUpCircle, Coins, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -63,6 +63,8 @@ type MySubscriptionItemProps = {
   plan?: SubscriptionPlan
   canUpgrade: boolean
   onUpgrade: (subscription: UserSubscription) => void
+  /** Opens checkout to renew the subscription; omitted when not sold. */
+  onRenew?: (subscription: UserSubscription) => void
   onChanged: () => void | Promise<void>
   /** Opens the extra-credits dialog; omitted when the viewer cannot buy. */
   onBuyExtraCredits?: (subscription: UserSubscription) => void
@@ -105,7 +107,8 @@ export function MySubscriptionItem(props: MySubscriptionItemProps) {
     !!props.onBuyExtraCredits &&
     sub.user_id === userId &&
     (!!pending || canBuyExtraCredits(sub, props.plan, Date.now() / 1000))
-  const hasFooter = isActive && (canAutoRenew || props.canUpgrade)
+  const canRenew = isActive && !!props.onRenew && !!props.plan?.enabled
+  const hasFooter = isActive && (canAutoRenew || props.canUpgrade || canRenew)
   const showFooter = hasFooter || canBuyExtras
 
   const saveRenewal = async (autoRenew: boolean, nextMultiplier: number) => {
@@ -336,6 +339,17 @@ export function MySubscriptionItem(props: MySubscriptionItemProps) {
               >
                 <Coins aria-hidden='true' />
                 {t('Buy Extra Credits')}
+              </Button>
+            )}
+            {canRenew && (
+              <Button
+                variant='outline'
+                size='sm'
+                className='h-7 text-xs'
+                onClick={() => props.onRenew?.(sub)}
+              >
+                <RefreshCw aria-hidden='true' />
+                {t('Renew')}
               </Button>
             )}
             {isActive && props.canUpgrade && (

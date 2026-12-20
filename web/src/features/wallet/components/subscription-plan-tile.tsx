@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { ArrowUpCircle, Sparkles } from 'lucide-react'
+import { ArrowUpCircle, RefreshCw, Sparkles } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -53,6 +53,12 @@ type SubscriptionPlanTileProps = {
   /** An active subscription of another plan that may upgrade to this one. */
   upgradeSource?: UserSubscription
   onSubscribe: (plan: SubscriptionPlan, multiplier: number) => void
+  /** Renews the current subscription for one more period. */
+  onRenew?: (
+    subscription: UserSubscription,
+    plan: SubscriptionPlan,
+    multiplier: number
+  ) => void
   onUpgrade: (
     subscription: UserSubscription,
     plan: SubscriptionPlan,
@@ -98,7 +104,18 @@ export function SubscriptionPlanTile(props: SubscriptionPlanTileProps) {
     </Button>
   )
   if (props.currentSubscription && multiplier === currentMultiplier) {
-    action = (
+    const subscription = props.currentSubscription
+    action = props.onRenew ? (
+      <Button
+        variant='outline'
+        className='w-full'
+        onClick={() => props.onRenew?.(subscription, view, multiplier)}
+        aria-label={t('Renew {{plan}}', { plan: props.plan.title })}
+      >
+        <RefreshCw aria-hidden='true' />
+        {t('Your current plan')} · {t('Renew')}
+      </Button>
+    ) : (
       <Button variant='outline' className='w-full' disabled>
         {t('Your current plan')}
       </Button>
