@@ -178,6 +178,11 @@ func SetApiRouter(router *gin.Engine) {
 			{
 				adminRoute.GET("/", controller.GetAllUsers)
 				adminRoute.GET("/topup", controller.GetAllTopUps)
+				adminRoute.GET("/topup/stats/overview", controller.GetRevenueStatsOverview)
+				adminRoute.GET("/topup/stats/trend", controller.GetRevenueStatsTrend)
+				adminRoute.GET("/topup/stats/payers", controller.GetRevenueStatsPayers)
+				adminRoute.GET("/topup/stats/monthly", controller.GetRevenueStatsMonthly)
+				adminRoute.GET("/topup/stats/top-users", controller.GetRevenueStatsTopUsers)
 				adminRoute.GET("/referral-rewards", controller.AdminGetReferralRewards)
 				adminRoute.POST("/referral-rewards/:id/reverse", middleware.CriticalRateLimit(), controller.AdminReverseReferralReward)
 				adminRoute.GET("/invite-rewards", controller.AdminGetInviteRewards)

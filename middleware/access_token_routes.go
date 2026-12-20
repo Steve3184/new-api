@@ -170,6 +170,11 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	// router/api-router.go: /api/user (admin)
 	"GET /api/user/":                                    accessTokenScopeRule("user:read"),
 	"GET /api/user/topup":                               accessTokenScopeRule("billing:read"),
+	"GET /api/user/topup/stats/overview":                accessTokenScopeRule("billing:read"),
+	"GET /api/user/topup/stats/trend":                   accessTokenScopeRule("billing:read"),
+	"GET /api/user/topup/stats/payers":                  accessTokenScopeRule("billing:read"),
+	"GET /api/user/topup/stats/monthly":                 accessTokenScopeRule("billing:read"),
+	"GET /api/user/topup/stats/top-users":               accessTokenScopeRule("billing:read"),
 	"GET /api/user/referral-rewards":                    accessTokenScopeRule("billing:read"),
 	"POST /api/user/referral-rewards/:id/reverse":       accessTokenScopeRule("billing:write"),
 	"GET /api/user/invite-rewards":                      accessTokenScopeRule("billing:read"),
