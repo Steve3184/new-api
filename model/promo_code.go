@@ -695,21 +695,27 @@ func releasePromoReservationTx(tx *gorm.DB, tradeNo string) error {
 // code's limits allow it; otherwise honored is false and the order gets no
 // bonus.
 func claimPromoUsageTx(tx *gorm.DB, tradeNo string) (usage *PromoCodeUsage, honored bool, err error) {
-	usage = &PromoCodeUsage{}
-	if err := lockForUpdate(tx).Where("trade_no = ?", tradeNo).First(usage).Error; err != nil {
+	var ref PromoCodeUsage
+	if err := tx.Select("promo_code_id").Where("trade_no = ?", tradeNo).First(&ref).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, false, nil
 		}
+		return nil, false, err
+	}
+	// Lock the code before its usage, the order a checkout takes them in, so
+	// a payment settling while the same user checks out again cannot deadlock.
+	var promo PromoCode
+	if err := lockForUpdate(tx.Unscoped()).First(&promo, ref.PromoCodeId).Error; err != nil {
+		return nil, false, err
+	}
+	usage = &PromoCodeUsage{}
+	if err := lockForUpdate(tx).Where("trade_no = ?", tradeNo).First(usage).Error; err != nil {
 		return nil, false, err
 	}
 	if usage.Status == PromoUsageUsed {
 		return usage, true, nil
 	}
 	if usage.Status == PromoUsageReleased && usage.Mode == PromoModeBonus {
-		var promo PromoCode
-		if err := lockForUpdate(tx.Unscoped()).First(&promo, usage.PromoCodeId).Error; err != nil {
-			return nil, false, err
-		}
 		total, mine, err := countPromoUsagesTx(tx, promo.Id, usage.UserId)
 		if err != nil {
 			return nil, false, err
