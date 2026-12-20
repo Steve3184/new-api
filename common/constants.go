@@ -355,6 +355,11 @@ var (
 	// allowance for other critical operations. Quotes are not rate limited.
 	PaymentRateLimitNum            = 30
 	PaymentRateLimitDuration int64 = 20 * 60
+	// Checking a promo code has its own per-user bucket: codes are short and
+	// human-readable, so the bucket bounds guessing while leaving room for
+	// the re-quotes of a checkout.
+	PromoRateLimitNum            = 120
+	PromoRateLimitDuration int64 = 20 * 60
 
 	UploadRateLimitNum            = 10
 	UploadRateLimitDuration int64 = 60

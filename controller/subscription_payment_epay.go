@@ -19,10 +19,12 @@ import (
 )
 
 type SubscriptionEpayPayRequest struct {
-	Multiplier    int    `json:"multiplier"`
-	PlanId        int    `json:"plan_id"`
-	PaymentMethod string `json:"payment_method"`
-	EpayGatewayID string `json:"epay_gateway"`
+	Multiplier          int    `json:"multiplier"`
+	PlanId              int    `json:"plan_id"`
+	PaymentMethod       string `json:"payment_method"`
+	EpayGatewayID       string `json:"epay_gateway"`
+	RenewSubscriptionId int    `json:"renew_subscription_id"`
+	PromoCode           string `json:"promo_code"`
 }
 
 func SubscriptionRequestEpay(c *gin.Context) {
@@ -36,27 +38,19 @@ func SubscriptionRequestEpay(c *gin.Context) {
 		return
 	}
 
-	plan, err := model.GetSubscriptionPlanTier(req.PlanId, req.Multiplier)
-	if err != nil {
-		common.ApiError(c, err)
-		return
-	}
-	if !plan.Enabled {
-		common.ApiErrorT(c, "Subscription plan is not enabled")
-		return
-	}
-	if plan.PriceAmount < 0.01 {
-		common.ApiErrorT(c, "Plan amount is too low")
-		return
-	}
 	if operation_setting.GetPayMethodForGateway(req.PaymentMethod, req.EpayGatewayID) == nil {
 		common.ApiErrorT(c, "Payment method does not exist")
 		return
 	}
-
 	userId := c.GetInt("id")
-	if err := model.CheckSubscriptionPurchaseCapacity(nil, userId, plan); err != nil {
+	checkout, err := prepareSubscriptionCheckout(userId, req.PlanId, req.Multiplier, req.RenewSubscriptionId, req.PromoCode, req.PaymentMethod)
+	if err != nil {
 		common.ApiError(c, err)
+		return
+	}
+	plan := checkout.plan
+	if plan.PriceAmount < 0.01 {
+		common.ApiErrorT(c, "Plan amount is too low")
 		return
 	}
 
@@ -86,7 +80,7 @@ func SubscriptionRequestEpay(c *gin.Context) {
 		return
 	}
 
-	payMoney := applyEpayFee(plan.PriceAmount, req.PaymentMethod, req.EpayGatewayID)
+	payMoney := applyEpayFee(checkout.priced.PriceAmount, req.PaymentMethod, req.EpayGatewayID)
 	if payMoney < 0.01 || math.IsNaN(payMoney) || math.IsInf(payMoney, 0) {
 		common.ApiErrorMsg(c, "套餐支付金额无效")
 		return
@@ -108,8 +102,10 @@ func SubscriptionRequestEpay(c *gin.Context) {
 		CreateTime:      time.Now().Unix(),
 		Status:          common.TopUpStatusPending,
 	}
-	if err := order.Insert(); err != nil {
-		common.ApiErrorT(c, "Failed to create order")
+	checkout.opts.Apply(order)
+	originalMoney := applyEpayFee(plan.PriceAmount, req.PaymentMethod, req.EpayGatewayID)
+	if err := order.InsertWithPromo(checkout.reserve(originalMoney, payMoney, "CNY")); err != nil {
+		common.ApiError(c, promoOrderError(err, "Failed to create order"))
 		return
 	}
 	uri, params, err := client.Purchase(&epay.PurchaseArgs{

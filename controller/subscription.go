@@ -30,9 +30,11 @@ type BillingPreferenceRequest struct {
 }
 
 type SubscriptionBalancePayRequest struct {
-	PlanId     int  `json:"plan_id"`
-	Multiplier int  `json:"multiplier"`
-	AutoRenew  bool `json:"auto_renew"`
+	PlanId              int    `json:"plan_id"`
+	Multiplier          int    `json:"multiplier"`
+	AutoRenew           bool   `json:"auto_renew"`
+	RenewSubscriptionId int    `json:"renew_subscription_id"`
+	PromoCode           string `json:"promo_code"`
 }
 
 type SubscriptionRenewalRequest struct {
@@ -299,7 +301,12 @@ func SubscriptionRequestBalancePay(c *gin.Context) {
 		return
 	}
 
-	if err := model.PurchaseSubscriptionWithBalance(userId, req.PlanId, req.Multiplier, req.AutoRenew); err != nil {
+	checkout, err := prepareSubscriptionCheckout(userId, req.PlanId, req.Multiplier, req.RenewSubscriptionId, req.PromoCode, model.PaymentMethodBalance)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if err := model.PurchaseSubscriptionWithBalanceCheckout(userId, req.PlanId, req.Multiplier, req.AutoRenew, checkout.opts); err != nil {
 		common.ApiError(c, err)
 		return
 	}

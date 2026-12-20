@@ -22,7 +22,8 @@ import (
 )
 
 type WaffoPancakePayRequest struct {
-	Amount int64 `json:"amount"`
+	Amount    int64  `json:"amount"`
+	PromoCode string `json:"promo_code"`
 }
 
 type waffoPancakeCheckoutPrice struct {
@@ -103,7 +104,7 @@ func RequestWaffoPancakeAmount(c *gin.Context) {
 		return
 	}
 
-	price, err := getWaffoPancakeCheckoutPrice(c.Request.Context(), req.Amount, group)
+	price, err := getWaffoPancakeCheckoutPrice(c.Request.Context(), req.Amount, group, nil)
 	if err != nil {
 		logger.LogError(c.Request.Context(), fmt.Sprintf("Waffo Pancake 获取商品价格失败 amount=%d error=%q", req.Amount, err.Error()))
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "获取 Waffo Pancake 商品价格失败"})
@@ -117,7 +118,7 @@ func RequestWaffoPancakeAmount(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "success", "data": fmt.Sprintf("%.2f", price.Money)})
 }
 
-func getWaffoPancakePayMoney(amount int64, group string) float64 {
+func getWaffoPancakePayMoney(amount int64, group string, adjust *model.PromoPriceAdjustment) float64 {
 	dAmount := decimal.NewFromInt(amount)
 	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens {
 		dAmount = dAmount.
@@ -140,7 +141,7 @@ func getWaffoPancakePayMoney(amount int64, group string) float64 {
 	}
 
 	discount := 1.0
-	if ds, ok := operation_setting.GetPaymentSetting().AmountDiscount[int(amount)]; ok && ds > 0 {
+	if ds, ok := operation_setting.GetPaymentSetting().AmountDiscount[int(amount)]; ok && ds > 0 && !adjust.SkipsAmountDiscount() {
 		discount = ds
 	}
 
@@ -148,12 +149,14 @@ func getWaffoPancakePayMoney(amount int64, group string) float64 {
 		Mul(decimal.NewFromFloat(topupGroupRatio)).
 		Mul(decimal.NewFromFloat(discount))
 
-	return payMoney.InexactFloat64()
+	return adjust.ApplyRatio(payMoney).InexactFloat64()
 }
 
-func getWaffoPancakeCheckoutPrice(ctx context.Context, amount int64, group string) (*waffoPancakeCheckoutPrice, error) {
+// getWaffoPancakeCheckoutPrice prices a top-up. A configured product price is
+// fixed, so a promo adjustment only reaches the price-snapshot mode.
+func getWaffoPancakeCheckoutPrice(ctx context.Context, amount int64, group string, adjust *model.PromoPriceAdjustment) (*waffoPancakeCheckoutPrice, error) {
 	if !setting.WaffoPancakeUseConfiguredProductPrice {
-		payMoney := getWaffoPancakePayMoney(amount, group)
+		payMoney := getWaffoPancakePayMoney(amount, group, adjust)
 		return finalizeWaffoPancakeCheckoutPrice(&waffoPancakeCheckoutPrice{
 			Money:    payMoney,
 			Currency: "USD",
@@ -494,7 +497,13 @@ func RequestWaffoPancakePay(c *gin.Context) {
 		return
 	}
 
-	price, err := getWaffoPancakeCheckoutPrice(c.Request.Context(), req.Amount, group)
+	promo, err := resolveTopUpPromo(id, req.PromoCode, req.Amount, model.PaymentMethodWaffoPancake)
+	if err != nil {
+		paymentError(c, err)
+		return
+	}
+	adjust := promo.PriceAdjustment()
+	price, err := getWaffoPancakeCheckoutPrice(c.Request.Context(), req.Amount, group, adjust)
 	if err != nil {
 		logger.LogError(c.Request.Context(), fmt.Sprintf("Waffo Pancake 获取商品价格失败 user_id=%d amount=%d error=%q", id, req.Amount, err.Error()))
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "获取 Waffo Pancake 商品价格失败"})
@@ -504,6 +513,16 @@ func RequestWaffoPancakePay(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "充值金额过低"})
 		return
 	}
+	originalMoney := price.Money
+	if adjust != nil {
+		original, err := getWaffoPancakeCheckoutPrice(c.Request.Context(), req.Amount, group, nil)
+		if err != nil {
+			c.JSON(http.StatusOK, gin.H{"message": "error", "data": "获取 Waffo Pancake 商品价格失败"})
+			return
+		}
+		originalMoney = original.Money
+	}
+	creditQuota, _ := getTopUpQuota(req.Amount)
 
 	tradeNo := fmt.Sprintf("WAFFO_PANCAKE-%d-%d-%s", id, time.Now().UnixMilli(), randstr.String(6))
 	topUp := &model.TopUp{
@@ -517,9 +536,9 @@ func RequestWaffoPancakePay(c *gin.Context) {
 		CreateTime:      time.Now().Unix(),
 		Status:          common.TopUpStatusPending,
 	}
-	if err := topUp.Insert(); err != nil {
+	if err := topUp.InsertWithPromo(promo.Reserve(int64(creditQuota), originalMoney, price.Money, price.Currency)); err != nil {
 		logger.LogError(c.Request.Context(), common.LogText("Waffo Pancake failed to create top-up order user_id=%d trade_no=%s amount=%d error=%q", id, tradeNo, req.Amount, err.Error()))
-		paymentError(c, common.NewMessage("Failed to create order"))
+		paymentError(c, promoOrderError(err, "Failed to create order"))
 		return
 	}
 
@@ -535,8 +554,7 @@ func RequestWaffoPancakePay(c *gin.Context) {
 	})
 	if err != nil {
 		logger.LogError(c.Request.Context(), common.LogText("Waffo Pancake failed to create checkout session user_id=%d trade_no=%s error=%q", id, tradeNo, err.Error()))
-		topUp.Status = common.TopUpStatusFailed
-		_ = topUp.Update()
+		_ = model.FailPendingTopUp(topUp)
 		paymentError(c, common.NewMessage("Failed to start payment"))
 		return
 	}

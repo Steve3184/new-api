@@ -38,6 +38,8 @@ type StripePayRequest struct {
 	// CancelURL is the optional custom URL to redirect when payment is canceled.
 	// If empty, defaults to the server's console topup page.
 	CancelURL string `json:"cancel_url,omitempty"`
+	// PromoCode is an optional bonus-mode promo code.
+	PromoCode string `json:"promo_code,omitempty"`
 }
 
 type StripeAdaptor struct {
@@ -61,7 +63,7 @@ func (*StripeAdaptor) RequestAmount(c *gin.Context, req *StripePayRequest) {
 	if rejectInvalidCreditedQuota(c, id, getStripeCreditedQuota(req.Amount, group)) {
 		return
 	}
-	payMoney := getStripePayMoney(float64(req.Amount), group)
+	payMoney := getStripePayMoney(float64(req.Amount), group, nil)
 	if payMoney <= 0.01 {
 		paymentError(c, common.NewMessage("Payment amount is too low"))
 		return
@@ -100,9 +102,15 @@ func (*StripeAdaptor) RequestPay(c *gin.Context, req *StripePayRequest) {
 		return
 	}
 	chargedMoney := GetChargedAmount(float64(req.Amount), *user)
-	if rejectInvalidCreditedQuota(c, id,
-		decimal.NewFromFloat(chargedMoney).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
-	) {
+	creditedQuota := decimal.NewFromFloat(chargedMoney).Mul(decimal.NewFromFloat(common.QuotaPerUnit))
+	if rejectInvalidCreditedQuota(c, id, creditedQuota) {
+		return
+	}
+	// The Stripe Price ID fixes what a top-up charges, so only bonus codes
+	// apply here; resolveTopUpPromo rejects discount codes.
+	promo, err := resolveTopUpPromo(id, req.PromoCode, req.Amount, model.PaymentMethodStripe)
+	if err != nil {
+		paymentError(c, err)
 		return
 	}
 
@@ -124,10 +132,10 @@ func (*StripeAdaptor) RequestPay(c *gin.Context, req *StripePayRequest) {
 		CreateTime:      time.Now().Unix(),
 		Status:          common.TopUpStatusPending,
 	}
-	err = topUp.Insert()
+	err = topUp.InsertWithPromo(promo.Reserve(creditedQuota.IntPart(), chargedMoney, chargedMoney, "USD"))
 	if err != nil {
 		logger.LogError(c.Request.Context(), common.LogText("Stripe failed to create top-up order user_id=%d trade_no=%s amount=%d error=%q", id, referenceId, req.Amount, err.Error()))
-		paymentError(c, common.NewMessage("Failed to create order"))
+		paymentError(c, promoOrderError(err, "Failed to create order"))
 		return
 	}
 	_ = model.SaveTopUpPayURL(referenceId, checkout.URL, time.Now().Unix()+23*60*60)
@@ -267,8 +275,7 @@ func sessionAsyncPaymentFailed(ctx context.Context, referenceId, callerIp string
 		return
 	}
 
-	topUp.Status = common.TopUpStatusFailed
-	if err := topUp.Update(); err != nil {
+	if err := model.FailPendingTopUp(topUp); err != nil {
 		logger.LogError(ctx, common.LogText("Stripe failed to mark top-up order as failed trade_no=%s client_ip=%s error=%q", referenceId, callerIp, err.Error()))
 		return
 	}
@@ -478,7 +485,7 @@ func getStripeCreditedQuota(amount int64, group string) decimal.Decimal {
 		Mul(decimal.NewFromFloat(common.QuotaPerUnit))
 }
 
-func getStripePayMoney(amount float64, group string) float64 {
+func getStripePayMoney(amount float64, group string, adjust *model.PromoPriceAdjustment) float64 {
 	originalAmount := amount
 	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens {
 		amount = amount / common.QuotaPerUnit
@@ -490,13 +497,13 @@ func getStripePayMoney(amount float64, group string) float64 {
 	}
 	// apply optional preset discount by the original request amount (if configured), default 1.0
 	discount := 1.0
-	if ds, ok := operation_setting.GetPaymentSetting().AmountDiscount[int(originalAmount)]; ok {
+	if ds, ok := operation_setting.GetPaymentSetting().AmountDiscount[int(originalAmount)]; ok && !adjust.SkipsAmountDiscount() {
 		if ds > 0 {
 			discount = ds
 		}
 	}
 	payMoney := amount * setting.StripeUnitPrice * topupGroupRatio * discount
-	return payMoney
+	return adjust.ApplyRatioFloat(payMoney)
 }
 
 func getStripeMinTopup() int64 {

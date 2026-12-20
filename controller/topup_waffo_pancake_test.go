@@ -98,7 +98,7 @@ func TestGetWaffoPancakePayMoney(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			operation_setting.GetGeneralSetting().QuotaDisplayType = tc.quotaDisplayType
-			actual := getWaffoPancakePayMoney(tc.amount, tc.group)
+			actual := getWaffoPancakePayMoney(tc.amount, tc.group, nil)
 			require.InDelta(t, tc.expected, actual, 0.000001)
 		})
 	}
@@ -123,7 +123,7 @@ func TestGetWaffoPancakePayMoney_UsesUSDToSystemCurrencyRate(t *testing.T) {
 	require.NoError(t, common.UpdateTopupGroupRatioByJSONString(`{"default":1}`))
 
 	// 1 USD = 6.55 system currency units, so a 655-unit top-up costs $100.
-	actual := getWaffoPancakePayMoney(655, "default")
+	actual := getWaffoPancakePayMoney(655, "default", nil)
 	require.InDelta(t, 100, actual, 0.000001)
 }
 
@@ -259,7 +259,7 @@ func TestGetWaffoPancakeCheckoutPriceAppliesGlobalFeeAndMatchesSnapshot(t *testi
 	}}
 	require.NoError(t, common.UpdateTopupGroupRatioByJSONString(`{"default":1}`))
 
-	price, err := getWaffoPancakeCheckoutPrice(t.Context(), 10, "default")
+	price, err := getWaffoPancakeCheckoutPrice(t.Context(), 10, "default", nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, "10.65", price.PriceSnapshot.Amount)

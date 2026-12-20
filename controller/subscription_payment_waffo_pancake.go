@@ -16,8 +16,10 @@ import (
 )
 
 type SubscriptionWaffoPancakePayRequest struct {
-	Multiplier int `json:"multiplier"`
-	PlanId     int `json:"plan_id"`
+	Multiplier          int    `json:"multiplier"`
+	PlanId              int    `json:"plan_id"`
+	RenewSubscriptionId int    `json:"renew_subscription_id"`
+	PromoCode           string `json:"promo_code"`
 }
 
 func SubscriptionRequestWaffoPancakePay(c *gin.Context) {
@@ -31,19 +33,26 @@ func SubscriptionRequestWaffoPancakePay(c *gin.Context) {
 		return
 	}
 
-	plan, err := model.GetSubscriptionPlanTier(req.PlanId, req.Multiplier)
+	userId := c.GetInt("id")
+	checkout, err := prepareSubscriptionCheckout(userId, req.PlanId, req.Multiplier, req.RenewSubscriptionId, req.PromoCode, model.PaymentMethodWaffoPancake)
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	if !plan.Enabled {
-		common.ApiErrorT(c, "Subscription plan is not enabled")
-		return
-	}
-	price, err := resolveSubscriptionPancakePrice(c.Request.Context(), plan)
+	plan := checkout.plan
+	// A plan with its own Pancake product charges that product's price, so a
+	// discount only reaches plans priced through the gateway product.
+	price, err := resolveSubscriptionPancakePrice(c.Request.Context(), checkout.priced)
 	if err != nil {
 		common.ApiErrorMsg(c, "获取 Waffo Pancake 商品价格失败")
 		return
+	}
+	originalPrice := price
+	if checkout.opts.Promo.IsDiscount() {
+		if originalPrice, err = resolveSubscriptionPancakePrice(c.Request.Context(), plan); err != nil {
+			common.ApiErrorMsg(c, "获取 Waffo Pancake 商品价格失败")
+			return
+		}
 	}
 	if err := validateSubscriptionPaymentMinimum(price.Amount, price.Currency, model.PaymentMethodWaffoPancake, ""); err != nil {
 		common.ApiError(c, err)
@@ -56,7 +65,6 @@ func SubscriptionRequestWaffoPancakePay(c *gin.Context) {
 		common.ApiErrorT(c, "Waffo Pancake is not configured or key is invalid")
 		return
 	}
-	userId := c.GetInt("id")
 	user, err := model.GetUserById(userId, false)
 	if err != nil {
 		common.ApiError(c, err)
@@ -64,11 +72,6 @@ func SubscriptionRequestWaffoPancakePay(c *gin.Context) {
 	}
 	if user == nil {
 		common.ApiErrorT(c, "User does not exist")
-		return
-	}
-
-	if err := model.CheckSubscriptionPurchaseCapacity(nil, userId, plan); err != nil {
-		common.ApiError(c, err)
 		return
 	}
 
@@ -88,9 +91,10 @@ func SubscriptionRequestWaffoPancakePay(c *gin.Context) {
 		CreateTime:      time.Now().Unix(),
 		Status:          common.TopUpStatusPending,
 	}
-	if err := order.Insert(); err != nil {
+	checkout.opts.Apply(order)
+	if err := order.InsertWithPromo(checkout.reserve(originalPrice.Amount, price.Amount, price.Currency)); err != nil {
 		logger.LogError(c.Request.Context(), common.LogText("Waffo Pancake failed to create subscription order user_id=%d plan_id=%d trade_no=%s error=%q", userId, plan.Id, tradeNo, err.Error()))
-		paymentError(c, common.NewMessage("Failed to create order"))
+		paymentError(c, promoOrderError(err, "Failed to create order"))
 		return
 	}
 
@@ -106,8 +110,7 @@ func SubscriptionRequestWaffoPancakePay(c *gin.Context) {
 	})
 	if err != nil {
 		logger.LogError(c.Request.Context(), common.LogText("Waffo Pancake failed to create subscription checkout session user_id=%d plan_id=%d trade_no=%s error=%q", userId, plan.Id, tradeNo, err.Error()))
-		order.Status = common.TopUpStatusFailed
-		_ = order.Update()
+		_ = model.FailPendingSubscriptionOrder(order)
 		paymentError(c, common.NewMessage("Failed to start payment"))
 		return
 	}

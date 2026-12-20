@@ -91,12 +91,12 @@ func TestMoneroQuoteUSDUsesConfiguredSystemCurrencyRate(t *testing.T) {
 	operation_setting.GetGeneralSetting().CustomCurrencyExchangeRate = 1
 	setting.MoneroUSDToCurrencyRate = 7.25
 
-	quote, err := moneroQuoteUSD(725, "default")
+	quote, err := moneroQuoteUSD(725, "default", nil)
 	require.NoError(t, err)
 	assert.Equal(t, "100.000000000000", quote.StringFixed(12))
 
 	setting.MoneroUSDToCurrencyRate = 0
-	quote, err = moneroQuoteUSD(725, "default")
+	quote, err = moneroQuoteUSD(725, "default", nil)
 	require.NoError(t, err)
 	assert.Equal(t, "725.000000000000", quote.StringFixed(12))
 }

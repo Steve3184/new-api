@@ -68,6 +68,11 @@ var auditRouteActions = map[string]string{
 	"DELETE /api/redemption/:id":     "redemption.delete",
 	"DELETE /api/redemption/invalid": "redemption.delete_invalid",
 
+	// 优惠码
+	"POST /api/promo/":      "promo.create",
+	"PUT /api/promo/":       "promo.update",
+	"DELETE /api/promo/:id": "promo.delete",
+
 	// 预填组
 	"POST /api/prefill_group/":      "prefill_group.create",
 	"PUT /api/prefill_group/":       "prefill_group.update",

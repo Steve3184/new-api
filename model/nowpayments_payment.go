@@ -55,11 +55,17 @@ type NowPaymentsPayment struct {
 }
 
 func CreateNowPaymentsTopUp(topUp *TopUp, payment *NowPaymentsPayment) error {
+	return CreateNowPaymentsTopUpWithPromo(topUp, payment, nil)
+}
+
+// CreateNowPaymentsTopUpWithPromo also stores the promo code reservation of
+// the order in the same transaction.
+func CreateNowPaymentsTopUpWithPromo(topUp *TopUp, payment *NowPaymentsPayment, reservation *PromoReservation) error {
 	if topUp == nil || payment == nil || payment.OrderID == "" || payment.PaymentID == "" {
 		return errors.New("NOWPayments top-up invoice is required")
 	}
 	return DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(topUp).Error; err != nil {
+		if err := createTopUpWithPromoTx(tx, topUp, reservation); err != nil {
 			return err
 		}
 		payment.TopUpID = &topUp.Id
@@ -81,25 +87,17 @@ func CreateNowPaymentsTopUp(topUp *TopUp, payment *NowPaymentsPayment) error {
 }
 
 func CreateNowPaymentsSubscription(order *SubscriptionOrder, payment *NowPaymentsPayment) error {
+	return CreateNowPaymentsSubscriptionWithPromo(order, payment, nil)
+}
+
+// CreateNowPaymentsSubscriptionWithPromo also stores the promo code
+// reservation of the order in the same transaction.
+func CreateNowPaymentsSubscriptionWithPromo(order *SubscriptionOrder, payment *NowPaymentsPayment, reservation *PromoReservation) error {
 	if order == nil || payment == nil || payment.OrderID == "" || payment.PaymentID == "" {
 		return errors.New("NOWPayments subscription invoice is required")
 	}
 	return DB.Transaction(func(tx *gorm.DB) error {
-		var user User
-		if err := lockForUpdate(tx).Select("id").Where("id = ?", order.UserId).First(&user).Error; err != nil {
-			return err
-		}
-		plan, err := syncSubscriptionPlanEntitlementTx(tx, order.PlanId)
-		if err != nil {
-			return err
-		}
-		if err := order.prepareLegacyCheckoutTx(tx, plan); err != nil {
-			return err
-		}
-		if err := CheckSubscriptionPurchaseCapacity(tx, order.UserId, plan); err != nil {
-			return err
-		}
-		if err := tx.Create(order).Error; err != nil {
+		if err := order.insertTx(tx, reservation); err != nil {
 			return err
 		}
 		payment.SubscriptionOrderID = &order.Id
@@ -320,7 +318,11 @@ func settleNowPaymentsTopUp(paymentID, gatewayStatus, actuallyPaid, payload, cal
 		if err := tx.Save(topUp).Error; err != nil {
 			return err
 		}
-		_, err = settleTopUp(tx, topUp, quotaToAdd, nil)
+		if topUp.IsRedemptionPurchase() {
+			_, err = settleTopUp(tx, topUp, quotaToAdd, nil)
+			return err
+		}
+		quotaToAdd, err = settleTopUp(tx, topUp, quotaToAdd, nil)
 		return err
 	})
 	if err != nil {
@@ -341,6 +343,7 @@ func settleNowPaymentsTopUp(paymentID, gatewayStatus, actuallyPaid, payload, cal
 		PaymentMethodNowPayments,
 		PaymentProviderNowPayments,
 	)
+	recordPromoBonusLog(topUp.UserId, topUp.promoBonus)
 	return false, nil
 }
 
@@ -434,7 +437,7 @@ func SettleNowPaymentsRepeatedDeposit(parentPaymentID, childPaymentID, gatewaySt
 		if err := tx.Save(topUp).Error; err != nil {
 			return err
 		}
-		_, err = settleTopUp(tx, topUp, quotaToAdd, nil)
+		quotaToAdd, err = settleTopUp(tx, topUp, quotaToAdd, nil)
 		return err
 	})
 	if err != nil || quotaToAdd == 0 {
@@ -448,6 +451,7 @@ func SettleNowPaymentsRepeatedDeposit(parentPaymentID, childPaymentID, gatewaySt
 		PaymentMethodNowPayments,
 		PaymentProviderNowPayments,
 	)
+	recordPromoBonusLog(topUp.UserId, topUp.promoBonus)
 	return nil
 }
 

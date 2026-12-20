@@ -195,6 +195,7 @@ type EpayRequest struct {
 	Amount        int64  `json:"amount"`
 	PaymentMethod string `json:"payment_method"`
 	EpayGatewayID string `json:"epay_gateway"`
+	PromoCode     string `json:"promo_code"`
 }
 
 type AmountRequest struct {
@@ -334,8 +335,8 @@ func epayFee(method, gatewayID string) (fixed, rate float64) {
 	return fixed, rate
 }
 
-func getEpayPayMoney(amount int64, group, method, gatewayID string) float64 {
-	return applyEpayFee(getPayMoney(amount, group), method, gatewayID)
+func getEpayPayMoney(amount int64, group, method, gatewayID string, adjust *model.PromoPriceAdjustment) float64 {
+	return applyEpayFee(getPayMoney(amount, group, adjust), method, gatewayID)
 }
 
 func applyEpayFee(payMoney float64, method, gatewayID string) float64 {
@@ -351,7 +352,9 @@ func applyEpayFee(payMoney float64, method, gatewayID string) float64 {
 	return base.InexactFloat64()
 }
 
-func getPayMoney(amount int64, group string) float64 {
+// getPayMoney is the price of a top-up before gateway fees. adjust carries a
+// promo code, which may replace the amount-tier discount or lower the price.
+func getPayMoney(amount int64, group string, adjust *model.PromoPriceAdjustment) float64 {
 	dAmount := decimal.NewFromInt(amount)
 	// 充值金额以“展示类型”为准：
 	// - USD/CNY: 前端传 amount 为金额单位；TOKENS: 前端传 tokens，需要换成 USD 金额
@@ -369,7 +372,7 @@ func getPayMoney(amount int64, group string) float64 {
 	dPrice := decimal.NewFromFloat(operation_setting.Price)
 	// apply optional preset discount by the original request amount (if configured), default 1.0
 	discount := 1.0
-	if ds, ok := operation_setting.GetPaymentSetting().AmountDiscount[int(amount)]; ok {
+	if ds, ok := operation_setting.GetPaymentSetting().AmountDiscount[int(amount)]; ok && !adjust.SkipsAmountDiscount() {
 		if ds > 0 {
 			discount = ds
 		}
@@ -378,7 +381,7 @@ func getPayMoney(amount int64, group string) float64 {
 
 	payMoney := dAmount.Mul(dPrice).Mul(dTopupGroupRatio).Mul(dDiscount)
 
-	return payMoney.InexactFloat64()
+	return adjust.ApplyRatio(payMoney).InexactFloat64()
 }
 
 func getMinTopup() int64 {
@@ -509,11 +512,22 @@ func RequestEpay(c *gin.Context) {
 		paymentError(c, common.NewMessage("Failed to get the user group"))
 		return
 	}
-	payMoney := getEpayPayMoney(req.Amount, group, req.PaymentMethod, req.EpayGatewayID)
+	promo, err := resolveTopUpPromo(id, req.PromoCode, req.Amount, req.PaymentMethod)
+	if err != nil {
+		paymentError(c, err)
+		return
+	}
+	adjust := promo.PriceAdjustment()
+	payMoney := getEpayPayMoney(req.Amount, group, req.PaymentMethod, req.EpayGatewayID, adjust)
 	if payMoney < 0.01 || math.IsNaN(payMoney) || math.IsInf(payMoney, 0) {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "充值金额过低"})
 		return
 	}
+	originalMoney := payMoney
+	if adjust != nil {
+		originalMoney = getEpayPayMoney(req.Amount, group, req.PaymentMethod, req.EpayGatewayID, nil)
+	}
+	creditQuota, _ := getTopUpQuota(req.Amount)
 
 	callBackAddress := service.GetCallbackAddress()
 	returnUrl, _ := url.Parse(paymentReturnPath("/usage-logs"))
@@ -561,10 +575,10 @@ func RequestEpay(c *gin.Context) {
 		CreateTime:      time.Now().Unix(),
 		Status:          common.TopUpStatusPending,
 	}
-	err = topUp.Insert()
+	err = topUp.InsertWithPromo(promo.Reserve(int64(creditQuota), originalMoney, payMoney, "CNY"))
 	if err != nil {
 		logger.LogError(c.Request.Context(), common.LogText("Epay failed to create top-up order user_id=%d trade_no=%s payment_method=%s amount=%d error=%q", id, tradeNo, req.PaymentMethod, req.Amount, err.Error()))
-		paymentError(c, common.NewMessage("Failed to create order"))
+		paymentError(c, promoOrderError(err, "Failed to create order"))
 		return
 	}
 	logger.LogInfo(c.Request.Context(), common.LogText("Epay top-up order created user_id=%d trade_no=%s payment_method=%s amount=%d money=%.2f uri=%q params=%q", id, tradeNo, req.PaymentMethod, req.Amount, payMoney, uri, common.GetJsonString(params)))
@@ -774,7 +788,7 @@ func RequestAmount(c *gin.Context) {
 		paymentError(c, common.NewMessage("Failed to get the user group"))
 		return
 	}
-	payMoney := getEpayPayMoney(req.Amount, group, req.PaymentMethod, req.EpayGatewayID)
+	payMoney := getEpayPayMoney(req.Amount, group, req.PaymentMethod, req.EpayGatewayID, nil)
 	if payMoney <= 0.01 || math.IsNaN(payMoney) || math.IsInf(payMoney, 0) {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "充值金额过低"})
 		return

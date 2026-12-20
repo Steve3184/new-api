@@ -320,7 +320,7 @@ func finalizeNowPaymentsPrice(amount decimal.Decimal) (decimal.Decimal, error) {
 	return amount, nil
 }
 
-func nowPaymentsTopUpQuote(amount int64, group string) (decimal.Decimal, int, error) {
+func nowPaymentsTopUpQuote(amount int64, group string, adjust *model.PromoPriceAdjustment) (decimal.Decimal, int, error) {
 	if amount <= 0 || math.IsNaN(common.QuotaPerUnit) || math.IsInf(common.QuotaPerUnit, 0) || common.QuotaPerUnit <= 0 {
 		return decimal.Zero, 0, errors.New("invalid NOWPayments top-up amount")
 	}
@@ -357,12 +357,13 @@ func nowPaymentsTopUpQuote(amount int64, group string) (decimal.Decimal, int, er
 		return decimal.Zero, 0, errors.New("top-up group ratio must be positive")
 	}
 	quote = quote.Mul(decimal.NewFromFloat(groupRatio))
-	if discount, ok := operation_setting.GetPaymentSetting().AmountDiscount[int(amount)]; ok {
+	if discount, ok := operation_setting.GetPaymentSetting().AmountDiscount[int(amount)]; ok && !adjust.SkipsAmountDiscount() {
 		if math.IsNaN(discount) || math.IsInf(discount, 0) || discount <= 0 {
 			return decimal.Zero, 0, errors.New("top-up discount must be positive")
 		}
 		quote = quote.Mul(decimal.NewFromFloat(discount))
 	}
+	quote = adjust.ApplyRatio(quote)
 	if !quote.IsPositive() {
 		return decimal.Zero, 0, errors.New("NOWPayments quote must be positive")
 	}
@@ -373,10 +374,16 @@ func nowPaymentsTopUpQuote(amount int64, group string) (decimal.Decimal, int, er
 // QuoteNowPaymentsTopUpPrice is the USD price a NOWPayments top-up will be
 // created with, fees included.
 func QuoteNowPaymentsTopUpPrice(amount int64, group string) (decimal.Decimal, error) {
+	return QuoteNowPaymentsTopUpPriceWithPromo(amount, group, nil)
+}
+
+// QuoteNowPaymentsTopUpPriceWithPromo is QuoteNowPaymentsTopUpPrice with a
+// promo code's price adjustment.
+func QuoteNowPaymentsTopUpPriceWithPromo(amount int64, group string, adjust *model.PromoPriceAdjustment) (decimal.Decimal, error) {
 	if !IsNowPaymentsTopUpEnabled() {
 		return decimal.Zero, errors.New("NOWPayments top-up is not configured")
 	}
-	quote, _, err := nowPaymentsTopUpQuote(amount, group)
+	quote, _, err := nowPaymentsTopUpQuote(amount, group, adjust)
 	return quote, err
 }
 
@@ -427,7 +434,7 @@ func EstimateNowPaymentsPayAmount(ctx context.Context, priceUSD decimal.Decimal,
 }
 
 func QuoteNowPaymentsPayMoney(amount int64, group string) (float64, error) {
-	quote, _, err := nowPaymentsTopUpQuote(amount, group)
+	quote, _, err := nowPaymentsTopUpQuote(amount, group, nil)
 	if err != nil {
 		return 0, err
 	}
@@ -435,6 +442,12 @@ func QuoteNowPaymentsPayMoney(amount int64, group string) (float64, error) {
 }
 
 func CreateNowPaymentsTopUp(ctx context.Context, userID int, amount int64, payCurrency string) (*NowPaymentsInvoice, error) {
+	return CreateNowPaymentsTopUpWithPromo(ctx, userID, amount, payCurrency, nil)
+}
+
+// CreateNowPaymentsTopUpWithPromo creates a wallet top-up invoice priced with
+// the promo code and reserves the code with the order.
+func CreateNowPaymentsTopUpWithPromo(ctx context.Context, userID int, amount int64, payCurrency string, promo *model.PromoCheckout) (*NowPaymentsInvoice, error) {
 	if !IsNowPaymentsTopUpEnabled() {
 		return nil, errors.New("NOWPayments top-up is not configured")
 	}
@@ -457,13 +470,21 @@ func CreateNowPaymentsTopUp(ctx context.Context, userID int, amount int64, payCu
 	if err != nil || user == nil {
 		return nil, errors.New("user not found")
 	}
-	quoteUSD, creditedQuota, err := nowPaymentsTopUpQuote(amount, user.Group)
+	adjust := promo.PriceAdjustment()
+	quoteUSD, creditedQuota, err := nowPaymentsTopUpQuote(amount, user.Group, adjust)
 	if err != nil {
 		return nil, err
 	}
 	if err := model.ValidateTopUpQuotaCapacity(userID, creditedQuota); err != nil {
 		return nil, err
 	}
+	originalUSD := quoteUSD
+	if adjust != nil {
+		if originalUSD, _, err = nowPaymentsTopUpQuote(amount, user.Group, nil); err != nil {
+			return nil, err
+		}
+	}
+	reservation := promo.Reserve(int64(creditedQuota), originalUSD.InexactFloat64(), quoteUSD.InexactFloat64(), "USD")
 	tradeID, err := common.GenerateRandomCharsKey(24)
 	if err != nil {
 		return nil, err
@@ -510,7 +531,7 @@ func CreateNowPaymentsTopUp(ctx context.Context, userID int, amount int64, payCu
 		ExpiresAt:     invoice.ExpiresAt,
 		CreateTime:    now,
 	}
-	if err := model.CreateNowPaymentsTopUp(topUp, payment); err != nil {
+	if err := model.CreateNowPaymentsTopUpWithPromo(topUp, payment, reservation); err != nil {
 		return nil, err
 	}
 	return invoice, nil
@@ -611,6 +632,12 @@ func GetNowPaymentsSubscriptionPriceUSD(plan *model.SubscriptionPlan) (decimal.D
 }
 
 func CreateNowPaymentsSubscription(ctx context.Context, userID, planID, multiplier int, payCurrency string) (*NowPaymentsInvoice, error) {
+	return CreateNowPaymentsSubscriptionWithOptions(ctx, userID, planID, multiplier, payCurrency, model.SubscriptionCheckoutOptions{})
+}
+
+// CreateNowPaymentsSubscriptionWithOptions creates a subscription invoice for
+// a purchase or renewal, priced with the promo code of opts.
+func CreateNowPaymentsSubscriptionWithOptions(ctx context.Context, userID, planID, multiplier int, payCurrency string, opts model.SubscriptionCheckoutOptions) (*NowPaymentsInvoice, error) {
 	if !IsNowPaymentsTopUpEnabled() {
 		return nil, errors.New("NOWPayments is not configured")
 	}
@@ -625,13 +652,20 @@ func CreateNowPaymentsSubscription(ctx context.Context, userID, planID, multipli
 	if !plan.Enabled || plan.PriceAmount <= 0 || math.IsNaN(plan.PriceAmount) || math.IsInf(plan.PriceAmount, 0) {
 		return nil, errors.New("subscription plan is unavailable")
 	}
-	if err := model.CheckSubscriptionPurchaseCapacity(nil, userID, plan); err != nil {
+	if err := model.CheckSubscriptionCheckout(userID, plan, opts.RenewSubscriptionId); err != nil {
 		return nil, err
 	}
-	priceUSD, err := GetNowPaymentsSubscriptionPriceUSD(plan)
+	priceUSD, err := GetNowPaymentsSubscriptionPriceUSD(opts.PricedPlan(plan))
 	if err != nil {
 		return nil, err
 	}
+	originalUSD := priceUSD
+	if opts.Promo.IsDiscount() {
+		if originalUSD, err = GetNowPaymentsSubscriptionPriceUSD(plan); err != nil {
+			return nil, err
+		}
+	}
+	reservation := opts.Promo.Reserve(0, originalUSD.InexactFloat64(), priceUSD.InexactFloat64(), "USD")
 	tradeID, err := common.GenerateRandomCharsKey(24)
 	if err != nil {
 		return nil, err
@@ -679,7 +713,8 @@ func CreateNowPaymentsSubscription(ctx context.Context, userID, planID, multipli
 		ExpiresAt:     invoice.ExpiresAt,
 		CreateTime:    now,
 	}
-	if err := model.CreateNowPaymentsSubscription(order, payment); err != nil {
+	opts.Apply(order)
+	if err := model.CreateNowPaymentsSubscriptionWithPromo(order, payment, reservation); err != nil {
 		return nil, err
 	}
 	return invoice, nil

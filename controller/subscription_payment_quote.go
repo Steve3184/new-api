@@ -176,15 +176,61 @@ func resolveSubscriptionPancakePrice(ctx context.Context, plan *model.Subscripti
 	return &subscriptionCheckoutPrice{Amount: price.Money, Currency: price.Currency, ProductID: productID, Snapshot: price.PriceSnapshot}, nil
 }
 
+// quoteSubscriptionCheckout is the price a checkout of plan, a usage tier view
+// that may carry a promo discount, charges with method.
+func quoteSubscriptionCheckout(ctx context.Context, plan *model.SubscriptionPlan, method string, gateway string) (*subscriptionCheckoutPrice, error) {
+	quote := &subscriptionCheckoutPrice{Amount: plan.PriceAmount, Currency: plan.Currency}
+	var err error
+	switch method {
+	case model.PaymentMethodBalance:
+	case model.PaymentMethodNowPayments:
+		price, priceErr := service.GetNowPaymentsSubscriptionPriceUSD(plan)
+		if priceErr != nil {
+			return nil, priceErr
+		}
+		quote.Amount, quote.Currency = price.InexactFloat64(), "USD"
+	case model.PaymentMethodStripe:
+		quote, err = resolveSubscriptionStripeCheckout(ctx, plan)
+		if err != nil {
+			return nil, err
+		}
+	case model.PaymentMethodCreem:
+		product, productErr := resolveSubscriptionCreemCheckout(ctx, plan)
+		if productErr != nil {
+			return nil, productErr
+		}
+		quote.Amount, quote.Currency = product.Price, product.Currency
+	case model.PaymentMethodWaffoPancake:
+		quote, err = resolveSubscriptionPancakePrice(ctx, plan)
+		if err != nil {
+			return nil, errors.New("获取 Waffo Pancake 商品价格失败")
+		}
+	default:
+		if operation_setting.GetPayMethodForGateway(method, gateway) == nil {
+			return nil, errors.New("不支持的支付方式")
+		}
+		quote.Amount = applyEpayFee(plan.PriceAmount, method, gateway)
+		quote.Currency = "CNY"
+	}
+	if quote.Amount < 0 || math.IsNaN(quote.Amount) || math.IsInf(quote.Amount, 0) {
+		return nil, errors.New("套餐支付金额无效")
+	}
+	if err := validateSubscriptionPaymentMinimum(quote.Amount, quote.Currency, method, gateway); err != nil {
+		return nil, err
+	}
+	return quote, nil
+}
+
 func SubscriptionRequestPaymentQuote(c *gin.Context) {
 	if !requirePaymentCompliance(c) {
 		return
 	}
 	var req struct {
-		PlanID     int    `json:"plan_id"`
-		Multiplier int    `json:"multiplier"`
-		Method     string `json:"payment_method"`
-		Gateway    string `json:"epay_gateway"`
+		PlanID              int    `json:"plan_id"`
+		Multiplier          int    `json:"multiplier"`
+		Method              string `json:"payment_method"`
+		Gateway             string `json:"epay_gateway"`
+		RenewSubscriptionID int    `json:"renew_subscription_id"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil || req.PlanID <= 0 {
 		common.ApiErrorMsg(c, "参数错误")
@@ -199,52 +245,12 @@ func SubscriptionRequestPaymentQuote(c *gin.Context) {
 		common.ApiErrorMsg(c, "套餐未启用")
 		return
 	}
-	if err := model.CheckSubscriptionPurchaseCapacity(nil, c.GetInt("id"), plan); err != nil {
+	if err := model.CheckSubscriptionCheckout(c.GetInt("id"), plan, req.RenewSubscriptionID); err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	quote := &subscriptionCheckoutPrice{Amount: plan.PriceAmount, Currency: plan.Currency}
-	switch req.Method {
-	case model.PaymentMethodBalance:
-	case model.PaymentMethodNowPayments:
-		price, priceErr := service.GetNowPaymentsSubscriptionPriceUSD(plan)
-		if priceErr != nil {
-			common.ApiError(c, priceErr)
-			return
-		}
-		quote.Amount, quote.Currency = price.InexactFloat64(), "USD"
-	case model.PaymentMethodStripe:
-		quote, err = resolveSubscriptionStripeCheckout(c.Request.Context(), plan)
-		if err != nil {
-			common.ApiError(c, err)
-			return
-		}
-	case model.PaymentMethodCreem:
-		product, productErr := resolveSubscriptionCreemCheckout(c.Request.Context(), plan)
-		if productErr != nil {
-			common.ApiError(c, productErr)
-			return
-		}
-		quote.Amount, quote.Currency = product.Price, product.Currency
-	case model.PaymentMethodWaffoPancake:
-		quote, err = resolveSubscriptionPancakePrice(c.Request.Context(), plan)
-		if err != nil {
-			common.ApiErrorMsg(c, "获取 Waffo Pancake 商品价格失败")
-			return
-		}
-	default:
-		if operation_setting.GetPayMethodForGateway(req.Method, req.Gateway) == nil {
-			common.ApiErrorMsg(c, "不支持的支付方式")
-			return
-		}
-		quote.Amount = applyEpayFee(plan.PriceAmount, req.Method, req.Gateway)
-		quote.Currency = "CNY"
-	}
-	if quote.Amount < 0 || math.IsNaN(quote.Amount) || math.IsInf(quote.Amount, 0) {
-		common.ApiErrorMsg(c, "套餐支付金额无效")
-		return
-	}
-	if err := validateSubscriptionPaymentMinimum(quote.Amount, quote.Currency, req.Method, req.Gateway); err != nil {
+	quote, err := quoteSubscriptionCheckout(c.Request.Context(), plan, req.Method, req.Gateway)
+	if err != nil {
 		common.ApiError(c, err)
 		return
 	}

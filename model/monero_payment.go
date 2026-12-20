@@ -53,11 +53,17 @@ type MoneroPaymentInvoice struct {
 }
 
 func CreateMoneroPaymentInvoice(topUp *TopUp, payment *MoneroPayment) error {
+	return CreateMoneroPaymentInvoiceWithPromo(topUp, payment, nil)
+}
+
+// CreateMoneroPaymentInvoiceWithPromo also stores the promo code reservation
+// of the order in the same transaction.
+func CreateMoneroPaymentInvoiceWithPromo(topUp *TopUp, payment *MoneroPayment, reservation *PromoReservation) error {
 	if topUp == nil || payment == nil {
 		return errors.New("monero invoice is required")
 	}
 	return DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(topUp).Error; err != nil {
+		if err := createTopUpWithPromoTx(tx, topUp, reservation); err != nil {
 			return err
 		}
 		payment.TopUpID = topUp.Id
@@ -284,5 +290,6 @@ func settleMoneroPayment(paymentID int, receivedAtomic string, transactionIDs []
 		PaymentMethodMonero,
 		PaymentProviderMonero,
 	)
+	recordPromoBonusLog(settled.TopUp.UserId, settled.TopUp.promoBonus)
 	return settled, quotaToAdd, nil
 }

@@ -11,7 +11,8 @@ import (
 )
 
 type MoneroPayRequest struct {
-	Amount int64 `json:"amount"`
+	Amount    int64  `json:"amount"`
+	PromoCode string `json:"promo_code"`
 }
 
 // RequestMoneroPay creates a unique wallet-RPC subaddress and freezes both the
@@ -23,8 +24,17 @@ func RequestMoneroPay(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "参数错误"})
 		return
 	}
-	invoice, err := service.CreateMoneroInvoice(c.Request.Context(), c.GetInt("id"), req.Amount)
+	promo, err := resolveTopUpPromo(c.GetInt("id"), req.PromoCode, req.Amount, model.PaymentMethodMonero)
 	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	invoice, err := service.CreateMoneroInvoiceWithPromo(c.Request.Context(), c.GetInt("id"), req.Amount, promo)
+	if err != nil {
+		if model.IsPromoCodeError(err) {
+			common.ApiError(c, err)
+			return
+		}
 		common.ApiErrorMsg(c, err.Error())
 		return
 	}

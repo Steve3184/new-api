@@ -14,8 +14,10 @@ import (
 )
 
 type SubscriptionStripePayRequest struct {
-	Multiplier int `json:"multiplier"`
-	PlanId     int `json:"plan_id"`
+	Multiplier          int    `json:"multiplier"`
+	PlanId              int    `json:"plan_id"`
+	RenewSubscriptionId int    `json:"renew_subscription_id"`
+	PromoCode           string `json:"promo_code"`
 }
 
 func SubscriptionRequestStripePay(c *gin.Context) {
@@ -29,15 +31,13 @@ func SubscriptionRequestStripePay(c *gin.Context) {
 		return
 	}
 
-	plan, err := model.GetSubscriptionPlanTier(req.PlanId, req.Multiplier)
+	userId := c.GetInt("id")
+	subCheckout, err := prepareSubscriptionCheckout(userId, req.PlanId, req.Multiplier, req.RenewSubscriptionId, req.PromoCode, model.PaymentMethodStripe)
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	if !plan.Enabled {
-		common.ApiErrorT(c, "Subscription plan is not enabled")
-		return
-	}
+	plan := subCheckout.plan
 	if !strings.HasPrefix(setting.StripeApiSecret, "sk_") && !strings.HasPrefix(setting.StripeApiSecret, "rk_") {
 		common.ApiErrorT(c, "Stripe is not configured or key is invalid")
 		return
@@ -46,7 +46,9 @@ func SubscriptionRequestStripePay(c *gin.Context) {
 		common.ApiErrorT(c, "Stripe webhook is not configured")
 		return
 	}
-	price, err := resolveSubscriptionStripeCheckout(c.Request.Context(), plan)
+	// A discount only reaches plans without a Stripe price; the priced plan
+	// then sets the amount of the one-time session.
+	price, err := resolveSubscriptionStripeCheckout(c.Request.Context(), subCheckout.priced)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -55,8 +57,14 @@ func SubscriptionRequestStripePay(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	originalPrice := price
+	if subCheckout.opts.Promo.IsDiscount() {
+		if originalPrice, err = resolveSubscriptionStripeCheckout(c.Request.Context(), plan); err != nil {
+			common.ApiError(c, err)
+			return
+		}
+	}
 
-	userId := c.GetInt("id")
 	user, err := model.GetUserById(userId, false)
 	if err != nil {
 		common.ApiError(c, err)
@@ -64,11 +72,6 @@ func SubscriptionRequestStripePay(c *gin.Context) {
 	}
 	if user == nil {
 		common.ApiErrorT(c, "User does not exist")
-		return
-	}
-
-	if err := model.CheckSubscriptionPurchaseCapacity(nil, userId, plan); err != nil {
-		common.ApiError(c, err)
 		return
 	}
 
@@ -109,7 +112,8 @@ func SubscriptionRequestStripePay(c *gin.Context) {
 		CreateTime:      time.Now().Unix(),
 		Status:          common.TopUpStatusPending,
 	}
-	if err := order.Insert(); err != nil {
+	subCheckout.opts.Apply(order)
+	if err := order.InsertWithPromo(subCheckout.reserve(originalPrice.Amount, price.Amount, price.Currency)); err != nil {
 		common.ApiError(c, err)
 		return
 	}

@@ -17,6 +17,7 @@ import (
 type NowPaymentsPayRequest struct {
 	Amount      int64  `json:"amount"`
 	PayCurrency string `json:"pay_currency"`
+	PromoCode   string `json:"promo_code"`
 }
 
 func RequestNowPaymentsPay(c *gin.Context) {
@@ -25,8 +26,17 @@ func RequestNowPaymentsPay(c *gin.Context) {
 		common.ApiErrorMsg(c, "invalid NOWPayments payment request")
 		return
 	}
-	invoice, err := service.CreateNowPaymentsTopUp(c.Request.Context(), c.GetInt("id"), request.Amount, request.PayCurrency)
+	promo, err := resolveTopUpPromo(c.GetInt("id"), request.PromoCode, request.Amount, model.PaymentMethodNowPayments)
 	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	invoice, err := service.CreateNowPaymentsTopUpWithPromo(c.Request.Context(), c.GetInt("id"), request.Amount, request.PayCurrency, promo)
+	if err != nil {
+		if model.IsPromoCodeError(err) {
+			common.ApiError(c, err)
+			return
+		}
 		common.ApiErrorMsg(c, err.Error())
 		return
 	}

@@ -7,8 +7,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Calcium-Ion/go-epay/epay"
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -283,4 +285,54 @@ func TestStripeCreditedQuotaIncludesGroupRatio(t *testing.T) {
 
 	require.NoError(t, common.UpdateTopupGroupRatioByJSONString(`{"free":0}`))
 	assert.True(t, decimal.NewFromInt(500000).Equal(getStripeCreditedQuota(1, "free")))
+}
+
+func TestPromoCodePricingAndPaymentMethods(t *testing.T) {
+	payment := operation_setting.GetPaymentSetting()
+	originalDiscount, originalPrice, originalPancake := payment.AmountDiscount, operation_setting.Price, setting.WaffoPancakeUseConfiguredProductPrice
+	t.Cleanup(func() {
+		payment.AmountDiscount = originalDiscount
+		operation_setting.Price = originalPrice
+		setting.WaffoPancakeUseConfiguredProductPrice = originalPancake
+	})
+	payment.AmountDiscount = map[int]float64{100: 0.9}
+	operation_setting.Price = 1
+
+	ratio := decimal.RequireFromString("0.8")
+	assert.InDelta(t, 90, getPayMoney(100, "default", nil), 1e-9)
+	assert.InDelta(t, 80, getPayMoney(100, "default", &model.PromoPriceAdjustment{SkipAmountDiscount: true, Ratio: ratio}), 1e-9, "a winning code replaces the tier discount")
+	assert.InDelta(t, 72, getPayMoney(100, "default", &model.PromoPriceAdjustment{Ratio: ratio}), 1e-9, "a stacked code applies after the tier discount")
+
+	// An epay order stores the discounted money, and the callback must match it.
+	gateway := &operation_setting.EpayGateway{ID: "promo"}
+	discounted := &epay.VerifyRes{ServiceTradeNo: "order-1", TradeNo: "provider-1", Type: "alipay", Money: "72.00"}
+	require.NoError(t, validateEpayCallbackOrder(gateway, discounted, "order-1", "alipay", 72, "promo"))
+	listPrice := &epay.VerifyRes{ServiceTradeNo: "order-1", TradeNo: "provider-1", Type: "alipay", Money: "90.00"}
+	require.ErrorContains(t, validateEpayCallbackOrder(gateway, listPrice, "order-1", "alipay", 72, "promo"), "amount does not match")
+
+	setting.WaffoPancakeUseConfiguredProductPrice = false
+	for method, supported := range map[string]bool{
+		"alipay":                        true,
+		model.PaymentMethodWaffo:        true,
+		model.PaymentMethodWaffoPancake: true,
+		model.PaymentMethodMonero:       true,
+		model.PaymentMethodNowPayments:  true,
+		model.PaymentMethodStripe:       false,
+		model.PaymentMethodCreem:        false,
+	} {
+		assert.Equal(t, supported, promoMethodSupported(model.PromoModeDiscount, model.PromoScopeTopUp, method, nil), method)
+		assert.True(t, promoMethodSupported(model.PromoModeBonus, model.PromoScopeTopUp, method, nil), method)
+	}
+	setting.WaffoPancakeUseConfiguredProductPrice = true
+	assert.False(t, promoMethodSupported(model.PromoModeDiscount, model.PromoScopeTopUp, model.PaymentMethodWaffoPancake, nil))
+
+	gatewayPriced := &model.SubscriptionPlan{}
+	productPriced := &model.SubscriptionPlan{StripePriceId: "price_1", WaffoPancakeProductId: "product_1"}
+	for _, method := range []string{model.PaymentMethodStripe, model.PaymentMethodWaffoPancake} {
+		assert.True(t, promoMethodSupported(model.PromoModeDiscount, model.PromoScopeSubscription, method, gatewayPriced), method)
+		assert.False(t, promoMethodSupported(model.PromoModeDiscount, model.PromoScopeSubscription, method, productPriced), method)
+		assert.True(t, promoMethodSupported(model.PromoModeBonus, model.PromoScopeSubscription, method, productPriced), method)
+	}
+	assert.False(t, promoMethodSupported(model.PromoModeDiscount, model.PromoScopeSubscription, model.PaymentMethodCreem, gatewayPriced))
+	assert.True(t, promoMethodSupported(model.PromoModeDiscount, model.PromoScopeSubscription, model.PaymentMethodBalance, productPriced))
 }

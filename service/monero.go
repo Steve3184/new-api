@@ -523,7 +523,7 @@ func getMoneroUSDPrice(ctx context.Context) (decimal.Decimal, error) {
 	return price, nil
 }
 
-func moneroQuoteUSD(amount int64, group string) (decimal.Decimal, error) {
+func moneroQuoteUSD(amount int64, group string, adjust *model.PromoPriceAdjustment) (decimal.Decimal, error) {
 	if amount <= 0 {
 		return decimal.Zero, errors.New("monero topup amount must be positive")
 	}
@@ -553,12 +553,13 @@ func moneroQuoteUSD(amount int64, group string) (decimal.Decimal, error) {
 		return decimal.Zero, errors.New("topup group ratio must be positive")
 	}
 	quote = quote.Mul(decimal.NewFromFloat(groupRatio))
-	if discount, ok := operation_setting.GetPaymentSetting().AmountDiscount[int(amount)]; ok {
+	if discount, ok := operation_setting.GetPaymentSetting().AmountDiscount[int(amount)]; ok && !adjust.SkipsAmountDiscount() {
 		if math.IsNaN(discount) || math.IsInf(discount, 0) || discount <= 0 {
 			return decimal.Zero, errors.New("topup discount must be positive")
 		}
 		quote = quote.Mul(decimal.NewFromFloat(discount))
 	}
+	quote = adjust.ApplyRatio(quote)
 	if !quote.IsPositive() {
 		return decimal.Zero, errors.New("monero quote must be positive")
 	}
@@ -568,17 +569,30 @@ func moneroQuoteUSD(amount int64, group string) (decimal.Decimal, error) {
 // QuoteMoneroPayMoney is the USD price of a Monero top-up. The XMR amount is
 // fixed only when the invoice is created, at the live XMR/USD rate.
 func QuoteMoneroPayMoney(amount int64, group string) (decimal.Decimal, error) {
+	return QuoteMoneroPayMoneyWithPromo(amount, group, nil)
+}
+
+// QuoteMoneroPayMoneyWithPromo is QuoteMoneroPayMoney with a promo code's
+// price adjustment.
+func QuoteMoneroPayMoneyWithPromo(amount int64, group string, adjust *model.PromoPriceAdjustment) (decimal.Decimal, error) {
 	if !IsMoneroTopUpEnabled() {
 		return decimal.Zero, errors.New("monero topup is not configured")
 	}
 	if amount < int64(operation_setting.MinTopUp) {
 		return decimal.Zero, fmt.Errorf("minimum topup is %d", operation_setting.MinTopUp)
 	}
-	return moneroQuoteUSD(amount, group)
+	return moneroQuoteUSD(amount, group, adjust)
 }
 
 func CreateMoneroInvoice(ctx context.Context, userID int, amount int64) (*MoneroInvoice, error) {
-	return createMoneroInvoice(ctx, userID, amount, nil)
+	return createMoneroInvoice(ctx, userID, amount, nil, nil)
+}
+
+// CreateMoneroInvoiceWithPromo creates a wallet top-up invoice priced with the
+// promo code. The frozen quota-per-USD rate is derived from the discounted
+// quote, so paying the discounted price credits the full amount.
+func CreateMoneroInvoiceWithPromo(ctx context.Context, userID int, amount int64, promo *model.PromoCheckout) (*MoneroInvoice, error) {
+	return createMoneroInvoice(ctx, userID, amount, nil, promo)
 }
 
 func CreateMoneroRedemptionInvoice(ctx context.Context, userID int, unitAmount int64, quantity int) (*MoneroInvoice, error) {
@@ -609,10 +623,10 @@ func CreateMoneroRedemptionInvoice(ctx context.Context, userID int, unitAmount i
 		RedemptionCount:  quantity,
 		RedemptionAmount: unitAmount,
 		RedemptionName:   fmt.Sprintf("Code %d", unitAmount),
-	})
+	}, nil)
 }
 
-func createMoneroInvoice(ctx context.Context, userID int, amount int64, orderOptions *model.TopUp) (*MoneroInvoice, error) {
+func createMoneroInvoice(ctx context.Context, userID int, amount int64, orderOptions *model.TopUp, promo *model.PromoCheckout) (*MoneroInvoice, error) {
 	if !IsMoneroTopUpEnabled() {
 		return nil, errors.New("monero topup is not configured")
 	}
@@ -623,9 +637,16 @@ func createMoneroInvoice(ctx context.Context, userID int, amount int64, orderOpt
 	if err != nil {
 		return nil, err
 	}
-	quoteUSD, err := moneroQuoteUSD(amount, user.Group)
+	adjust := promo.PriceAdjustment()
+	quoteUSD, err := moneroQuoteUSD(amount, user.Group, adjust)
 	if err != nil {
 		return nil, err
+	}
+	originalUSD := quoteUSD
+	if adjust != nil {
+		if originalUSD, err = moneroQuoteUSD(amount, user.Group, nil); err != nil {
+			return nil, err
+		}
 	}
 	usdPerXMR, err := getMoneroUSDPrice(ctx)
 	if err != nil {
@@ -699,7 +720,9 @@ func createMoneroInvoice(ctx context.Context, userID int, amount int64, orderOpt
 			topUp.RedemptionAmount = orderOptions.RedemptionAmount
 			topUp.RedemptionName = orderOptions.RedemptionName
 		}
-		if err := model.CreateMoneroPaymentInvoice(topUp, candidatePayment); err != nil {
+		creditQuota := quotaPerUSD.Mul(quoteUSD).Round(0).IntPart()
+		reservation := promo.Reserve(creditQuota, originalUSD.InexactFloat64(), quoteUSD.InexactFloat64(), "USD")
+		if err := model.CreateMoneroPaymentInvoiceWithPromo(topUp, candidatePayment, reservation); err != nil {
 			if errors.Is(err, model.ErrMoneroPaymentAddressConflict) {
 				logger.LogWarn(ctx, fmt.Sprintf("Monero wallet RPC returned an existing invoice address address_index=%d", addressIndex))
 				continue

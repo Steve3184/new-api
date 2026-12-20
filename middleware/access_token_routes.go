@@ -145,6 +145,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/user/topup":                         accessTokenScopeRule("wallet:write"),
 	"POST /api/user/pay":                           accessTokenScopeRule("wallet:write"),
 	"POST /api/user/amount":                        accessTokenScopeRule("wallet:read"),
+	"POST /api/user/promo/quote":                   accessTokenScopeRule("wallet:read"),
 	"POST /api/user/stripe/pay":                    accessTokenScopeRule("wallet:write"),
 	"POST /api/user/stripe/amount":                 accessTokenScopeRule("wallet:read"),
 	"POST /api/user/creem/pay":                     accessTokenScopeRule("wallet:write"),
@@ -321,6 +322,14 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"PUT /api/redemption/":           accessTokenScopeRule("redemption:write"),
 	"DELETE /api/redemption/invalid": accessTokenScopeRule("redemption:write"),
 	"DELETE /api/redemption/:id":     accessTokenScopeRule("redemption:write"),
+
+	// router/api-router.go: /api/promo (promo codes share the redemption scope)
+	"GET /api/promo/":           accessTokenScopeRule("redemption:read"),
+	"GET /api/promo/:id":        accessTokenScopeRule("redemption:read"),
+	"GET /api/promo/:id/usages": accessTokenScopeRule("redemption:read"),
+	"POST /api/promo/":          accessTokenScopeRule("redemption:write"),
+	"PUT /api/promo/":           accessTokenScopeRule("redemption:write"),
+	"DELETE /api/promo/:id":     accessTokenScopeRule("redemption:write"),
 
 	// router/api-router.go: /api/audit, /api/log, /api/data
 	"GET /api/audit/self":                       accessTokenScopeRule("usage:read"),

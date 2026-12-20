@@ -44,6 +44,14 @@ func TestValidateRedemptionPurchaseRejectsDisabledFeatureAndWalletBalance(t *tes
 		PaymentMethod: model.PaymentMethodBalance,
 	})
 	assert.EqualError(t, err, "兑换码购买不能使用余额")
+
+	_, err = validateRedemptionPurchase(ctx, RedemptionPurchaseRequest{
+		UnitAmount:    5,
+		Quantity:      1,
+		PaymentMethod: "alipay",
+		PromoCode:     "SPRING10",
+	})
+	assert.ErrorIs(t, err, model.ErrPromoCodeRedemptionBuy)
 }
 
 func TestRedemptionPurchaseMinAmountUsesConfiguredEpayMethodMinimum(t *testing.T) {

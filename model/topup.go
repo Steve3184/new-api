@@ -35,6 +35,12 @@ type TopUp struct {
 	// only returned by the owner-scoped resume endpoint.
 	PayURL          string `json:"-" gorm:"type:text"`
 	PayURLExpiresAt int64  `json:"-"`
+	// PromoCodeId marks an order placed with a promo code; its usage row,
+	// keyed by TradeNo, holds the details.
+	PromoCodeId int `json:"promo_code_id" gorm:"default:0"`
+
+	// promoBonus is the promo bonus credited by the settlement in progress.
+	promoBonus *promoBonus
 }
 
 // TopUpPayURLLifetime bounds how long a stored checkout link is offered when
@@ -79,6 +85,12 @@ var (
 )
 
 func (topUp *TopUp) Insert() error {
+	return topUp.InsertWithPromo(nil)
+}
+
+// InsertWithPromo inserts a pending order and, in the same transaction, the
+// reservation of its promo code. A nil reservation inserts the order alone.
+func (topUp *TopUp) InsertWithPromo(reservation *PromoReservation) error {
 	if topUp.PaymentCurrency == "" {
 		switch topUp.PaymentProvider {
 		case PaymentProviderEpay:
@@ -90,9 +102,29 @@ func (topUp *TopUp) Insert() error {
 	if err := topUp.SnapshotReferral(topUp.PaymentCurrency); err != nil {
 		return err
 	}
-	var err error
-	err = DB.Create(topUp).Error
-	return err
+	if reservation == nil {
+		return DB.Create(topUp).Error
+	}
+	if topUp.IsRedemptionPurchase() {
+		return ErrPromoCodeRedemptionBuy
+	}
+	return DB.Transaction(func(tx *gorm.DB) error {
+		return createTopUpWithPromoTx(tx, topUp, reservation)
+	})
+}
+
+func createTopUpWithPromoTx(tx *gorm.DB, topUp *TopUp, reservation *PromoReservation) error {
+	if reservation == nil {
+		return tx.Create(topUp).Error
+	}
+	if topUp.IsRedemptionPurchase() {
+		return ErrPromoCodeRedemptionBuy
+	}
+	if err := reservePromoUsageTx(tx, reservation, topUp.UserId, topUp.TradeNo, PromoScopeTopUp); err != nil {
+		return err
+	}
+	topUp.PromoCodeId = reservation.Checkout.Promo.Id
+	return tx.Create(topUp).Error
 }
 
 func (topUp *TopUp) IsRedemptionPurchase() bool {
@@ -168,6 +200,13 @@ func settleTopUp(tx *gorm.DB, topUp *TopUp, quota int, updates map[string]interf
 		return 0, ErrInvalidTopUpQuota
 	}
 	if !topUp.IsRedemptionPurchase() {
+		if topUp.PromoCodeId > 0 {
+			bonus, err := settleTopUpPromoTx(tx, topUp, quota)
+			if err != nil {
+				return 0, err
+			}
+			quota += bonus
+		}
 		if err := creditTopUpQuota(tx, topUp.UserId, quota, updates); err != nil {
 			return 0, err
 		}
@@ -278,6 +317,7 @@ type TopUpRecord struct {
 	*TopUp
 	CanContinuePayment bool                `json:"can_continue_payment"`
 	CryptoPayment      *TopUpCryptoPayment `json:"crypto_payment,omitempty"`
+	Promo              *TopUpPromo         `json:"promo,omitempty"`
 }
 
 // BuildTopUpRecords attaches resume availability and crypto payment details
@@ -285,7 +325,11 @@ type TopUpRecord struct {
 func BuildTopUpRecords(topUps []*TopUp) ([]*TopUpRecord, error) {
 	records := make([]*TopUpRecord, 0, len(topUps))
 	var nowPaymentsIDs, moneroIDs []int
+	var promoTradeNos []string
 	for _, topUp := range topUps {
+		if topUp.PromoCodeId > 0 {
+			promoTradeNos = append(promoTradeNos, topUp.TradeNo)
+		}
 		if topUp.OrderType == OrderTypeSubscription {
 			continue
 		}
@@ -317,9 +361,14 @@ func BuildTopUpRecords(topUps []*TopUp) ([]*TopUpRecord, error) {
 		}
 	}
 
+	promos, err := loadTopUpPromos(promoTradeNos)
+	if err != nil {
+		return nil, err
+	}
+
 	now := common.GetTimestamp()
 	for _, topUp := range topUps {
-		record := &TopUpRecord{TopUp: topUp}
+		record := &TopUpRecord{TopUp: topUp, Promo: promos[topUp.TradeNo]}
 		if topUp.OrderType == OrderTypeSubscription {
 			records = append(records, record)
 			continue
@@ -381,7 +430,31 @@ func UpdatePendingTopUpStatus(tradeNo string, expectedPaymentProvider string, ta
 		}
 
 		topUp.Status = targetStatus
-		return tx.Save(topUp).Error
+		if err := tx.Save(topUp).Error; err != nil {
+			return err
+		}
+		if topUp.PromoCodeId > 0 && targetStatus != common.TopUpStatusSuccess {
+			return releasePromoReservationTx(tx, topUp.TradeNo)
+		}
+		return nil
+	})
+}
+
+// FailPendingTopUp marks an order whose checkout could not be started as
+// failed and frees its promo code reservation.
+func FailPendingTopUp(topUp *TopUp) error {
+	if topUp == nil {
+		return nil
+	}
+	topUp.Status = common.TopUpStatusFailed
+	return DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Save(topUp).Error; err != nil {
+			return err
+		}
+		if topUp.PromoCodeId > 0 {
+			return releasePromoReservationTx(tx, topUp.TradeNo)
+		}
+		return nil
 	})
 }
 
@@ -458,6 +531,7 @@ func RechargeEpay(tradeNo string, actualPaymentMethod string, callerIp string, p
 
 	common.SysLog(common.LogText("Epay top-up succeeded trade_no=%s user_id=%d quota_to_add=%d money=%.2f", topUp.TradeNo, topUp.UserId, quotaToAdd, topUp.Money))
 	RecordTopupLog(topUp.UserId, common.NewMessage("Online top-up succeeded, amount added: {{quota}}, payment amount: {{amount}}", map[string]any{"quota": logger.FormatQuota(quotaToAdd), "amount": fmt.Sprintf("%f", topUp.Money)}), callerIp, topUp.PaymentMethod, PaymentProviderEpay)
+	recordPromoBonusLog(topUp.UserId, topUp.promoBonus)
 	return false, nil
 }
 
@@ -525,6 +599,7 @@ func Recharge(referenceId string, customerId string, callerIp string, paid ...Pa
 	syncCreditUserQuotaCache(topUp.UserId, quota, common.LogText("stripe topup"))
 
 	RecordTopupLog(topUp.UserId, common.NewMessage("Online top-up succeeded, amount added: {{quota}}, payment amount: {{amount}}", map[string]any{"quota": logger.FormatQuota(quota), "amount": topUp.Amount}), callerIp, topUp.PaymentMethod, PaymentMethodStripe)
+	recordPromoBonusLog(topUp.UserId, topUp.promoBonus)
 
 	return nil
 }
@@ -658,6 +733,7 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 	var paymentMethod string
 	var redemptionPurchase bool
 	var redemptionTopUp TopUp
+	var bonus *promoBonus
 
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		topUp := &TopUp{}
@@ -723,6 +799,7 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 		userId = topUp.UserId
 		payMoney = topUp.Money
 		paymentMethod = topUp.PaymentMethod
+		bonus = topUp.promoBonus
 		redemptionPurchase = topUp.IsRedemptionPurchase()
 		if redemptionPurchase {
 			redemptionTopUp = *topUp
@@ -741,6 +818,7 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 	}
 	syncCreditUserQuotaCache(userId, quotaToAdd, common.LogText("manual topup"))
 	RecordTopupLog(userId, common.NewMessage("Administrator completed the order, amount added: {{quota}}, payment amount: {{amount}}", map[string]any{"quota": logger.FormatQuota(quotaToAdd), "amount": fmt.Sprintf("%f", payMoney)}), callerIp, paymentMethod, "admin")
+	recordPromoBonusLog(userId, bonus)
 	return nil
 }
 func RechargeCreem(referenceId string, customerEmail string, customerName string, callerIp string, paid ...PaidFiat) (err error) {
@@ -823,6 +901,7 @@ func RechargeCreem(referenceId string, customerEmail string, customerName string
 	syncCreditUserQuotaCache(topUp.UserId, quota, common.LogText("creem topup"))
 
 	RecordTopupLog(topUp.UserId, common.NewMessage("{{provider}} top-up succeeded, amount added: {{quota}}, payment amount: {{amount}}", map[string]any{"provider": "Creem", "quota": quota, "amount": fmt.Sprintf("%.2f", topUp.Money)}), callerIp, topUp.PaymentMethod, PaymentMethodCreem)
+	recordPromoBonusLog(topUp.UserId, topUp.promoBonus)
 
 	return nil
 }
@@ -895,6 +974,7 @@ func RechargeWaffo(tradeNo string, callerIp string, paid ...PaidFiat) (err error
 
 	if quotaToAdd > 0 {
 		RecordTopupLog(topUp.UserId, common.NewMessage("{{provider}} top-up succeeded, amount added: {{quota}}, payment amount: {{amount}}", map[string]any{"provider": "Waffo", "quota": logger.FormatQuota(quotaToAdd), "amount": fmt.Sprintf("%.2f", topUp.Money)}), callerIp, topUp.PaymentMethod, PaymentMethodWaffo)
+		recordPromoBonusLog(topUp.UserId, topUp.promoBonus)
 	}
 
 	return nil
@@ -968,6 +1048,7 @@ func RechargeWaffoPancake(tradeNo string, paid ...PaidFiat) (err error) {
 
 	if quotaToAdd > 0 {
 		RecordLog(topUp.UserId, LogTypeTopup, common.NewMessage("{{provider}} top-up succeeded, amount added: {{quota}}, payment amount: {{amount}}", map[string]any{"provider": "Waffo Pancake", "quota": logger.FormatQuota(quotaToAdd), "amount": common.NewMessage(fmt.Sprintf("%.2f", topUp.Money))}))
+		recordPromoBonusLog(topUp.UserId, topUp.promoBonus)
 	}
 
 	return nil

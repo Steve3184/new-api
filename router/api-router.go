@@ -137,6 +137,9 @@ func SetApiRouter(router *gin.Engine) {
 				// and are not rate limited (see middleware.GlobalAPIRateLimit).
 				selfRoute.POST("/pay", middleware.UserCriticalRateLimit("payment"), controller.RequestEpay)
 				selfRoute.POST("/amount", controller.RequestAmount)
+				// Promo codes are short and meant to be shared, so checking one has
+				// its own per-user bucket against guessing.
+				selfRoute.POST("/promo/quote", middleware.UserCriticalRateLimit("promo"), controller.QuotePromoCode)
 				selfRoute.POST("/stripe/pay", middleware.UserCriticalRateLimit("payment"), controller.RequestStripePay)
 				selfRoute.POST("/stripe/amount", controller.RequestStripeAmount)
 				selfRoute.POST("/creem/pay", middleware.UserCriticalRateLimit("payment"), controller.RequestCreemPay)
@@ -396,6 +399,17 @@ func SetApiRouter(router *gin.Engine) {
 			{
 				tokenUsageRoute.GET("/", controller.GetTokenUsage)
 			}
+		}
+
+		promoRoute := apiRouter.Group("/promo")
+		promoRoute.Use(middleware.AdminAuth())
+		{
+			promoRoute.GET("/", controller.GetPromoCodes)
+			promoRoute.GET("/:id", controller.GetPromoCode)
+			promoRoute.GET("/:id/usages", controller.GetPromoCodeUsages)
+			promoRoute.POST("/", controller.AddPromoCode)
+			promoRoute.PUT("/", controller.UpdatePromoCode)
+			promoRoute.DELETE("/:id", controller.DeletePromoCode)
 		}
 
 		redemptionRoute := apiRouter.Group("/redemption")

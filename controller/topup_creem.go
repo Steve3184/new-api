@@ -15,6 +15,7 @@ import (
 	"github.com/QuantumNous/new-api/setting"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -51,6 +52,9 @@ func verifyCreemSignature(payload string, signature string, secret string) bool 
 type CreemPayRequest struct {
 	ProductId     string `json:"product_id"`
 	PaymentMethod string `json:"payment_method"`
+	// PromoCode is an optional bonus-mode promo code; Creem sells fixed
+	// products, so discount codes are rejected.
+	PromoCode string `json:"promo_code"`
 }
 
 type CreemProduct struct {
@@ -75,32 +79,29 @@ func (*CreemAdaptor) RequestPay(c *gin.Context, req *CreemPayRequest) {
 		return
 	}
 
-	// 解析产品列表
-	var products []CreemProduct
-	err := json.Unmarshal([]byte(setting.CreemProducts), &products)
+	selectedProduct, err := findCreemProduct(req.ProductId)
 	if err != nil {
-		logger.LogError(c.Request.Context(), common.LogText("Creem failed to parse product config user_id=%d error=%q", c.GetInt("id"), err.Error()))
-		paymentError(c, common.NewMessage("Product configuration error"))
-		return
-	}
-
-	// 查找对应的产品
-	var selectedProduct *CreemProduct
-	for _, product := range products {
-		if product.ProductId == req.ProductId {
-			selectedProduct = &product
-			break
-		}
-	}
-
-	if selectedProduct == nil {
-		paymentError(c, common.NewMessage("Product does not exist"))
+		paymentError(c, err)
 		return
 	}
 
 	id := c.GetInt("id")
 	if rejectInvalidCreditedQuota(c, id, decimal.NewFromInt(selectedProduct.Quota)) {
 		return
+	}
+	var promo *model.PromoCheckout
+	if strings.TrimSpace(req.PromoCode) != "" {
+		promo, err = resolvePromoCheckout(model.PromoCheckoutInput{
+			UserId:          id,
+			Code:            req.PromoCode,
+			Scope:           model.PromoScopeTopUp,
+			OrderValueQuota: selectedProduct.Quota,
+			TierDiscount:    1,
+		}, model.PaymentMethodCreem, nil)
+		if err != nil {
+			paymentError(c, err)
+			return
+		}
 	}
 
 	user, err := model.GetUserById(id, false)
@@ -125,10 +126,10 @@ func (*CreemAdaptor) RequestPay(c *gin.Context, req *CreemPayRequest) {
 		CreateTime:      time.Now().Unix(),
 		Status:          common.TopUpStatusPending,
 	}
-	err = topUp.Insert()
+	err = topUp.InsertWithPromo(promo.Reserve(selectedProduct.Quota, selectedProduct.Price, selectedProduct.Price, selectedProduct.Currency))
 	if err != nil {
 		logger.LogError(c.Request.Context(), common.LogText("Creem failed to create top-up order user_id=%d trade_no=%s product_id=%s error=%q", id, referenceId, selectedProduct.ProductId, err.Error()))
-		paymentError(c, common.NewMessage("Failed to create order"))
+		paymentError(c, promoOrderError(err, "Failed to create order"))
 		return
 	}
 

@@ -151,6 +151,8 @@ func InitEnv() {
 	AuthRefreshRateLimitDuration = int64(GetEnvOrDefault("AUTH_REFRESH_RATE_LIMIT_DURATION", 10*60))
 	PaymentRateLimitNum = GetEnvOrDefault("PAYMENT_RATE_LIMIT", 30)
 	PaymentRateLimitDuration = int64(GetEnvOrDefault("PAYMENT_RATE_LIMIT_DURATION", 20*60))
+	PromoRateLimitNum = GetEnvOrDefault("PROMO_RATE_LIMIT", 120)
+	PromoRateLimitDuration = int64(GetEnvOrDefault("PROMO_RATE_LIMIT_DURATION", 20*60))
 
 	SearchRateLimitEnable = GetEnvOrDefaultBool("SEARCH_RATE_LIMIT_ENABLE", true)
 	SearchRateLimitNum = GetEnvOrDefault("SEARCH_RATE_LIMIT", 10)

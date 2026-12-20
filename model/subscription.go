@@ -512,29 +512,55 @@ type SubscriptionOrder struct {
 
 	ProviderPayload   string `json:"provider_payload" gorm:"type:text"`
 	LegacyCycleGroups string `json:"-" gorm:"type:text"`
+
+	// RenewSubscriptionId is the subscription a renew order extends.
+	RenewSubscriptionId int `json:"renew_subscription_id" gorm:"default:0"`
+	// PromoCodeId marks an order placed with a promo code.
+	PromoCodeId int `json:"promo_code_id" gorm:"default:0"`
 }
 
 func (o *SubscriptionOrder) Insert() error {
+	return o.InsertWithPromo(nil)
+}
+
+// InsertWithPromo inserts a pending order and, in the same transaction, the
+// reservation of its promo code. A nil reservation inserts the order alone.
+func (o *SubscriptionOrder) InsertWithPromo(reservation *PromoReservation) error {
+	return DB.Transaction(func(tx *gorm.DB) error {
+		return o.insertTx(tx, reservation)
+	})
+}
+
+func (o *SubscriptionOrder) insertTx(tx *gorm.DB, reservation *PromoReservation) error {
 	if o.CreateTime == 0 {
 		o.CreateTime = common.GetTimestamp()
 	}
-	return DB.Transaction(func(tx *gorm.DB) error {
-		var user User
-		if err := lockForUpdate(tx).Select("id").Where("id = ?", o.UserId).First(&user).Error; err != nil {
+	var user User
+	if err := lockForUpdate(tx).Select("id").Where("id = ?", o.UserId).First(&user).Error; err != nil {
+		return err
+	}
+	plan, err := syncSubscriptionPlanEntitlementTx(tx, o.PlanId)
+	if err != nil {
+		return err
+	}
+	if err := o.prepareLegacyCheckoutTx(tx, plan); err != nil {
+		return err
+	}
+	if o.RenewSubscriptionId > 0 {
+		o.OrderType = SubscriptionOrderTypeRenew
+		if err := checkSubscriptionRenewalTx(tx, o.UserId, o.RenewSubscriptionId, plan, o.Multiplier); err != nil {
 			return err
 		}
-		plan, err := syncSubscriptionPlanEntitlementTx(tx, o.PlanId)
-		if err != nil {
+	} else if err := CheckSubscriptionPurchaseCapacity(tx, o.UserId, plan); err != nil {
+		return err
+	}
+	if reservation != nil {
+		if err := reservePromoUsageTx(tx, reservation, o.UserId, o.TradeNo, PromoScopeSubscription); err != nil {
 			return err
 		}
-		if err := o.prepareLegacyCheckoutTx(tx, plan); err != nil {
-			return err
-		}
-		if err := CheckSubscriptionPurchaseCapacity(tx, o.UserId, plan); err != nil {
-			return err
-		}
-		return tx.Create(o).Error
-	})
+		o.PromoCodeId = reservation.Checkout.Promo.Id
+	}
+	return tx.Create(o).Error
 }
 
 func (o *SubscriptionOrder) Update() error {
@@ -1057,6 +1083,8 @@ type subscriptionCompletionResult struct {
 	money         float64
 	paymentMethod string
 	upgradeGroup  string
+	renewed       bool
+	promoBonus    *promoBonus
 }
 
 func completeSubscriptionOrder(tradeNo string, providerPayload string, expectedPaymentProvider string, actualPaymentMethod string, payment *PaidFiat) error {
@@ -1128,11 +1156,30 @@ func completeSubscriptionOrderTx(tx *gorm.DB, tradeNo string, providerPayload st
 		// buyer still receives the usage multiplier that was paid for.
 		tierPlan = plan.withUsageMultiplier(order.Multiplier)
 	}
-	subscription, err := CreateUserSubscriptionFromPlanTx(tx, order.UserId, tierPlan, "order")
+	listPrice := tierPlan.PriceAmount
+	if order.PromoCodeId > 0 {
+		usage, bonus, err := settleSubscriptionPromoTx(tx, order.TradeNo)
+		if err != nil {
+			return result, err
+		}
+		tierPlan = tierPlan.paidWithPromo(usage)
+		if bonus > 0 {
+			if err := creditTopUpQuota(tx, order.UserId, bonus, nil); err != nil {
+				return result, err
+			}
+			result.promoBonus = &promoBonus{code: usage.Code, quota: bonus}
+		}
+	}
+	var subscription *UserSubscription
+	if order.OrderType == SubscriptionOrderTypeRenew && order.RenewSubscriptionId > 0 {
+		subscription, result.renewed, err = renewSubscriptionForOrderTx(tx, order.UserId, order.RenewSubscriptionId, tierPlan, listPrice)
+	} else {
+		subscription, err = CreateUserSubscriptionFromPlanTx(tx, order.UserId, tierPlan, "order")
+	}
 	if err != nil {
 		return result, err
 	}
-	if order.LegacyCycleGroups != "" && tierPlan.SubscriptionGroup == "" {
+	if !result.renewed && order.LegacyCycleGroups != "" && tierPlan.SubscriptionGroup == "" {
 		grant := decodeLegacyCycleGrant(order.LegacyCycleGroups)
 		grant.Checkout = nil
 		encoded, err := common.Marshal(grant)
@@ -1179,8 +1226,16 @@ func finalizeSubscriptionCompletion(result subscriptionCompletionResult) {
 		return
 	}
 	InvalidateUserSubscriptionRateLimitCache(result.userID)
-	msg := common.NewMessage("Subscription purchased, plan: {{plan}}, payment amount: {{amount}}, payment method: {{method}}", map[string]any{"plan": result.planTitle, "amount": fmt.Sprintf("%.2f", result.money), "method": result.paymentMethod})
+	msgKey := "Subscription purchased, plan: {{plan}}, payment amount: {{amount}}, payment method: {{method}}"
+	if result.renewed {
+		msgKey = "Subscription renewed, plan: {{plan}}, payment amount: {{amount}}, payment method: {{method}}"
+	}
+	msg := common.NewMessage(msgKey, map[string]any{"plan": result.planTitle, "amount": fmt.Sprintf("%.2f", result.money), "method": result.paymentMethod})
 	RecordLog(result.userID, LogTypeTopup, msg)
+	if result.promoBonus != nil {
+		syncCreditUserQuotaCache(result.userID, result.promoBonus.quota, common.LogText("subscription promo bonus"))
+		recordPromoBonusLog(result.userID, result.promoBonus)
+	}
 }
 
 func upsertSubscriptionTopUpTx(tx *gorm.DB, order *SubscriptionOrder) error {
@@ -1204,6 +1259,7 @@ func upsertSubscriptionTopUpTx(tx *gorm.DB, order *SubscriptionOrder) error {
 				CompleteTime:    now,
 				Status:          common.TopUpStatusSuccess,
 				OrderType:       OrderTypeSubscription,
+				PromoCodeId:     order.PromoCodeId,
 			}
 			return tx.Create(&topup).Error
 		}
@@ -1234,6 +1290,9 @@ func upsertSubscriptionTopUpTx(tx *gorm.DB, order *SubscriptionOrder) error {
 	topup.CompleteTime = now
 	topup.Status = common.TopUpStatusSuccess
 	topup.OrderType = OrderTypeSubscription
+	if order.PromoCodeId > 0 {
+		topup.PromoCodeId = order.PromoCodeId
+	}
 	return tx.Save(&topup).Error
 }
 
@@ -1258,7 +1317,31 @@ func ExpireSubscriptionOrder(tradeNo string, expectedPaymentProvider string) err
 		}
 		order.Status = common.TopUpStatusExpired
 		order.CompleteTime = common.GetTimestamp()
-		return tx.Save(&order).Error
+		if err := tx.Save(&order).Error; err != nil {
+			return err
+		}
+		if order.PromoCodeId > 0 {
+			return releasePromoReservationTx(tx, order.TradeNo)
+		}
+		return nil
+	})
+}
+
+// FailPendingSubscriptionOrder marks an order whose checkout could not be
+// started as failed and frees its promo code reservation.
+func FailPendingSubscriptionOrder(order *SubscriptionOrder) error {
+	if order == nil {
+		return nil
+	}
+	order.Status = common.TopUpStatusFailed
+	return DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Save(order).Error; err != nil {
+			return err
+		}
+		if order.PromoCodeId > 0 {
+			return releasePromoReservationTx(tx, order.TradeNo)
+		}
+		return nil
 	})
 }
 
@@ -1303,7 +1386,7 @@ func AdminBindSubscription(userId int, planId int, multiplier int, sourceNote st
 	return nil, nil
 }
 
-func calcSubscriptionBalanceQuota(priceAmount float64) (int, error) {
+func SubscriptionPriceQuota(priceAmount float64) (int, error) {
 	if priceAmount <= 0 {
 		return 0, nil
 	}
@@ -1320,15 +1403,25 @@ func calcSubscriptionBalanceQuota(priceAmount float64) (int, error) {
 // multiplier of a plan by deducting the user's wallet quota. autoRenew turns
 // on balance auto-renewal for the new subscription.
 func PurchaseSubscriptionWithBalance(userId int, planId int, multiplier int, autoRenew bool) error {
+	return PurchaseSubscriptionWithBalanceCheckout(userId, planId, multiplier, autoRenew, SubscriptionCheckoutOptions{})
+}
+
+// PurchaseSubscriptionWithBalanceCheckout pays a purchase, or a renewal of
+// opts.RenewSubscriptionId, from the wallet, with an optional promo code. A
+// discount code lowers the quota deducted; a bonus code credits its bonus back
+// to the wallet in the same transaction.
+func PurchaseSubscriptionWithBalanceCheckout(userId int, planId int, multiplier int, autoRenew bool, opts SubscriptionCheckoutOptions) error {
 	if userId <= 0 || planId <= 0 {
 		return errors.New("invalid userId or planId")
 	}
+	renewing := opts.RenewSubscriptionId > 0
 
 	var logPlanTitle string
 	var logMoney float64
 	var logMultiplier int
 	var chargedQuota int
 	var upgradeGroup string
+	var bonus *promoBonus
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		var user User
 		if err := lockForUpdate(tx).First(&user, userId).Error; err != nil {
@@ -1347,7 +1440,7 @@ func PurchaseSubscriptionWithBalance(userId int, planId int, multiplier int, aut
 		if basePlan.AllowBalancePay != nil && !*basePlan.AllowBalancePay {
 			return common.NewMessage("This plan does not allow balance redemption")
 		}
-		if autoRenew && !basePlan.AllowAutoRenew {
+		if autoRenew && !renewing && !basePlan.AllowAutoRenew {
 			return common.NewMessage("This plan does not support auto-renewal")
 		}
 		plan, err := basePlan.ForUsageTier(multiplier)
@@ -1357,8 +1450,10 @@ func PurchaseSubscriptionWithBalance(userId int, planId int, multiplier int, aut
 		if plan.PriceAmount < 0 {
 			return common.NewMessage("Price cannot be negative")
 		}
+		listPrice := plan.PriceAmount
+		paidPlan := opts.PricedPlan(plan)
 
-		requiredQuota, err := calcSubscriptionBalanceQuota(plan.PriceAmount)
+		requiredQuota, err := SubscriptionPriceQuota(paidPlan.PriceAmount)
 		if err != nil {
 			return err
 		}
@@ -1366,7 +1461,11 @@ func PurchaseSubscriptionWithBalance(userId int, planId int, multiplier int, aut
 		if requiredQuota > 0 && user.Quota < requiredQuota {
 			return common.NewMessage("Insufficient balance")
 		}
-		if err := CheckSubscriptionPurchaseCapacity(tx, userId, plan); err != nil {
+		if renewing {
+			if err := checkSubscriptionRenewalTx(tx, userId, opts.RenewSubscriptionId, basePlan, multiplier); err != nil {
+				return err
+			}
+		} else if err := CheckSubscriptionPurchaseCapacity(tx, userId, plan); err != nil {
 			return err
 		}
 		if requiredQuota > 0 {
@@ -1376,22 +1475,51 @@ func PurchaseSubscriptionWithBalance(userId int, planId int, multiplier int, aut
 			}
 		}
 
-		subscription, err := CreateUserSubscriptionFromPlanTx(tx, userId, plan, PaymentMethodBalance)
+		orderType := SubscriptionOrderTypePurchase
+		if renewing {
+			orderType = SubscriptionOrderTypeRenew
+		}
+		order := newBalanceSubscriptionOrder(userId, paidPlan, orderType, paidPlan.PriceAmount, fmt.Sprintf("charged_quota=%d", requiredQuota))
+		order.RenewSubscriptionId = opts.RenewSubscriptionId
+		if reservation := opts.Promo.Reserve(int64(requiredQuota), listPrice, paidPlan.PriceAmount, basePlan.Currency); reservation != nil {
+			if err := reservePromoUsageTx(tx, reservation, userId, order.TradeNo, PromoScopeSubscription); err != nil {
+				return err
+			}
+			order.PromoCodeId = reservation.Checkout.Promo.Id
+		}
+		if err := tx.Create(order).Error; err != nil {
+			return err
+		}
+		if order.PromoCodeId > 0 {
+			usage, bonusQuota, err := settleSubscriptionPromoTx(tx, order.TradeNo)
+			if err != nil {
+				return err
+			}
+			if bonusQuota > 0 {
+				if err := creditTopUpQuota(tx, userId, bonusQuota, nil); err != nil {
+					return err
+				}
+				bonus = &promoBonus{code: usage.Code, quota: bonusQuota}
+			}
+		}
+
+		var subscription *UserSubscription
+		if renewing {
+			subscription, _, err = renewSubscriptionForOrderTx(tx, userId, opts.RenewSubscriptionId, paidPlan, listPrice)
+		} else {
+			subscription, err = CreateUserSubscriptionFromPlanTx(tx, userId, paidPlan, PaymentMethodBalance)
+		}
 		if err != nil {
 			return err
 		}
-		if autoRenew {
+		if autoRenew && !renewing {
 			if err := tx.Model(subscription).Update("auto_renew", true).Error; err != nil {
 				return err
 			}
 		}
 
-		if err := createBalanceSubscriptionOrderTx(tx, userId, plan, SubscriptionOrderTypePurchase, plan.PriceAmount, fmt.Sprintf("charged_quota=%d", requiredQuota)); err != nil {
-			return err
-		}
-
 		logPlanTitle = plan.Title
-		logMoney = plan.PriceAmount
+		logMoney = paidPlan.PriceAmount
 		logMultiplier = plan.UsageMultiplier
 		chargedQuota = requiredQuota
 		if subscription.PrevUserGroup != "" {
@@ -1412,19 +1540,27 @@ func PurchaseSubscriptionWithBalance(userId int, planId int, multiplier int, aut
 	if upgradeGroup != "" {
 		refreshSubscriptionUserGroupCache(userId, common.LogText("subscription balance purchase"))
 	}
-	RecordLog(userId, LogTypeTopup, common.NewMessage("Subscription purchased with balance, plan: {{plan}} ({{multiplier}}x), payment amount: {{amount}}, quota deducted: {{quota}}", map[string]any{
+	msgKey := "Subscription purchased with balance, plan: {{plan}} ({{multiplier}}x), payment amount: {{amount}}, quota deducted: {{quota}}"
+	if renewing {
+		msgKey = "Subscription renewed with balance, plan: {{plan}} ({{multiplier}}x), payment amount: {{amount}}, quota deducted: {{quota}}"
+	}
+	RecordLog(userId, LogTypeTopup, common.NewMessage(msgKey, map[string]any{
 		"plan":       logPlanTitle,
 		"multiplier": logMultiplier,
 		"amount":     fmt.Sprintf("%.2f", logMoney),
 		"quota":      chargedQuota,
 	}))
+	if bonus != nil {
+		syncCreditUserQuotaCache(userId, bonus.quota, common.LogText("subscription promo bonus"))
+		recordPromoBonusLog(userId, bonus)
+	}
 	return nil
 }
 
-// createBalanceSubscriptionOrderTx records a completed wallet-paid order.
-func createBalanceSubscriptionOrderTx(tx *gorm.DB, userId int, plan *SubscriptionPlan, orderType string, money float64, payload string) error {
+// newBalanceSubscriptionOrder builds a completed wallet-paid order.
+func newBalanceSubscriptionOrder(userId int, plan *SubscriptionPlan, orderType string, money float64, payload string) *SubscriptionOrder {
 	now := common.GetTimestamp()
-	return tx.Create(&SubscriptionOrder{
+	return &SubscriptionOrder{
 		UserId:          userId,
 		PlanId:          plan.Id,
 		Money:           money,
@@ -1437,7 +1573,12 @@ func createBalanceSubscriptionOrderTx(tx *gorm.DB, userId int, plan *Subscriptio
 		Multiplier:      max(plan.UsageMultiplier, 1),
 		OrderType:       orderType,
 		ProviderPayload: payload,
-	}).Error
+	}
+}
+
+// createBalanceSubscriptionOrderTx records a completed wallet-paid order.
+func createBalanceSubscriptionOrderTx(tx *gorm.DB, userId int, plan *SubscriptionPlan, orderType string, money float64, payload string) error {
+	return tx.Create(newBalanceSubscriptionOrder(userId, plan, orderType, money, payload)).Error
 }
 
 // GetAllActiveUserSubscriptions returns all active subscriptions for a user.

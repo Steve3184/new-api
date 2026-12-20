@@ -15,8 +15,10 @@ import (
 )
 
 type SubscriptionCreemPayRequest struct {
-	Multiplier int `json:"multiplier"`
-	PlanId     int `json:"plan_id"`
+	Multiplier          int    `json:"multiplier"`
+	PlanId              int    `json:"plan_id"`
+	RenewSubscriptionId int    `json:"renew_subscription_id"`
+	PromoCode           string `json:"promo_code"`
 }
 
 func SubscriptionRequestCreemPay(c *gin.Context) {
@@ -40,15 +42,14 @@ func SubscriptionRequestCreemPay(c *gin.Context) {
 		return
 	}
 
-	plan, err := model.GetSubscriptionPlanTier(req.PlanId, req.Multiplier)
+	userId := c.GetInt("id")
+	// Creem sells fixed products, so only bonus codes get through here.
+	checkout, err := prepareSubscriptionCheckout(userId, req.PlanId, req.Multiplier, req.RenewSubscriptionId, req.PromoCode, model.PaymentMethodCreem)
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	if !plan.Enabled {
-		common.ApiErrorT(c, "Subscription plan is not enabled")
-		return
-	}
+	plan := checkout.plan
 	product, err := resolveSubscriptionCreemCheckout(c.Request.Context(), plan)
 	if err != nil {
 		common.ApiError(c, err)
@@ -63,7 +64,6 @@ func SubscriptionRequestCreemPay(c *gin.Context) {
 		return
 	}
 
-	userId := c.GetInt("id")
 	user, err := model.GetUserById(userId, false)
 	if err != nil {
 		common.ApiError(c, err)
@@ -71,11 +71,6 @@ func SubscriptionRequestCreemPay(c *gin.Context) {
 	}
 	if user == nil {
 		common.ApiErrorT(c, "User does not exist")
-		return
-	}
-
-	if err := model.CheckSubscriptionPurchaseCapacity(nil, userId, plan); err != nil {
-		common.ApiError(c, err)
 		return
 	}
 
@@ -95,7 +90,8 @@ func SubscriptionRequestCreemPay(c *gin.Context) {
 		CreateTime:      time.Now().Unix(),
 		Status:          common.TopUpStatusPending,
 	}
-	if err := order.Insert(); err != nil {
+	checkout.opts.Apply(order)
+	if err := order.InsertWithPromo(checkout.reserve(product.Price, product.Price, product.Currency)); err != nil {
 		common.ApiError(c, err)
 		return
 	}
@@ -103,8 +99,7 @@ func SubscriptionRequestCreemPay(c *gin.Context) {
 	// Reuse Creem checkout generator by building a lightweight product reference.
 	checkoutUrl, err := genCreemLink(c.Request.Context(), referenceId, product, user.Email, user.Username)
 	if err != nil {
-		order.Status = common.TopUpStatusFailed
-		_ = order.Update()
+		_ = model.FailPendingSubscriptionOrder(order)
 		logger.LogError(c.Request.Context(), common.LogText("Creem failed to create subscription payment link trade_no=%s product_id=%s error=%q", referenceId, product.ProductId, err.Error()))
 		paymentError(c, common.NewMessage("Failed to start payment"))
 		return

@@ -284,6 +284,9 @@ func UserCriticalRateLimit(scope string) func(c *gin.Context) {
 	case "payment":
 		maxRequestNum = common.PaymentRateLimitNum
 		duration = common.PaymentRateLimitDuration
+	case "promo":
+		maxRequestNum = common.PromoRateLimitNum
+		duration = common.PromoRateLimitDuration
 	}
 	return userRateLimitFactory(
 		maxRequestNum,

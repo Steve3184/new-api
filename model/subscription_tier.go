@@ -274,7 +274,7 @@ func prepareSubscriptionUpgradeTx(tx *gorm.DB, userId int, subscriptionId int, p
 	if upgrade.target, err = targetPlan.ForUsageTier(multiplier); err != nil {
 		return nil, err
 	}
-	priceQuota, err := calcSubscriptionBalanceQuota(upgrade.target.PriceAmount)
+	priceQuota, err := SubscriptionPriceQuota(upgrade.target.PriceAmount)
 	if err != nil {
 		return nil, err
 	}
@@ -580,7 +580,7 @@ func renewUserSubscription(userId int, subscriptionId int, dueBefore int64) (*su
 		if err != nil {
 			return stopRenewal("unsupported")
 		}
-		requiredQuota, err := calcSubscriptionBalanceQuota(tierPlan.PriceAmount)
+		requiredQuota, err := SubscriptionPriceQuota(tierPlan.PriceAmount)
 		if err != nil {
 			return err
 		}

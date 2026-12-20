@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Calcium-Ion/go-epay/epay"
@@ -31,6 +32,9 @@ type RedemptionPurchaseRequest struct {
 	PayMethodIndex *int   `json:"pay_method_index"`
 	PayCurrency    string `json:"pay_currency"`
 	EpayGatewayID  string `json:"epay_gateway"`
+	// PromoCode is rejected: purchased codes can be given away or refunded
+	// to the wallet, so a promo would escape its per-user limits.
+	PromoCode string `json:"promo_code"`
 }
 
 type redemptionPurchaseContext struct {
@@ -143,6 +147,9 @@ func validateRedemptionPurchase(c *gin.Context, req RedemptionPurchaseRequest) (
 	if !redemptionPurchaseEnabled() {
 		return nil, errors.New("兑换码购买功能未启用")
 	}
+	if strings.TrimSpace(req.PromoCode) != "" {
+		return nil, model.ErrPromoCodeRedemptionBuy
+	}
 	if req.PaymentMethod == model.PaymentMethodBalance || req.PaymentMethod == model.PaymentProviderBalance {
 		return nil, errors.New("兑换码购买不能使用余额")
 	}
@@ -190,15 +197,15 @@ func validateRedemptionPurchase(c *gin.Context, req RedemptionPurchaseRequest) (
 	var payMoney float64
 	switch req.PaymentMethod {
 	case model.PaymentMethodStripe:
-		payMoney = getStripePayMoney(float64(total), group)
+		payMoney = getStripePayMoney(float64(total), group, nil)
 	case model.PaymentMethodWaffo:
-		payMoney = getWaffoPayMoney(float64(total), group)
+		payMoney = getWaffoPayMoney(float64(total), group, nil)
 	case model.PaymentMethodWaffoPancake:
 		// Purchase orders always use the configured amount discount. A
 		// configured Pancake product price is a wallet-top-up option and is
 		// intentionally not reused for code purchases.
 		price, priceErr := finalizeWaffoPancakeCheckoutPrice(&waffoPancakeCheckoutPrice{
-			Money:    getWaffoPancakePayMoney(total, group),
+			Money:    getWaffoPancakePayMoney(total, group, nil),
 			Currency: "USD",
 			PriceSnapshot: &service.WaffoPancakePriceSnapshot{
 				TaxCategory: "saas",
@@ -214,7 +221,7 @@ func validateRedemptionPurchase(c *gin.Context, req RedemptionPurchaseRequest) (
 			return nil, err
 		}
 	default:
-		payMoney = getEpayPayMoney(total, group, req.PaymentMethod, req.EpayGatewayID)
+		payMoney = getEpayPayMoney(total, group, req.PaymentMethod, req.EpayGatewayID, nil)
 	}
 	if payMoney < 0.01 || math.IsNaN(payMoney) || math.IsInf(payMoney, 0) {
 		return nil, errors.New("支付金额过低或无效")
