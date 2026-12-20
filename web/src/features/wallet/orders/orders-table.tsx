@@ -40,7 +40,12 @@ import { useOrdersColumns } from './orders-columns'
 
 const route = getRouteApi('/_authenticated/wallet/orders')
 
-export function OrdersTable() {
+type OrdersTableProps = {
+  /** Fill the page height and scroll inside the table (the default). */
+  fixedHeight?: boolean
+}
+
+export function OrdersTable(props: OrdersTableProps) {
   const { t } = useTranslation()
   const isAdmin = useIsAdmin()
   const currentUserId = useAuthStore((s) => s.auth.user?.id)
@@ -125,6 +130,7 @@ export function OrdersTable() {
         emptyDescription={t('Your transaction history will appear here')}
         skeletonKeyPrefix='wallet-orders-skeleton'
         applyHeaderSize
+        fixedHeight={props.fixedHeight}
         toolbarProps={{
           searchPlaceholder: isAdmin
             ? t('Search by order number, username or user ID...')
