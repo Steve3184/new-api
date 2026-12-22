@@ -1,6 +1,12 @@
 /* Copyright (C) 2023-2026 QuantumNous */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -273,6 +279,79 @@ describe('contributions grid width', () => {
     }
     expect(params.end_timestamp - params.start_timestamp).toBeGreaterThan(
       79 * 7 * 24 * 60 * 60
+    )
+  })
+})
+
+describe('contributions summary', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  /** 40px of weekday labels, then `weeks` columns of 12px cells and 3px gaps. */
+  const gridWidth = (weeks: number) => 40 + weeks * 12 + (weeks - 1) * 3
+
+  it('stops the grid at the weeks the query limit covers and puts the summary in the width left over', async () => {
+    reportCardWidth(gridWidth(80))
+
+    renderCard()
+
+    const summary = await screen.findByRole('region', {
+      name: 'Last 365 days',
+    })
+    // A one-year limit covers 53 week columns; older weeks would be empty.
+    expect(dayCells()).toHaveLength(cellsUpToToday(53))
+    expect(summary).toHaveAttribute('data-placement', 'beside')
+  })
+
+  it('puts the summary below a grid that does not reach the limit', async () => {
+    reportCardWidth(gridWidth(20))
+
+    renderCard()
+
+    const summary = await screen.findByRole('region', {
+      name: 'Last 365 days',
+    })
+    expect(dayCells()).toHaveLength(cellsUpToToday(20))
+    expect(summary).toHaveAttribute('data-placement', 'below')
+  })
+
+  it('keeps the summary below when the width past the limit is too narrow for it', async () => {
+    reportCardWidth(gridWidth(53) + 120)
+
+    renderCard()
+
+    const summary = await screen.findByRole('region', {
+      name: 'Last 365 days',
+    })
+    expect(dayCells()).toHaveLength(cellsUpToToday(53))
+    expect(summary).toHaveAttribute('data-placement', 'below')
+  })
+
+  it('sums the usage of the period it names', async () => {
+    usageHandler = async () =>
+      selfResponse([{ created_at: hoursAgo(1), token_used: 42, count: 3 }])
+
+    renderCard()
+
+    const summary = within(
+      await screen.findByRole('region', { name: 'Last 365 days' })
+    )
+    await waitFor(() =>
+      expect(summary.getByText('Total tokens').nextSibling).toHaveTextContent(
+        '42'
+      )
+    )
+    expect(summary.getByText('Requests').nextSibling).toHaveTextContent('3')
+    expect(summary.getByText('Active days').nextSibling).toHaveTextContent(
+      '1 / 365'
+    )
+    expect(summary.getByText('Longest streak').nextSibling).toHaveTextContent(
+      '1 days'
+    )
+    expect(summary.getByText('Busiest day').nextSibling).toHaveTextContent(
+      /· 42$/
     )
   })
 })

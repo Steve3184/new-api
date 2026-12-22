@@ -52,11 +52,13 @@ export function ApiInfoItemComponent(props: ApiInfoItemProps) {
         />
 
         <div className='flex min-w-0 flex-1 flex-col gap-0.5'>
-          <div className='flex items-baseline gap-2'>
-            <span className='font-mono text-sm font-semibold'>
+          {/* A description that does not fit beside the route name moves
+              to its own line and wraps there instead of being cut off. */}
+          <div className='flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5'>
+            <span className='font-mono text-sm font-semibold break-all'>
               {item.route}
             </span>
-            <span className='text-muted-foreground/60 hidden truncate text-xs md:inline'>
+            <span className='text-muted-foreground/60 hidden min-w-0 text-xs break-words md:block'>
               {item.description}
             </span>
           </div>

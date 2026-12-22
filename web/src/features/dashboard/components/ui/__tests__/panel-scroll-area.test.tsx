@@ -40,4 +40,25 @@ describe('panel scroll area', () => {
     expect(box).toHaveClass('inset-0')
     expect(box?.parentElement).toHaveClass('relative', 'min-h-72')
   })
+
+  it('lets a capped body follow its content up to the cap instead of leaving the layout', () => {
+    render(
+      <PanelScrollArea maxHeight='max-h-[28rem]'>
+        <p>Short route list</p>
+      </PanelScrollArea>
+    )
+
+    const list = screen.getByText('Short route list')
+    // The list stays in the layout, so the panel takes its height.
+    expect(list.closest('.absolute')).toBeNull()
+    const root = list.closest('[data-slot=scroll-area]')
+    expect(root).toHaveClass('max-h-[28rem]')
+    // The viewport inherits the cap and scrolls only past it.
+    expect(root).toHaveClass(
+      '[&>[data-slot=scroll-area-viewport]]:max-h-[inherit]'
+    )
+    expect(list.closest('[data-slot=scroll-area-viewport]')).toBe(
+      root?.firstElementChild
+    )
+  })
 })

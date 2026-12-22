@@ -80,6 +80,9 @@ beforeEach(() => {
       case '/api/data/self':
         return { data: { success: true, data: [] } }
       default:
+        if (url.startsWith('/api/log/self/stat?')) {
+          return { data: { success: true, data: { quota: 0, rpm: 0 } } }
+        }
         throw new Error(`Unexpected dashboard request: ${url}`)
     }
   })
@@ -114,7 +117,13 @@ describe('overview setup guide', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     expect(
       screen.getAllByRole('heading').map((heading) => heading.textContent)
-    ).toEqual(['Overview', 'Usage at a glance', 'Usage calendar'])
+    ).toEqual([
+      'Overview',
+      'Usage at a glance',
+      'Usage metrics',
+      'Usage calendar',
+      'Last 365 days',
+    ])
     expect(screen.queryByText('Setup guide complete')).not.toBeInTheDocument()
     expect(screen.queryByText('Setup progress: 3/3')).not.toBeInTheDocument()
     for (const name of ['API Keys', 'Channels', 'Usage Logs', 'Pricing']) {

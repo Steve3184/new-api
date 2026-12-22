@@ -387,6 +387,11 @@ export interface LogStatistics {
   rpm: number
   tpm: number
   total_tokens: number
+  /** Consume logs in the range; older servers omit it. */
+  request_count?: number
+  /** Input tokens in the range, cached input included. */
+  input_tokens?: number
+  cache_read_tokens?: number
 }
 
 // ============================================================================

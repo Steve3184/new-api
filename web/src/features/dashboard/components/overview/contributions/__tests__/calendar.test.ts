@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest'
 import {
   buildContributionCalendar,
   contributionRange,
+  coveredWeeks,
   localDateKey,
+  summarizeContributions,
 } from '../calendar'
 
 const NOW = new Date(2026, 4, 20, 23, 59, 59)
@@ -167,5 +169,52 @@ describe('buildContributionCalendar', () => {
     expect(available).toHaveLength(30)
     expect(days.at(-1)?.weekday).toBe(6)
     expect(days.at(-1)?.available).toBe(false)
+  })
+})
+
+describe('coveredWeeks', () => {
+  it('counts week columns from the first queryable day through the current week', () => {
+    // 2025-05-21 starts the year; its week begins 2025-05-18, 52 weeks back.
+    expect(coveredWeeks(NOW, 365)).toBe(53)
+    // 2026-04-21 is a Tuesday, four weeks before the current one.
+    expect(coveredWeeks(NOW, 30)).toBe(5)
+  })
+})
+
+describe('summarizeContributions', () => {
+  it('totals the days with statistics and finds the longest run of active days', () => {
+    const days = buildContributionCalendar(
+      [
+        { created_at: NOON(2026, 4, 20), token_used: 100, count: 1 },
+        { created_at: NOON(2026, 4, 19), token_used: 200, count: 1 },
+        // 2026-05-18 has no usage and ends the earlier run.
+        { created_at: NOON(2026, 4, 17), token_used: 50, count: 1 },
+        { created_at: NOON(2026, 4, 16), token_used: 40, count: 1 },
+        { created_at: NOON(2026, 4, 15), token_used: 30, count: 1 },
+        // Requests without tokens still make an active day.
+        { created_at: NOON(2026, 4, 14), token_used: 0, count: 2 },
+      ],
+      rangeOf(30)
+    )
+
+    const summary = summarizeContributions(days)
+
+    expect(summary).toMatchObject({
+      days: 30,
+      tokens: 420,
+      requests: 7,
+      activeDays: 6,
+      longestStreak: 4,
+    })
+    expect(summary.busiestDay?.date).toBe('2026-05-19')
+  })
+
+  it('reports no busiest day for a period without usage', () => {
+    const summary = summarizeContributions(
+      buildContributionCalendar([], rangeOf(30))
+    )
+
+    expect(summary).toMatchObject({ days: 30, activeDays: 0, longestStreak: 0 })
+    expect(summary.busiestDay).toBeUndefined()
   })
 })

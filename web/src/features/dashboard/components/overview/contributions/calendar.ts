@@ -1,6 +1,8 @@
 /* Copyright (C) 2023-2026 QuantumNous */
 import type { QuotaDataItem } from '@/features/dashboard/types'
 
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000
+
 export interface ContributionDay {
   date: string
   timestamp: number
@@ -53,6 +55,23 @@ export function contributionRange(now: Date, maxDays = 365, weeks?: number) {
     start_timestamp: Math.floor(coverageStart.getTime() / 1000),
     end_timestamp: Math.floor(end.getTime() / 1000) - 1,
   }
+}
+
+/**
+ * Week columns from the week of the first day the site lets a user query up to
+ * the current week. A wider 2D grid would only put weeks without statistics in
+ * front of the data.
+ */
+export function coveredWeeks(now: Date, maxDays = 365): number {
+  // A grid reaching back further than the limit starts its coverage exactly
+  // at the limit, rounded to a local midnight as every query is.
+  const range = contributionRange(now, maxDays, Math.ceil(maxDays / 7) + 2)
+  const firstWeek = new Date(range.coverageStart)
+  firstWeek.setDate(firstWeek.getDate() - firstWeek.getDay())
+  const lastWeek = new Date(range.today)
+  lastWeek.setDate(lastWeek.getDate() - lastWeek.getDay())
+  // Rounding keeps a daylight saving change from losing a week.
+  return Math.round((lastWeek.getTime() - firstWeek.getTime()) / WEEK_MS) + 1
 }
 
 export function buildContributionCalendar(
@@ -117,6 +136,49 @@ export function buildContributionCalendar(
     cursor.setDate(cursor.getDate() + 1)
   }
   return days
+}
+
+export interface ContributionSummary {
+  /** Days with statistics, the period the other figures cover. */
+  days: number
+  tokens: number
+  requests: number
+  activeDays: number
+  /** Most consecutive days with usage. */
+  longestStreak: number
+  /** The day with the most tokens; absent when nothing was used. */
+  busiestDay?: ContributionDay
+}
+
+/** Totals of the days with statistics, in calendar order. */
+export function summarizeContributions(
+  days: ContributionDay[]
+): ContributionSummary {
+  const summary: ContributionSummary = {
+    days: 0,
+    tokens: 0,
+    requests: 0,
+    activeDays: 0,
+    longestStreak: 0,
+  }
+  let streak = 0
+  for (const day of days) {
+    if (!day.available) continue
+    summary.days += 1
+    summary.tokens += day.tokens
+    summary.requests += day.requests
+    if (day.tokens <= 0 && day.requests <= 0) {
+      streak = 0
+      continue
+    }
+    summary.activeDays += 1
+    streak += 1
+    summary.longestStreak = Math.max(summary.longestStreak, streak)
+    if (day.tokens > (summary.busiestDay?.tokens ?? 0)) {
+      summary.busiestDay = day
+    }
+  }
+  return summary
 }
 
 /**

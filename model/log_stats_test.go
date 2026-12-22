@@ -95,11 +95,14 @@ func TestLogTokenTotalsDatabaseMatrix(t *testing.T) {
 			// fallback on the same data.
 			require.NotEmpty(t, logStatSelect)
 			consumeLogs := LOG_DB.Model(&Log{}).Where("type = ?", LogTypeConsume).Session(&gorm.Session{})
-			streamedTokens, err := sumLogTokensStreamed(consumeLogs)
+			streamedTotals, err := sumLogTokensStreamed(consumeLogs)
 			require.NoError(t, err)
-			_, aggregatedTokens, err := sumUsedQuotaAggregated(consumeLogs, logStatSelect)
+			_, aggregatedTotals, err := sumUsedQuotaAggregated(consumeLogs, logStatSelect)
 			require.NoError(t, err)
-			assert.Equal(t, streamedTokens, aggregatedTokens)
+			assert.Equal(t, logTokenTotals{Requests: 8, Input: 4455, Output: 387, CacheRead: 3235}, streamedTotals)
+			assert.Equal(t, streamedTotals, aggregatedTotals)
+			// requests, input and cacheRead feed the overview's request count
+			// and cache hit rate; input counts cached input exactly once.
 			cases := []struct {
 				name                     string
 				user, kind               int
@@ -109,21 +112,23 @@ func TestLogTokenTotalsDatabaseMatrix(t *testing.T) {
 				group, request, upstream string
 				total                    int64
 				quota                    int
+				requests, input          int64
+				cacheRead                int64
 			}{
-				{name: "entire selected range", start: now - 1000, end: now - 800, total: 185, quota: 16},
-				{name: "self includes old username only for owner", user: 11, start: now - 1000, end: now - 800, total: 180, quota: 15},
-				{name: "all filters", start: now - 1000, end: now - 800, model: "model-a", userName: "alice", token: "key-a", channel: 2, group: "vip", request: "req-a", upstream: "up-a", total: 120, quota: 7},
-				{name: "exact model", model: "model-b", total: 5, quota: 1},
-				{name: "wildcard model", model: "model-%", total: 185, quota: 16},
-				{name: "token filter", token: "key-b", total: 5, quota: 1},
-				{name: "channel filter", channel: 3, total: 5, quota: 1},
-				{name: "group filter", group: "vip", total: 180, quota: 15},
-				{name: "request filter", request: "req-b", total: 60, quota: 8},
-				{name: "upstream request filter", upstream: "up-a", total: 120, quota: 7},
-				{name: "openai prompt already contains cache reads", request: "req-openai", total: 1100},
-				{name: "claude input adds cache reads and writes", request: "req-claude", total: 1200},
-				{name: "normalized input total replaces prompt", request: "req-normalized", total: 1150},
-				{name: "escaped NUL keeps claude cache metadata", request: "req-nul", total: 1200},
+				{name: "entire selected range", start: now - 1000, end: now - 800, total: 185, quota: 16, requests: 3, input: 152, cacheRead: 35},
+				{name: "self includes old username only for owner", user: 11, start: now - 1000, end: now - 800, total: 180, quota: 15, requests: 2, input: 150, cacheRead: 35},
+				{name: "all filters", start: now - 1000, end: now - 800, model: "model-a", userName: "alice", token: "key-a", channel: 2, group: "vip", request: "req-a", upstream: "up-a", total: 120, quota: 7, requests: 1, input: 100, cacheRead: 30},
+				{name: "exact model", model: "model-b", total: 5, quota: 1, requests: 1, input: 2},
+				{name: "wildcard model", model: "model-%", total: 185, quota: 16, requests: 3, input: 152, cacheRead: 35},
+				{name: "token filter", token: "key-b", total: 5, quota: 1, requests: 1, input: 2},
+				{name: "channel filter", channel: 3, total: 5, quota: 1, requests: 1, input: 2},
+				{name: "group filter", group: "vip", total: 180, quota: 15, requests: 2, input: 150, cacheRead: 35},
+				{name: "request filter", request: "req-b", total: 60, quota: 8, requests: 1, input: 50, cacheRead: 5},
+				{name: "upstream request filter", upstream: "up-a", total: 120, quota: 7, requests: 1, input: 100, cacheRead: 30},
+				{name: "openai prompt already contains cache reads", request: "req-openai", total: 1100, requests: 1, input: 1000, cacheRead: 800},
+				{name: "claude input adds cache reads and writes", request: "req-claude", total: 1200, requests: 1, input: 1100, cacheRead: 800},
+				{name: "normalized input total replaces prompt", request: "req-normalized", total: 1150, requests: 1, input: 1100, cacheRead: 800},
+				{name: "escaped NUL keeps claude cache metadata", request: "req-nul", total: 1200, requests: 1, input: 1100, cacheRead: 800},
 				{name: "non consumption filter", kind: LogTypeError, total: 0, quota: 0},
 				{name: "empty range", start: now + 100, total: 0, quota: 0},
 			}
@@ -133,6 +138,9 @@ func TestLogTokenTotalsDatabaseMatrix(t *testing.T) {
 					require.NoError(t, err)
 					assert.Equal(t, tc.total, stat.TotalTokens)
 					assert.Equal(t, tc.quota, stat.Quota)
+					assert.Equal(t, tc.requests, stat.RequestCount)
+					assert.Equal(t, tc.input, stat.InputTokens)
+					assert.Equal(t, tc.cacheRead, stat.CacheReadTokens)
 				})
 			}
 			// Recent rates remain independent of the historical time range.

@@ -21,7 +21,7 @@ import { Gauge, HeartPulse, Timer } from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { IconBadge, type IconBadgeTone } from '@/components/ui/icon-badge'
+import { IconBadge } from '@/components/ui/icon-badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { getDashboardPerfMetricsSummary } from '@/features/performance-metrics/api'
 import {
@@ -34,8 +34,13 @@ import {
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
+import { MetricCell } from '../ui/metric-cell'
+
 const PERFORMANCE_WINDOW_HOURS = 24
 const TOP_MODEL_LIMIT = 6
+// A narrow panel (beside the usage metrics) lists models in one column and
+// keeps only the busiest few, so it stays as short as its neighbour.
+const NARROW_TOP_MODEL_LIMIT = 4
 
 export function PerformanceHealthPanel() {
   const { t } = useTranslation()
@@ -61,13 +66,15 @@ export function PerformanceHealthPanel() {
   const hasData = models.length > 0
 
   return (
-    <section className='bg-card h-full overflow-hidden rounded-2xl border shadow-xs'>
+    <section className='bg-card @container h-full overflow-hidden rounded-2xl border shadow-xs'>
       <div className='flex items-center gap-2 border-b px-4 py-3 sm:px-5'>
         <IconBadge tone='success' size='sm'>
           <HeartPulse />
         </IconBadge>
-        <h3 className='text-sm font-semibold'>{t('Performance health')}</h3>
-        <span className='text-muted-foreground ml-auto text-xs'>
+        <h3 className='shrink-0 text-sm font-semibold'>
+          {t('Performance health')}
+        </h3>
+        <span className='text-muted-foreground ml-auto min-w-0 truncate text-xs'>
           {t('Performance metrics for the last 24 hours')}
         </span>
       </div>
@@ -112,13 +119,19 @@ export function PerformanceHealthPanel() {
               <span className='text-muted-foreground mb-1 block text-[11px] font-medium'>
                 {t('Top models by traffic')}
               </span>
-              <div className='grid grid-cols-1 gap-x-4 sm:grid-cols-2'>
-                {topModels.map((model) => (
+              <div className='grid grid-cols-1 gap-x-4 @lg:grid-cols-2'>
+                {topModels.map((model, index) => (
                   <div
                     key={model.model_name}
-                    className='flex items-center justify-between gap-2 rounded px-1.5 py-1'
+                    className={cn(
+                      'flex items-center justify-between gap-2 rounded px-1.5 py-1',
+                      index >= NARROW_TOP_MODEL_LIMIT && 'hidden @lg:flex'
+                    )}
                   >
-                    <span className='min-w-0 flex-1 truncate font-mono text-[11px]'>
+                    <span
+                      className='min-w-0 flex-1 truncate font-mono text-[11px]'
+                      title={model.model_name}
+                    >
                       {model.model_name}
                     </span>
                     <span className='inline-flex shrink-0 items-center gap-1'>
@@ -146,38 +159,5 @@ export function PerformanceHealthPanel() {
         )}
       </div>
     </section>
-  )
-}
-
-function MetricCell(props: {
-  icon: React.ComponentType<{ className?: string }>
-  label: string
-  value: string
-  loading: boolean
-  valueClassName?: string
-  tone: IconBadgeTone
-}) {
-  const Icon = props.icon
-  return (
-    <div className='bg-muted/40 rounded-xl px-3 py-2.5'>
-      <div className='text-muted-foreground flex items-center gap-1.5 text-[11px] font-medium'>
-        <IconBadge tone={props.tone} size='xs'>
-          <Icon />
-        </IconBadge>
-        <span className='truncate'>{props.label}</span>
-      </div>
-      {props.loading ? (
-        <Skeleton className='mt-1.5 h-5 w-16' />
-      ) : (
-        <div
-          className={cn(
-            'mt-1.5 font-mono text-sm font-semibold tabular-nums',
-            props.valueClassName
-          )}
-        >
-          {props.value}
-        </div>
-      )}
-    </div>
   )
 }

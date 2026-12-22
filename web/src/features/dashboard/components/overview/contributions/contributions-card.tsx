@@ -20,10 +20,13 @@ import {
   buildContributionCalendar,
   contributionColors,
   contributionRange,
+  coveredWeeks,
   localDateKey,
+  summarizeContributions,
   type ContributionDay,
 } from './calendar'
 import { ContributionGrid } from './contribution-grid'
+import { ContributionSummary } from './contribution-summary'
 
 // Three.js is only needed in 3D mode, so it stays out of the overview bundle.
 const ContributionsScene = lazy(() => import('./contributions-scene'))
@@ -40,6 +43,9 @@ const WEEKDAY_LABEL_UNITS = 10
 // A 2D grid longer than a year is fetched in whole quarters, so widening the
 // window does not request the data again for every added week.
 const FETCH_WEEKS_STEP = 13
+// The summary sits beside a grid that reaches the query limit when this much
+// width is left next to it (its own width plus the gap before it).
+const SUMMARY_BESIDE_MIN_WIDTH = 224 + 24
 
 export function ContributionsCard() {
   const { t, i18n } = useTranslation()
@@ -50,8 +56,11 @@ export function ContributionsCard() {
   const setView = useContributionsStore((state) => state.setView)
   const [webglUnavailable, setWebglUnavailable] = useState(false)
   const [selectedDate, setSelectedDate] = useState<string>()
-  // Week columns that fit the card; unknown until it has been measured.
-  const [gridWeeks, setGridWeeks] = useState<number>()
+  // Content width and cell size of the card; unknown until it is measured.
+  const [measured, setMeasured] = useState<{
+    width: number
+    cellSize: number
+  }>()
   const contentRef = useRef<HTMLDivElement>(null)
   const cellProbeRef = useRef<HTMLSpanElement>(null)
 
@@ -65,12 +74,11 @@ export function ContributionsCard() {
       if (width <= 0) return
       const cellSize =
         cellProbeRef.current?.getBoundingClientRect().width || DEFAULT_CELL_SIZE
-      const labelsWidth = (cellSize / CELL_UNITS) * WEEKDAY_LABEL_UNITS
-      const next = Math.max(
-        1,
-        Math.floor((width - labelsWidth + CELL_GAP) / (cellSize + CELL_GAP))
+      setMeasured((current) =>
+        current?.width === width && current.cellSize === cellSize
+          ? current
+          : { width, cellSize }
       )
-      setGridWeeks((current) => (current === next ? current : next))
     })
     observer.observe(content)
     return () => observer.disconnect()
@@ -78,6 +86,25 @@ export function ContributionsCard() {
 
   const today = localDateKey(new Date())
   const maxDays = status?.log_max_range_days || DEFAULT_MAX_RANGE_DAYS
+  const limitWeeks = useMemo(
+    () => coveredWeeks(new Date(`${today}T23:59:59`), maxDays),
+    [today, maxDays]
+  )
+  // The 2D grid shows the weeks that fit, up to the weeks the site's query
+  // limit covers; width left beyond that goes to the summary.
+  let gridWeeks: number | undefined
+  let summaryBeside = false
+  if (measured) {
+    const pitch = measured.cellSize + CELL_GAP
+    const labelsWidth = (measured.cellSize / CELL_UNITS) * WEEKDAY_LABEL_UNITS
+    const fitWeeks = Math.max(
+      1,
+      Math.floor((measured.width - labelsWidth + CELL_GAP) / pitch)
+    )
+    gridWeeks = Math.min(fitWeeks, limitWeeks)
+    const limitGridWidth = labelsWidth + limitWeeks * pitch - CELL_GAP
+    summaryBeside = measured.width - limitGridWidth >= SUMMARY_BESIDE_MIN_WIDTH
+  }
   // 3D always shows the rolling year; the 2D grid shows the weeks that fit.
   const yearRange = useMemo(
     () => contributionRange(new Date(`${today}T23:59:59`), maxDays),
@@ -144,6 +171,9 @@ export function ContributionsCard() {
   const selected = days.find(
     (day) => day.date === selectedDate && day.available
   )
+  // The summary covers the rolling year in both views, whatever the grid shows.
+  const summary = useMemo(() => summarizeContributions(yearDays), [yearDays])
+  const summaryPlacement = summaryBeside && !show3d ? 'beside' : 'below'
   const dateFormatter = useMemo(
     () => new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }),
     [locale]
@@ -204,27 +234,42 @@ export function ContributionsCard() {
         {query.isSuccess && (
           <>
             {/* The 2D grid is sized to the card, so it never scrolls; clipping
-                only covers the moment before the card has been measured. */}
-            <div className={cn('pb-2', !show3d && 'overflow-hidden')}>
-              {show3d && (
-                <Suspense
-                  fallback={<Skeleton className='h-[300px] min-w-[700px]' />}
+                only covers the moment before the card has been measured. A
+                grid that reaches the query limit keeps its own width and the
+                summary takes the rest of the row. */}
+            <div className={cn(summaryPlacement === 'beside' && 'flex gap-6')}>
+              <div
+                className={cn(
+                  'pb-2',
+                  !show3d && 'overflow-hidden',
+                  summaryPlacement === 'beside' && 'shrink-0'
+                )}
+              >
+                {show3d && (
+                  <Suspense
+                    fallback={<Skeleton className='h-[300px] min-w-[700px]' />}
+                  >
+                    <ContributionsScene
+                      days={yearDays}
+                      describeDay={describeDay}
+                      onSelect={onSelect}
+                      onUnavailable={() => setWebglUnavailable(true)}
+                    />
+                  </Suspense>
+                )}
+                <div
+                  className={cn(show3d && 'sr-only focus-within:not-sr-only')}
                 >
-                  <ContributionsScene
-                    days={yearDays}
+                  <ContributionGrid
+                    days={days}
                     describeDay={describeDay}
                     onSelect={onSelect}
-                    onUnavailable={() => setWebglUnavailable(true)}
                   />
-                </Suspense>
-              )}
-              <div className={cn(show3d && 'sr-only focus-within:not-sr-only')}>
-                <ContributionGrid
-                  days={days}
-                  describeDay={describeDay}
-                  onSelect={onSelect}
-                />
+                </div>
               </div>
+              {summaryPlacement === 'beside' && (
+                <ContributionSummary summary={summary} placement='beside' />
+              )}
             </div>
             <div className='text-muted-foreground flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs'>
               <span role='status' className='text-left'>
@@ -244,6 +289,9 @@ export function ContributionsCard() {
                 <span className='ml-1'>{t('More')}</span>
               </div>
             </div>
+            {summaryPlacement === 'below' && (
+              <ContributionSummary summary={summary} placement='below' />
+            )}
             {shownRange.coverageStart > shownRange.start && (
               <p className='text-muted-foreground text-xs'>
                 {t(

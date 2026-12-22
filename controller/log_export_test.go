@@ -229,14 +229,14 @@ func verifyLogStatsUserScope(t *testing.T) {
 	historical := fmt.Sprintf("start_timestamp=%d&end_timestamp=%d", now-600, now-120)
 	own := callLogHandler(t, selfStat, 41, common.RoleCommonUser, historical)[0]
 	require.Equal(t, true, own["success"])
-	assert.Equal(t, map[string]any{"quota": 11.0, "rpm": 1.0, "tpm": 7.0, "total_tokens": 0.0}, own["data"])
+	assert.Equal(t, map[string]any{"quota": 11.0, "rpm": 1.0, "tpm": 7.0, "total_tokens": 0.0, "request_count": 1.0, "input_tokens": 0.0, "cache_read_tokens": 0.0}, own["data"])
 
 	missingID := callLogHandler(t, selfStat, 0, common.RoleCommonUser, "")[0]
 	assert.Equal(t, false, missingID["success"])
 
 	admin := callLogHandler(t, GetLogsStat, 3, common.RoleAdminUser, "username=usage%25")[0]
 	require.Equal(t, true, admin["success"])
-	assert.Equal(t, map[string]any{"quota": 30.0, "rpm": 2.0, "tpm": 17.0, "total_tokens": 17.0}, admin["data"])
+	assert.Equal(t, map[string]any{"quota": 30.0, "rpm": 2.0, "tpm": 17.0, "total_tokens": 17.0, "request_count": 3.0, "input_tokens": 11.0, "cache_read_tokens": 0.0}, admin["data"])
 }
 
 // Return the same transport error a driver reports during an outage, including

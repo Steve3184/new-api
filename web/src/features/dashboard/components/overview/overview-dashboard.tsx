@@ -70,6 +70,7 @@ import { FAQPanel } from './faq-panel'
 import { PerformanceHealthPanel } from './performance-health-panel'
 import { SummaryCards } from './summary-cards'
 import { UptimePanel } from './uptime-panel'
+import { UsageMetricsPanel } from './usage-metrics-panel'
 
 const SETUP_GUIDE_VISIBILITY_STORAGE_KEY =
   'dashboard_overview_setup_guide_expanded'
@@ -617,7 +618,6 @@ export function OverviewDashboard() {
     manualSetupGuideExpanded ?? (setupStatusReady && !setupComplete)
   const showSidePanels = showApiInfoPanel || showUptimePanel
   const showBottomPanels = showAnnouncementsPanel || showFAQPanel
-  const showMainPanels = isAdmin || showBottomPanels
 
   const handleSetupGuideToggle = () => {
     const nextExpanded = !setupGuideExpanded
@@ -790,91 +790,84 @@ export function OverviewDashboard() {
 
           <SummaryCards />
 
-          {/* Wide screens pair the panels by row: the usage calendar beside
-              the API routes, then the remaining panels beside Uptime Kuma.
-              Each row ends level, and a taller calendar (such as the 3D
-              view) only lengthens its own row, never the uptime list. */}
+          {/* Wide screens split the panels into two columns: usage panels
+              on the left, API routes above Uptime Kuma on the right. The
+              right column is about 30% of the width (22rem at least), so
+              route descriptions fit. API routes show every route up to a
+              cap, and Uptime Kuma fills the rest of the column, scrolling
+              its list, so both columns end level. */}
           <CardStaggerContainer
             className={cn(
               'grid grid-cols-1 gap-4',
-              showApiInfoPanel && showUptimePanel && 'lg:grid-cols-2',
-              showSidePanels && 'xl:grid-cols-[minmax(0,1fr)_22rem]'
+              showSidePanels && 'xl:grid-cols-[minmax(0,1fr)_minmax(22rem,30%)]'
             )}
           >
             <div
-              className={cn(
-                'min-w-0 xl:col-start-1 xl:row-start-1',
-                showApiInfoPanel &&
-                  showUptimePanel &&
-                  'lg:col-span-2 xl:col-span-1'
-              )}
+              data-testid='overview-main-column'
+              className='@container flex min-w-0 flex-col gap-4'
             >
-              <ContributionsCard />
-            </div>
-
-            {showMainPanels && (
-              <div
+              {/* Performance health sits right under the usage summary; a
+                  wide column puts it beside the usage metrics. */}
+              <CardStaggerContainer
                 className={cn(
-                  'flex min-w-0 flex-col gap-4 xl:col-start-1 xl:row-start-2',
-                  showApiInfoPanel &&
-                    showUptimePanel &&
-                    'lg:col-span-2 xl:col-span-1'
+                  'grid grid-cols-1 gap-4',
+                  isAdmin && '@5xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]'
                 )}
               >
                 {isAdmin && (
-                  <CardStaggerContainer>
-                    <CardStaggerItem>
-                      <PerformanceHealthPanel />
-                    </CardStaggerItem>
-                  </CardStaggerContainer>
+                  <CardStaggerItem className='min-w-0'>
+                    <PerformanceHealthPanel />
+                  </CardStaggerItem>
                 )}
+                <CardStaggerItem className='min-w-0'>
+                  <UsageMetricsPanel />
+                </CardStaggerItem>
+              </CardStaggerContainer>
 
-                {showBottomPanels && (
-                  <CardStaggerContainer
-                    className={cn(
-                      'grid flex-1 grid-cols-1 gap-4',
-                      showAnnouncementsPanel && showFAQPanel && 'lg:grid-cols-2'
-                    )}
-                  >
-                    {showAnnouncementsPanel && (
-                      <CardStaggerItem>
-                        <AnnouncementsPanel />
-                      </CardStaggerItem>
-                    )}
-                    {showFAQPanel && (
-                      <CardStaggerItem>
-                        <FAQPanel />
-                      </CardStaggerItem>
-                    )}
-                  </CardStaggerContainer>
+              <ContributionsCard />
+
+              {showBottomPanels && (
+                <CardStaggerContainer
+                  className={cn(
+                    'grid flex-1 grid-cols-1 gap-4',
+                    showAnnouncementsPanel && showFAQPanel && 'lg:grid-cols-2'
+                  )}
+                >
+                  {showAnnouncementsPanel && (
+                    <CardStaggerItem>
+                      <AnnouncementsPanel />
+                    </CardStaggerItem>
+                  )}
+                  {showFAQPanel && (
+                    <CardStaggerItem>
+                      <FAQPanel />
+                    </CardStaggerItem>
+                  )}
+                </CardStaggerContainer>
+              )}
+            </div>
+
+            {showSidePanels && (
+              <div
+                data-testid='overview-side-column'
+                className={cn(
+                  'flex min-w-0 flex-col gap-4',
+                  showApiInfoPanel &&
+                    showUptimePanel &&
+                    'lg:grid lg:grid-cols-2 xl:flex'
+                )}
+              >
+                {showApiInfoPanel && (
+                  <CardStaggerItem className='shrink-0'>
+                    <ApiInfoPanel />
+                  </CardStaggerItem>
+                )}
+                {showUptimePanel && (
+                  <CardStaggerItem className='flex-1'>
+                    <UptimePanel />
+                  </CardStaggerItem>
                 )}
               </div>
-            )}
-
-            {/* API routes take the height of the row instead of setting it
-                (h-0 + min-h-full), so the usage calendar never gains empty
-                space below its text; the route list scrolls instead. */}
-            {showApiInfoPanel && (
-              <CardStaggerItem
-                className={cn(
-                  'xl:col-start-2 xl:row-start-1 xl:h-0 xl:min-h-full',
-                  !showUptimePanel && 'xl:row-span-2'
-                )}
-              >
-                <ApiInfoPanel />
-              </CardStaggerItem>
-            )}
-            {showUptimePanel && (
-              <CardStaggerItem
-                className={cn(
-                  'xl:col-start-2',
-                  showApiInfoPanel
-                    ? 'xl:row-start-2'
-                    : 'xl:row-span-2 xl:row-start-1 xl:self-start'
-                )}
-              >
-                <UptimePanel />
-              </CardStaggerItem>
             )}
           </CardStaggerContainer>
         </div>

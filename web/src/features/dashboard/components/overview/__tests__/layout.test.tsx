@@ -78,7 +78,12 @@ beforeEach(() => {
       case '/api/data/self':
       case '/api/uptime/status':
         return { data: { success: true, data: [] } }
+      case '/api/data/perf-metrics/summary':
+        return { data: { success: true, data: { summary: null, models: [] } } }
       default:
+        if (/^\/api\/log\/(self\/)?stat\?/.test(url)) {
+          return { data: { success: true, data: { quota: 0, rpm: 0 } } }
+        }
         throw new Error(`Unexpected dashboard request: ${url}`)
     }
   })
@@ -115,56 +120,88 @@ async function renderOverview() {
   )
 }
 
-/**
- * The item of the overview content grid that holds `element`. jsdom does not
- * lay out CSS grids, so the tests read each item's wide-screen placement.
- */
-function gridItemOf(element: Element) {
-  const grid = screen.getByLabelText('Usage calendar').parentElement
-    ?.parentElement as Element
-  return [...grid.children].find((item) => item.contains(element))
+function setRole(role: number) {
+  const user = useAuthStore.getState().auth.user
+  if (!user) throw new Error('The test user is not signed in')
+  useAuthStore.getState().auth.setUser({ ...user, role })
+}
+
+/** The two columns of the overview content grid, and the grid itself. */
+function contentColumns() {
+  const main = screen.getByTestId('overview-main-column')
+  return {
+    grid: main.parentElement as HTMLElement,
+    main,
+    side: screen.queryByTestId('overview-side-column'),
+  }
+}
+
+/** The direct child of `column` that holds `element`. */
+function columnItemOf(column: Element | null, element: Element) {
+  return [...(column?.children ?? [])].find((item) => item.contains(element))
 }
 
 describe('overview content grid', () => {
-  it('pairs the usage calendar with API routes and Uptime Kuma with the panels below', async () => {
+  it('puts performance health and usage metrics right under the usage summary, above the calendar', async () => {
+    setRole(10)
     await renderOverview()
 
-    const uptime = gridItemOf(await screen.findByText('Uptime'))
-    const apiInfo = gridItemOf(screen.getByText('API Info'))
-    const calendar = gridItemOf(screen.getByLabelText('Usage calendar'))
-    const below = gridItemOf(screen.getByText('Announcements'))
+    const { main } = contentColumns()
+    const health = await screen.findByText('Performance health')
+    const metrics = screen.getByText('Usage metrics')
+    const calendar = screen.getByLabelText('Usage calendar')
+    const topRow = columnItemOf(main, health)
 
-    expect(calendar).toHaveClass('xl:col-start-1', 'xl:row-start-1')
-    expect(apiInfo).toHaveClass('xl:col-start-2', 'xl:row-start-1')
-    // API routes take the calendar's row height instead of setting it, so the
-    // calendar card never gains empty space below its text.
-    expect(apiInfo).toHaveClass('xl:h-0', 'xl:min-h-full')
-    expect(below).toHaveClass('xl:col-start-1', 'xl:row-start-2')
-    expect(below).toContainElement(screen.getByText('FAQ'))
-    // Uptime Kuma shares a row with the panels below the calendar only, so a
-    // taller calendar cannot stretch it.
-    expect(uptime).toHaveClass('xl:col-start-2', 'xl:row-start-2')
+    expect(topRow).toBe(columnItemOf(main, metrics))
+    expect(topRow).toBe(main.firstElementChild)
+    expect(columnItemOf(main, calendar)).toBe(topRow?.nextElementSibling)
+    // A wide main column puts the two panels side by side, health narrower.
+    expect(topRow).toHaveClass('@5xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]')
   })
 
-  it('keeps a lone Uptime Kuma panel at its own height beside the calendar', async () => {
-    panels = { ...panels, api_info_enabled: false }
+  it('shows usage metrics alone above the calendar for a regular user', async () => {
     await renderOverview()
 
-    const uptime = gridItemOf(await screen.findByText('Uptime'))
+    const { main } = contentColumns()
+    const metrics = await screen.findByText('Usage metrics')
 
-    expect(screen.queryByText('API Info')).not.toBeInTheDocument()
-    expect(uptime).toHaveClass('xl:row-span-2', 'xl:self-start')
+    expect(screen.queryByText('Performance health')).not.toBeInTheDocument()
+    const topRow = columnItemOf(main, metrics)
+    expect(topRow).toBe(main.firstElementChild)
+    expect(topRow).not.toHaveClass(
+      '@5xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]'
+    )
   })
 
-  it('gives the usage calendar the full width when no side panel is shown', async () => {
+  it('keeps API routes above Uptime Kuma in a side column about 30% wide', async () => {
+    await renderOverview()
+
+    const uptimeTitle = await screen.findByText('Uptime')
+    const { grid, main, side } = contentColumns()
+    const uptime = columnItemOf(side, uptimeTitle)
+    const apiInfo = columnItemOf(side, screen.getByText('API Info'))
+
+    expect(grid).toHaveClass('xl:grid-cols-[minmax(0,1fr)_minmax(22rem,30%)]')
+    expect(main).toContainElement(screen.getByText('Announcements'))
+    expect(main).toContainElement(screen.getByText('FAQ'))
+    expect(apiInfo).toBe(side?.firstElementChild)
+    // API routes keep their content height; Uptime Kuma takes the rest of
+    // the column, so both columns end level.
+    expect(apiInfo).toHaveClass('shrink-0')
+    expect(uptime).toHaveClass('flex-1')
+  })
+
+  it('gives the main column the full width when no side panel is shown', async () => {
     panels = { ...panels, api_info_enabled: false, uptime_kuma_enabled: false }
     await renderOverview()
 
     expect(await screen.findByText('Announcements')).toBeInTheDocument()
-    const grid =
-      screen.getByLabelText('Usage calendar').parentElement?.parentElement
+    const { grid, side } = contentColumns()
 
-    expect(grid).not.toHaveClass('xl:grid-cols-[minmax(0,1fr)_22rem]')
+    expect(grid).not.toHaveClass(
+      'xl:grid-cols-[minmax(0,1fr)_minmax(22rem,30%)]'
+    )
+    expect(side).not.toBeInTheDocument()
     expect(screen.queryByText('API Info')).not.toBeInTheDocument()
     expect(screen.queryByText('Uptime')).not.toBeInTheDocument()
   })

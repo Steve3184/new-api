@@ -945,6 +945,12 @@ type Stat struct {
 	Rpm         int   `json:"rpm"`
 	Tpm         int   `json:"tpm"`
 	TotalTokens int64 `json:"total_tokens"`
+	// RequestCount, InputTokens and CacheReadTokens cover the same consume
+	// logs as TotalTokens. InputTokens includes cached input, so
+	// CacheReadTokens / InputTokens is the cache hit rate.
+	RequestCount    int64 `json:"request_count"`
+	InputTokens     int64 `json:"input_tokens"`
+	CacheReadTokens int64 `json:"cache_read_tokens"`
 }
 
 // fillLogModelIcons populates the transient model/provider icon fields on each
@@ -1138,7 +1144,9 @@ func initLogStatAggregation() {
 	}
 	input := "COALESCE(SUM(" + normalizedInputExpr(d) + "), 0)"
 	output := "COALESCE(SUM(" + d.nonNegative("completion_tokens") + "), 0)"
-	logStatSelect = "COALESCE(sum(quota), 0) AS quota, " + input + " + " + output + " AS total_tokens"
+	cacheRead := "COALESCE(SUM(CASE WHEN " + d.readable + " THEN " + d.nonNegative(d.intKey(logOtherCacheRead)) + " ELSE 0 END), 0)"
+	logStatSelect = "COALESCE(sum(quota), 0) AS quota, COUNT(*) AS request_count, " +
+		input + " AS input_tokens, " + output + " AS output_tokens, " + cacheRead + " AS cache_read_tokens"
 }
 
 // normalizedInputExpr mirrors sumLogTokensStreamed's per-row normalization in
@@ -1164,26 +1172,45 @@ func normalizedInputExpr(d logStatSQL) string {
 		" ELSE " + prompt + " END"
 }
 
+// logTokenTotals is the request and token part of the consume stat. Input
+// counts cached input too, so CacheRead / Input is the cache hit rate.
+type logTokenTotals struct {
+	Requests  int64
+	Input     int64
+	Output    int64
+	CacheRead int64
+}
+
 // sumUsedQuotaAggregated computes the consume stat in a single server-side
 // aggregation so the log database returns one row instead of streaming every
 // consume log over the wire.
-func sumUsedQuotaAggregated(tx *gorm.DB, selectList string) (quota int64, totalTokens int64, err error) {
+func sumUsedQuotaAggregated(tx *gorm.DB, selectList string) (quota int64, totals logTokenTotals, err error) {
 	var result struct {
-		Quota       sql.NullString
-		TotalTokens sql.NullString
+		Quota           sql.NullString
+		RequestCount    sql.NullString
+		InputTokens     sql.NullString
+		OutputTokens    sql.NullString
+		CacheReadTokens sql.NullString
 	}
 	if err := tx.Select(selectList).Scan(&result).Error; err != nil {
-		return 0, 0, err
+		return 0, totals, err
 	}
-	quota, err = parseAggregatedInt(result.Quota)
-	if err != nil {
-		return 0, 0, err
+	fields := []struct {
+		value  sql.NullString
+		target *int64
+	}{
+		{result.Quota, &quota},
+		{result.RequestCount, &totals.Requests},
+		{result.InputTokens, &totals.Input},
+		{result.OutputTokens, &totals.Output},
+		{result.CacheReadTokens, &totals.CacheRead},
 	}
-	totalTokens, err = parseAggregatedInt(result.TotalTokens)
-	if err != nil {
-		return 0, 0, err
+	for _, field := range fields {
+		if *field.target, err = parseAggregatedInt(field.value); err != nil {
+			return 0, logTokenTotals{}, err
+		}
 	}
-	return quota, totalTokens, nil
+	return quota, totals, nil
 }
 
 // parseAggregatedInt reads a SUM() result delivered as numeric text. Engines
@@ -1197,6 +1224,19 @@ func parseAggregatedInt(value sql.NullString) (int64, error) {
 	return strconv.ParseInt(text, 10, 64)
 }
 
+// addLogTokens adds a positive token count to a stat counter; zero and
+// negative counts from historical rows are ignored.
+func addLogTokens(sum *int64, value int64) error {
+	if value <= 0 {
+		return nil
+	}
+	if *sum > math.MaxInt64-value {
+		return errors.New("log token total exceeds supported range")
+	}
+	*sum += value
+	return nil
+}
+
 // sumLogTokensStreamed is the fallback when the server-side aggregation fails,
 // for example on metadata that passes PostgreSQL's pre-16 shape screen but
 // does not parse: it streams only token counts and metadata; decoding in Go
@@ -1205,18 +1245,18 @@ func parseAggregatedInt(value sql.NullString) (int64, error) {
 // OpenAI and Gemini report cache reads inside the prompt total, while Claude
 // Messages logs input_tokens without them. Each row is normalized to one input
 // total so a cached token is never counted twice.
-func sumLogTokensStreamed(tx *gorm.DB) (int64, error) {
+func sumLogTokensStreamed(tx *gorm.DB) (logTokenTotals, error) {
+	var totals logTokenTotals
 	rows, err := tx.Select("COALESCE(prompt_tokens, 0), COALESCE(completion_tokens, 0), COALESCE(other, '')").Rows()
 	if err != nil {
-		return 0, err
+		return totals, err
 	}
 	defer rows.Close()
-	var total int64
 	for rows.Next() {
 		var prompt, output int64
 		var other string
 		if err := rows.Scan(&prompt, &output, &other); err != nil {
-			return 0, err
+			return logTokenTotals{}, err
 		}
 		var usage struct {
 			CacheRead        int64 `json:"cache_tokens"`
@@ -1227,34 +1267,40 @@ func sumLogTokensStreamed(tx *gorm.DB) (int64, error) {
 			Claude           bool  `json:"claude"`
 		}
 		decoded := common.UnmarshalJsonStr(other, &usage) == nil
-		var values []int64
+		input := []int64{prompt}
 		switch {
 		case decoded && usage.InputTokensTotal > 0:
 			// The settlement path already normalized the total input, cache
 			// reads and writes included, so prompt_tokens must not be used.
-			values = []int64{usage.InputTokensTotal, output}
+			input = []int64{usage.InputTokensTotal}
 		case decoded && usage.Claude:
 			// Claude Messages logs input_tokens only; both caches are extra.
-			values = []int64{prompt, output, usage.CacheRead}
+			input = append(input, usage.CacheRead)
 			if usage.CacheWrite5m > 0 || usage.CacheWrite1h > 0 {
-				values = append(values, usage.CacheWrite5m, usage.CacheWrite1h)
+				input = append(input, usage.CacheWrite5m, usage.CacheWrite1h)
 			} else {
-				values = append(values, usage.CacheWrite)
+				input = append(input, usage.CacheWrite)
 			}
-		default:
-			values = []int64{prompt, output}
 		}
-		for _, value := range values {
-			if value <= 0 {
-				continue
+		for _, value := range input {
+			if err := addLogTokens(&totals.Input, value); err != nil {
+				return logTokenTotals{}, err
 			}
-			if total > math.MaxInt64-value {
-				return 0, errors.New("log token total exceeds supported range")
-			}
-			total += value
 		}
+		if err := addLogTokens(&totals.Output, output); err != nil {
+			return logTokenTotals{}, err
+		}
+		if decoded {
+			if err := addLogTokens(&totals.CacheRead, usage.CacheRead); err != nil {
+				return logTokenTotals{}, err
+			}
+		}
+		totals.Requests++
 	}
-	return total, rows.Err()
+	if err := rows.Err(); err != nil {
+		return logTokenTotals{}, err
+	}
+	return totals, nil
 }
 
 func SumUsedQuota(userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string, requestId string, upstreamRequestId string, userAgent string) (stat Stat, err error) {
@@ -1263,12 +1309,13 @@ func SumUsedQuota(userId int, logType int, startTimestamp int64, endTimestamp in
 		return stat, err
 	}
 	tx = tx.Where("logs.type = ?", LogTypeConsume).Session(&gorm.Session{})
+	var totals logTokenTotals
 	aggregated := false
 	if logStatSelect != "" {
-		quota, totalTokens, aggErr := sumUsedQuotaAggregated(tx, logStatSelect)
+		quota, aggregatedTotals, aggErr := sumUsedQuotaAggregated(tx, logStatSelect)
 		if aggErr == nil {
 			stat.Quota = int(quota)
-			stat.TotalTokens = totalTokens
+			totals = aggregatedTotals
 			aggregated = true
 		} else {
 			common.SysError("failed to aggregate log stat server-side, falling back to row streaming: " + aggErr.Error())
@@ -1279,13 +1326,21 @@ func SumUsedQuota(userId int, logType int, startTimestamp int64, endTimestamp in
 			common.SysError("failed to query log stat: " + err.Error())
 			return stat, errors.New("查询统计数据失败")
 		}
-		streamedTotal, streamErr := sumLogTokensStreamed(tx)
+		streamedTotals, streamErr := sumLogTokensStreamed(tx)
 		if streamErr != nil {
 			common.SysError("failed to query log token total: " + streamErr.Error())
 			return stat, errors.New("查询统计数据失败")
 		}
-		stat.TotalTokens = streamedTotal
+		totals = streamedTotals
 	}
+	stat.TotalTokens = totals.Input
+	if err := addLogTokens(&stat.TotalTokens, totals.Output); err != nil {
+		common.SysError("failed to query log token total: " + err.Error())
+		return stat, errors.New("查询统计数据失败")
+	}
+	stat.RequestCount = totals.Requests
+	stat.InputTokens = totals.Input
+	stat.CacheReadTokens = totals.CacheRead
 
 	// Rates continue to describe the last minute, independently of the chosen date range.
 	rpmTpmQuery, err := buildLogsQuery(userId, LogTypeConsume, time.Now().Add(-60*time.Second).Unix(), 0, modelName, username, tokenName, channel, group, requestId, upstreamRequestId, userAgent)

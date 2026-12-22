@@ -131,11 +131,36 @@ export function PanelWrapper(props: PanelWrapperProps) {
  * The absolute box is a plain wrapper on purpose: the ScrollArea root sets an
  * inline `position: relative`, which would override an `absolute` class on it
  * and put the whole list back into the layout.
+ *
+ * With `maxHeight` instead, the body takes the height of its content and only
+ * scrolls past that cap, so a short list is shown whole without a scrollbar.
  */
-export function PanelScrollArea(props: {
-  minHeight: 'min-h-48 xl:min-h-0' | 'min-h-72' | 'min-h-80'
-  children: ReactNode
-}) {
+export function PanelScrollArea(
+  props:
+    | {
+        minHeight: 'min-h-72' | 'min-h-80'
+        children: ReactNode
+      }
+    | {
+        maxHeight: 'max-h-[28rem]'
+        children: ReactNode
+      }
+) {
+  if ('maxHeight' in props) {
+    // The viewport inherits the cap: its own size-full height has no definite
+    // parent height to resolve against, so it follows the content up to it.
+    return (
+      <ScrollArea
+        className={cn(
+          '[&>[data-slot=scroll-area-viewport]]:max-h-[inherit]',
+          props.maxHeight
+        )}
+      >
+        {props.children}
+      </ScrollArea>
+    )
+  }
+
   return (
     <div className={cn('relative flex-1', props.minHeight)}>
       <div className='absolute inset-0'>
