@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 
 	"github.com/QuantumNous/new-api/common"
@@ -22,13 +23,27 @@ func PrepareImageBillingForRequest(c *gin.Context, info *relaycommon.RelayInfo, 
 		return types.NewErrorWithStatusCode(fmt.Errorf("image_count must be an integer between 1 and %d", dto.MaxImageN), types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 	}
 	info.ImageRequestCount = count
+	// A surcharge the request itself proves, such as NovelAI Anlas, bills at
+	// its tool price on top of the image price; reserve it with the images.
+	var surcharge float64
+	if key, units := info.RequestInferredToolCount(); units > 0 {
+		if price := operation_setting.GetToolPriceForModel(key, info.GetBillingModelName()); price > 0 && !math.IsInf(price, 0) {
+			surcharge = price / 1000 * float64(min(units, relaycommon.MaxBillableToolCallCount)) * info.PriceData.GroupRatioInfo.GroupRatio * common.QuotaPerUnit
+		}
+	}
 	var quota int
 	var err error
-	if snap := info.TieredBillingSnapshot; snap != nil && snap.BillingMode == "tiered_expr" {
-		// Token-only image expressions must not acquire a quantity multiplier.
-		if snap.EstimatedImageCount == nil {
+	snap := info.TieredBillingSnapshot
+	tiered := snap != nil && snap.BillingMode == "tiered_expr"
+	switch {
+	case tiered && snap.EstimatedImageCount == nil:
+		// Token-only image expressions must not acquire a quantity multiplier;
+		// the request's reservation stands and only a surcharge raises it.
+		if surcharge == 0 {
 			return nil
 		}
+		quota = snap.EstimatedQuotaAfterGroup
+	case tiered:
 		request := billingexpr.RequestInput{}
 		if info.BillingRequestInput != nil {
 			request = *info.BillingRequestInput
@@ -55,7 +70,7 @@ func PrepareImageBillingForRequest(c *gin.Context, info *relaycommon.RelayInfo, 
 			snap.EstimatedFixedPrice = trace.FixedPrice
 			snap.GroupRatio = info.PriceData.GroupRatioInfo.GroupRatio
 		}
-	} else {
+	default:
 		quantity := 1
 		if info.PriceData.UsePrice {
 			quantity = count
@@ -72,9 +87,17 @@ func PrepareImageBillingForRequest(c *gin.Context, info *relaycommon.RelayInfo, 
 	if err != nil {
 		return types.NewErrorWithStatusCode(err, types.ErrorCodeModelPriceError, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 	}
+	// A free model still reserves its surcharge, which settlement bills alone.
+	modelFree := info.PriceData.BillingFree && !operation_setting.GetQuotaSetting().EnableFreeModelPreConsume
+	if modelFree {
+		quota = 0
+	}
+	quota, err = common.QuotaFromFloatStrict(float64(quota) + surcharge)
+	if err != nil {
+		return types.NewErrorWithStatusCode(err, types.ErrorCodeModelPriceError, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+	}
 	info.PriceData.QuotaToPreConsume = quota
-	if info.PriceData.BillingFree && !operation_setting.GetQuotaSetting().EnableFreeModelPreConsume {
-		info.PriceData.QuotaToPreConsume = 0
+	if modelFree && surcharge == 0 {
 		return nil
 	}
 	if quota == 0 && info.Billing == nil {

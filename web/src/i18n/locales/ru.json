@@ -159,6 +159,7 @@
     "{{modality}} supported": "{{modality}} поддерживается",
     "{{n}} model(s) selected": "Выбрано моделей: {{n}}",
     "{{name}} called {{count}} times, cost {{quota}}": "{{name}}: вызовов {{count}}, стоимость {{quota}}",
+    "NovelAI Anlas {{count}}, cost {{quota}}": "NovelAI Anlas: {{count}}, стоимость {{quota}}",
     "{{name}} failed: {{error}}": "Сбой {{name}}: {{error}}",
     "{{name}} stops processing requests, including on channels that added it.": "{{name}} перестанет обрабатывать запросы, в том числе на каналах, которые его добавили.",
     "{{name}}: {{reason}}": "{{name}}: {{reason}}",

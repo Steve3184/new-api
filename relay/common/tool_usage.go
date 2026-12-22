@@ -16,15 +16,20 @@ import (
 // grounding, charged once per grounded prompt.
 const GoogleSearchGroundedPromptTool = "google_search_grounded_prompt"
 
+// NovelAIAnlasTool bills the Anlas a NovelAI image generation costs on top of
+// its image price. Its tool price is per 1K Anlas and has no built-in value.
+const NovelAIAnlasTool = "novelai_anlas"
+
 // reservedBillableToolNames are hosted-tool keys without a built-in price
-// (Anthropic server tools reported in usage.server_tool_use). They and every
-// tool name the built-in price seed prices
+// (Anthropic server tools reported in usage.server_tool_use, NovelAI Anlas).
+// They and every tool name the built-in price seed prices
 // (operation_setting.IsBuiltInToolPriceKey) bill hosted tools; a client
 // function or tool_use with the same name is never counted under them.
 var reservedBillableToolNames = map[string]struct{}{
 	"web_fetch":      {},
 	"code_execution": {},
 	"tool_search":    {},
+	NovelAIAnlasTool: {},
 }
 
 // MaxBillableToolCallCount bounds every tool count at settlement, whatever its
@@ -93,14 +98,34 @@ func (info *RelayInfo) ApplyVendorToolUsage(raw []byte) {
 
 // RecordRequestInferredToolCall bills one call of key that the request itself
 // proves: a forced hosted search on an upstream whose response reports no
-// search usage. The record belongs to the current channel attempt;
-// InitChannelMeta drops it when the request moves to another channel.
+// search usage.
 func (info *RelayInfo) RecordRequestInferredToolCall(key string) {
+	info.RecordRequestInferredToolCount(key, 1)
+}
+
+// RecordRequestInferredToolCount bills count units of key that the request
+// itself proves, such as the Anlas of a NovelAI generation. The record belongs
+// to the current channel attempt; InitChannelMeta drops it when the request
+// moves to another channel.
+func (info *RelayInfo) RecordRequestInferredToolCount(key string, count int) {
 	if info == nil || key == "" {
 		return
 	}
-	info.SetBillableToolCount(key, 1)
+	info.SetBillableToolCount(key, count)
 	info.requestInferredToolKey = key
+}
+
+// RequestInferredToolCount returns the key and count the current attempt
+// recorded with RecordRequestInferredToolCount, or an empty key.
+func (info *RelayInfo) RequestInferredToolCount() (string, int) {
+	if info == nil || info.requestInferredToolKey == "" || info.ResponsesUsageInfo == nil {
+		return "", 0
+	}
+	tool := info.ResponsesUsageInfo.BuiltInTools[info.requestInferredToolKey]
+	if tool == nil {
+		return info.requestInferredToolKey, 0
+	}
+	return info.requestInferredToolKey, tool.CallCount
 }
 
 func (info *RelayInfo) ensureBuiltInTools() {

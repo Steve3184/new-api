@@ -1533,6 +1533,27 @@ func TestCalculateTextQuotaSummaryFixedPriceAppliesImageCountOnceAndAllowsOverri
 	require.Equal(t, 120000, summary.Quota)
 }
 
+// NovelAI Anlas bill at their tool price on top of a per-image price and are
+// not multiplied by the image count, which they already include.
+func TestCalculateTextQuotaSummaryAddsNovelAIAnlasToFixedImagePrice(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	operation_setting.SetToolPriceForTest(relaycommon.NovelAIAnlasTool, 18)
+	t.Cleanup(func() { operation_setting.DeleteToolPriceForTest(relaycommon.NovelAIAnlasTool) })
+
+	priceData := hosttypes.PriceData{ModelPrice: 0.10, UsePrice: true, GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 1}}
+	priceData.AddOtherRatio("n", 2)
+	relayInfo := &relaycommon.RelayInfo{OriginModelName: "nai-diffusion-5-full", PriceData: priceData, StartTime: time.Now()}
+	relayInfo.RecordRequestInferredToolCount(relaycommon.NovelAIAnlasTool, 180)
+
+	summary := calculateTextQuotaSummary(ctx, relayInfo, &dto.Usage{PromptTokens: 1, TotalTokens: 1})
+
+	// 2 × 0.10 + 180 × 0.018 = 3.44 per QuotaPerUnit.
+	assert.Equal(t, 1720000, summary.Quota)
+	require.Len(t, summary.ToolSurchargeItems, 1)
+	assert.Equal(t, ToolSurchargeItem{Name: relaycommon.NovelAIAnlasTool, Count: 180, Price: 18}, summary.ToolSurchargeItems[0])
+}
+
 func TestCalculateTextToolCallSurchargeGeneralizedBuiltInTools(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())

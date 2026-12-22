@@ -229,7 +229,7 @@ type RelayInfo struct {
 	// upstream that bills page fetches under its own price list; empty keeps
 	// the protocol default web_fetch.
 	WebFetchBillingKey string
-	// requestInferredToolKey is the tool-price key RecordRequestInferredToolCall
+	// requestInferredToolKey is the tool-price key RecordRequestInferredToolCount
 	// billed for the current channel attempt.
 	requestInferredToolKey string
 	// PerformanceOutputTokens is captured by settlement and sampled once at

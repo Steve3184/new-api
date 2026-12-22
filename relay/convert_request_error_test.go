@@ -22,6 +22,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/model_setting"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	hosttypes "github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -188,18 +189,25 @@ func TestNovelAIImageHelperValidatesFinalBody(t *testing.T) {
 		max28Steps     bool
 		overridePath   string
 		overrideValue  any
+		anlasPrice     float64
 		wantStatus     int
 		wantImageCount int
+		wantAnlas      int
+		wantAnlasQuota int
 	}{
-		{name: "nested sample override drives preconsume", body: `{"model":"nai-diffusion-3","prompt":"a cat","n":1,"steps":28}`, overridePath: "parameters.n_samples", overrideValue: 3, wantStatus: http.StatusBadGateway, wantImageCount: 3},
+		{name: "nested sample override drives preconsume", body: `{"model":"nai-diffusion-3","prompt":"a cat","n":1,"steps":28}`, overridePath: "parameters.n_samples", overrideValue: 3, wantStatus: http.StatusBadGateway, wantImageCount: 3, wantAnlas: 60},
 		{name: "oversized nested sample override is rejected", body: `{"model":"nai-diffusion-3","prompt":"a cat","n":1}`, overridePath: "parameters.n_samples", overrideValue: dto.MaxImageN + 1, wantStatus: http.StatusBadRequest},
 		{name: "step override is checked after conversion", body: `{"model":"nai-diffusion-3","prompt":"a cat","steps":28}`, max28Steps: true, overridePath: "parameters.steps", overrideValue: 29, wantStatus: http.StatusBadRequest},
-		{name: "step override remains allowed when limit is disabled", body: `{"model":"nai-diffusion-3","prompt":"a cat","steps":28}`, overridePath: "parameters.steps", overrideValue: 29, wantStatus: http.StatusBadGateway, wantImageCount: 1},
-		{name: "pass-through nested sample count drives preconsume", body: `{"model":"nai-diffusion-3","prompt":"a cat","n":1,"parameters":{"n_samples":3}}`, passThrough: true, wantStatus: http.StatusBadGateway, wantImageCount: 3},
+		{name: "step override remains allowed when limit is disabled", body: `{"model":"nai-diffusion-3","prompt":"a cat","steps":28}`, overridePath: "parameters.steps", overrideValue: 29, wantStatus: http.StatusBadGateway, wantImageCount: 1, wantAnlas: 20},
+		{name: "pass-through nested sample count drives preconsume", body: `{"model":"nai-diffusion-3","prompt":"a cat","n":1,"parameters":{"width":832,"height":1216,"n_samples":3}}`, passThrough: true, wantStatus: http.StatusBadGateway, wantImageCount: 3, wantAnlas: 60},
 		{name: "pass-through oversized nested sample count is rejected", body: fmt.Sprintf(`{"model":"nai-diffusion-3","prompt":"a cat","parameters":{"n_samples":%d}}`, dto.MaxImageN+1), passThrough: true, wantStatus: http.StatusBadRequest},
 		{name: "pass-through non-integer nested sample count is rejected", body: `{"model":"nai-diffusion-3","prompt":"a cat","parameters":{"n_samples":"many"}}`, passThrough: true, wantStatus: http.StatusBadRequest},
 		{name: "pass-through zero nested sample count is rejected", body: `{"model":"nai-diffusion-3","prompt":"a cat","parameters":{"n_samples":0}}`, passThrough: true, wantStatus: http.StatusBadRequest},
 		{name: "pass-through steps are checked after mapping", body: `{"model":"nai-diffusion-3","prompt":"a cat","parameters":{"steps":29}}`, passThrough: true, max28Steps: true, wantStatus: http.StatusBadRequest},
+		{name: "Anlas surcharge is reserved with the images", body: `{"model":"nai-diffusion-5-full","prompt":"a cat","size":"1472x2112"}`, anlasPrice: 18, wantStatus: http.StatusBadGateway, wantImageCount: 1, wantAnlas: 90, wantAnlasQuota: 810000},
+		{name: "Anlas follows a step override", body: `{"model":"nai-diffusion-3","prompt":"a cat","steps":28}`, overridePath: "parameters.steps", overrideValue: 29, anlasPrice: 18, wantStatus: http.StatusBadGateway, wantImageCount: 1, wantAnlas: 20, wantAnlasQuota: 180000},
+		{name: "pass-through Anlas is priced from the native body", body: `{"model":"nai-diffusion-4-5-full","input":"a cat","action":"generate","parameters":{"width":832,"height":1216,"steps":28,"n_samples":1,"director_reference_images":["ref"]}}`, passThrough: true, anlasPrice: 18, wantStatus: http.StatusBadGateway, wantImageCount: 1, wantAnlas: 5, wantAnlasQuota: 45000},
+		{name: "pass-through body without dimensions is rejected", body: `{"model":"nai-diffusion-3","prompt":"a cat","parameters":{"n_samples":1}}`, passThrough: true, wantStatus: http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			received := make(chan []byte, 1)
@@ -227,9 +235,14 @@ func TestNovelAIImageHelperValidatesFinalBody(t *testing.T) {
 				common.SetContextKey(c, constant.ContextKeyChannelParamOverride, map[string]any{"operations": []any{map[string]any{"path": tc.overridePath, "mode": "set", "value": tc.overrideValue}}})
 			}
 
-			reservation := &imageReservation{limit: 500000}
+			if tc.anlasPrice > 0 {
+				operation_setting.SetToolPriceForTest(relaycommon.NovelAIAnlasTool, tc.anlasPrice)
+				t.Cleanup(func() { operation_setting.DeleteToolPriceForTest(relaycommon.NovelAIAnlasTool) })
+			}
+
+			reservation := &imageReservation{limit: 5000000}
 			info := &relaycommon.RelayInfo{
-				Request: request, OriginModelName: "nai-diffusion-3", RelayMode: relayconstant.RelayModeImagesGenerations,
+				Request: request, OriginModelName: request.Model, RelayMode: relayconstant.RelayModeImagesGenerations,
 				RequestURLPath: c.Request.URL.Path, Billing: reservation,
 				PriceData: hosttypes.PriceData{UsePrice: true, ModelPrice: 0.04, GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 1}},
 			}
@@ -246,7 +259,9 @@ func TestNovelAIImageHelperValidatesFinalBody(t *testing.T) {
 			body := <-received
 			assert.Equal(t, int64(tc.wantImageCount), ojson.GetBytes(body, "parameters.n_samples").Int())
 			assert.Equal(t, tc.wantImageCount, info.ImageRequestCount)
-			assert.Equal(t, tc.wantImageCount*20000, info.PriceData.QuotaToPreConsume)
+			_, anlas := info.RequestInferredToolCount()
+			assert.Equal(t, tc.wantAnlas, anlas)
+			assert.Equal(t, tc.wantImageCount*20000+tc.wantAnlasQuota, info.PriceData.QuotaToPreConsume)
 			assert.GreaterOrEqual(t, reservation.held, info.PriceData.QuotaToPreConsume)
 		})
 	}

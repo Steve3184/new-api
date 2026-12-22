@@ -159,6 +159,7 @@
     "{{modality}} supported": "{{modality}} をサポート",
     "{{n}} model(s) selected": "{{n}} 件のモデルを選択済み",
     "{{name}} called {{count}} times, cost {{quota}}": "{{name}} を {{count}} 回呼び出し、費用 {{quota}}",
+    "NovelAI Anlas {{count}}, cost {{quota}}": "NovelAI Anlas {{count}} ポイント、費用 {{quota}}",
     "{{name}} failed: {{error}}": "{{name}} が失敗しました：{{error}}",
     "{{name}} stops processing requests, including on channels that added it.": "{{name}} はリクエストの処理を停止します。追加したチャネルでも同様です。",
     "{{name}}: {{reason}}": "{{name}}：{{reason}}",

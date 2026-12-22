@@ -12,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/relay/channel/novelai"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relay/requestplugin"
@@ -233,6 +234,19 @@ func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 			return types.NewErrorWithStatusCode(err, types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 		}
 	}
+	// NovelAI bills Anlas on top of the image price, priced from the body
+	// actually sent upstream; a multipart pass-through body cannot be priced.
+	var anlas novelai.Anlas
+	if info.ApiType == constant.APITypeNovelAI {
+		if jsonData == nil {
+			return types.NewErrorWithStatusCode(errors.New("NovelAI image requests must be JSON"), types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+		}
+		anlas, err = novelai.EstimateAnlas(jsonData, imageCount)
+		if err != nil {
+			return types.NewErrorWithStatusCode(err, types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+		}
+		info.RecordRequestInferredToolCount(relaycommon.NovelAIAnlasTool, anlas.Units(imageCount))
+	}
 	if jsonData != nil {
 		logger.LogDebug(c, "image request body: %s", jsonData)
 		body, closer, err := relaycommon.NewOutboundJSONBody(jsonData)
@@ -284,6 +298,9 @@ func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 		imageN = *info.BillingImageCount
 	} else if count, ok := info.PriceData.OtherRatios()["n"]; ok && info.PriceData.UsePrice && count >= 1 && count <= dto.MaxImageN {
 		imageN = common.QuotaRound(count)
+	}
+	if info.ApiType == constant.APITypeNovelAI {
+		info.RecordRequestInferredToolCount(relaycommon.NovelAIAnlasTool, anlas.Units(imageN))
 	}
 
 	if usage.(*dto.Usage).TotalTokens == 0 {

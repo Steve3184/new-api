@@ -294,6 +294,51 @@ func TestNovelAIChannelUsesStableChannelType(t *testing.T) {
 	assert.Equal(t, 68, constant.ChannelTypeNovelAI)
 }
 
+func TestEstimateAnlas(t *testing.T) {
+	rawPNG := "data:image/png;base64," + base64.StdEncoding.EncodeToString(append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 24)...))
+	rawJPEG := base64.StdEncoding.EncodeToString(append([]byte("\xff\xd8\xff\xe0"), make([]byte, 24)...))
+	encodedVibe := base64.StdEncoding.EncodeToString([]byte("encoded vibe tensor bytes 0123456789"))
+	for _, tc := range []struct {
+		name                   string
+		model, action          string
+		parameters             map[string]any
+		images                 int
+		wantPerImage, wantOnce int
+		wantError              string
+	}{
+		{name: "V5 text-to-image above the free tier", model: "nai-diffusion-5-full", parameters: map[string]any{"width": 1472, "height": 2112, "steps": 28}, images: 1, wantPerImage: 90},
+		{name: "V5 inpaint at strength 1", model: "nai-diffusion-5-curated", action: "infill", parameters: map[string]any{"width": 1536, "height": 1024, "steps": 28, "strength": 1}, images: 1, wantPerImage: 45},
+		{name: "one image within the free tier", model: "nai-diffusion-4-5-full", parameters: map[string]any{"width": 832, "height": 1216, "steps": 28}, images: 1},
+		{name: "steps default to the free tier's 28", model: "nai-diffusion-4-5-full", parameters: map[string]any{"width": 832, "height": 1216}, images: 1},
+		{name: "free tier still pays for a precise reference", model: "nai-diffusion-4-5-full", parameters: map[string]any{"width": 832, "height": 1216, "steps": 28, "director_reference_images": []any{"ref"}}, images: 1, wantPerImage: 5},
+		{name: "a second image leaves the free tier", model: "nai-diffusion-4-5-full", parameters: map[string]any{"width": 832, "height": 1216, "steps": 28}, images: 2, wantPerImage: 20},
+		{name: "a 29th step leaves the free tier", model: "nai-diffusion-4-5-full", parameters: map[string]any{"width": 832, "height": 1216, "steps": 29}, images: 1, wantPerImage: 20},
+		{name: "img2img scales by strength", model: "nai-diffusion-4-5-full", action: "img2img", parameters: map[string]any{"width": 1472, "height": 2112, "steps": 28, "strength": 0.5}, images: 1, wantPerImage: 30},
+		{name: "V5 curated img2img scales then applies 1.5", model: "nai-diffusion-5-curated", action: "img2img", parameters: map[string]any{"width": 1472, "height": 2112, "steps": 28, "strength": 0.5}, images: 1, wantPerImage: 45},
+		{name: "V5 Full img2img costs no generation Anlas", model: "nai-diffusion-5-full", action: "img2img", parameters: map[string]any{"width": 1472, "height": 2112, "steps": 28, "strength": 0.5}, images: 1},
+		{name: "raw vibe uploads are encoded once, encoded vibes are free", model: "nai-diffusion-4-5-full", parameters: map[string]any{"width": 832, "height": 1216, "reference_image_multiple": []any{rawPNG, rawJPEG, encodedVibe}}, images: 1, wantOnce: 4},
+		{name: "more than four vibes are rejected", model: "nai-diffusion-4-5-full", parameters: map[string]any{"width": 832, "height": 1216, "reference_image_multiple": []any{encodedVibe, encodedVibe, encodedVibe, encodedVibe, encodedVibe}}, images: 1, wantError: "at most 4"},
+		{name: "missing dimensions are rejected", model: "nai-diffusion-4-5-full", parameters: map[string]any{"steps": 28}, images: 1, wantError: "width"},
+		{name: "fractional steps are rejected", model: "nai-diffusion-4-5-full", parameters: map[string]any{"width": 832, "height": 1216, "steps": 28.5}, images: 1, wantError: "steps"},
+		{name: "zero strength is rejected", model: "nai-diffusion-4-5-full", action: "img2img", parameters: map[string]any{"width": 1472, "height": 2112, "strength": 0}, images: 1, wantError: "strength"},
+		{name: "a total above the billable bound is rejected", model: "nai-diffusion-5-full", parameters: map[string]any{"width": 8192, "height": 8192, "steps": 50}, images: dto.MaxImageN, wantError: "Anlas"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body, err := common.Marshal(map[string]any{"input": "a cat", "model": tc.model, "action": tc.action, "parameters": tc.parameters})
+			require.NoError(t, err)
+
+			anlas, err := EstimateAnlas(body, tc.images)
+			if tc.wantError != "" {
+				require.ErrorContains(t, err, tc.wantError)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, Anlas{PerImage: tc.wantPerImage, PerRequest: tc.wantOnce}, anlas)
+			assert.Equal(t, tc.wantPerImage*tc.images+tc.wantOnce, anlas.Units(tc.images))
+		})
+	}
+}
+
 func novelAIArchive(t *testing.T, files map[string][]byte) []byte {
 	t.Helper()
 	var buffer bytes.Buffer

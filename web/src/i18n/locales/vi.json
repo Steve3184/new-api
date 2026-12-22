@@ -159,6 +159,7 @@
     "{{modality}} supported": "Hỗ trợ {{modality}}",
     "{{n}} model(s) selected": "Đã chọn {{n}} model",
     "{{name}} called {{count}} times, cost {{quota}}": "{{name}} được gọi {{count}} lần, chi phí {{quota}}",
+    "NovelAI Anlas {{count}}, cost {{quota}}": "NovelAI Anlas {{count}} điểm, chi phí {{quota}}",
     "{{name}} failed: {{error}}": "{{name}} bị lỗi: {{error}}",
     "{{name}} stops processing requests, including on channels that added it.": "{{name}} sẽ ngừng xử lý yêu cầu, kể cả trên các kênh đã thêm nó.",
     "{{name}}: {{reason}}": "{{name}}: {{reason}}",
