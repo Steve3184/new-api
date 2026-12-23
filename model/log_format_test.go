@@ -3,12 +3,18 @@ package model
 import (
 	"bytes"
 	"encoding/csv"
+	"os"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
 
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/driver/mysql"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	"gorm.io/gorm/schema"
 )
 
 // TestFormatUserLogsStripsQuotaSaturation verifies the admin-only quota
@@ -396,6 +402,7 @@ func TestUserCSVExportsOmitProviderIdentifiers(t *testing.T) {
 	assert.NotContains(t, taskHeader, "node_name")
 	var taskCSV bytes.Buffer
 	require.NoError(t, WriteTaskCSV(&taskCSV, userID, SyncTaskQueryParams{}, 0, true))
+	assert.Contains(t, taskCSV.String(), "task_csv_public")
 	assert.NotContains(t, taskCSV.String(), "upstream-task-secret")
 
 	midjourneyHeader := readCSV(func(buffer *bytes.Buffer) error {
@@ -415,6 +422,130 @@ func TestUserCSVExportsOmitProviderIdentifiers(t *testing.T) {
 	assert.Contains(t, auditRecords[1], "local-request-id")
 	assert.NotContains(t, auditCSV.String(), "channel_id")
 	assert.NotContains(t, auditCSV.String(), "upstream-request-secret")
+
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run("task rows/"+dialect, func(t *testing.T) {
+			var driver gorm.Dialector
+			switch dialect {
+			case "sqlite":
+				driver = sqlite.Open(":memory:")
+			case "mysql":
+				dsn := os.Getenv("TEST_MYSQL_DSN")
+				if dsn == "" {
+					t.Skip("TEST_MYSQL_DSN is not configured")
+				}
+				driver = mysql.Open(dsn)
+			case "postgres":
+				dsn := os.Getenv("TEST_POSTGRES_DSN")
+				if dsn == "" {
+					t.Skip("TEST_POSTGRES_DSN is not configured")
+				}
+				driver = postgres.New(postgres.Config{DSN: dsn, PreferSimpleProtocol: true})
+			}
+			db, err := gorm.Open(driver, &gorm.Config{NamingStrategy: schema.NamingStrategy{TablePrefix: "task_csv_test_"}})
+			require.NoError(t, err)
+			sqlDB, err := db.DB()
+			require.NoError(t, err)
+			sqlDB.SetMaxOpenConns(1) // Keep the temporary users table on one connection.
+			previousDB := DB
+			DB = db
+			t.Cleanup(func() {
+				DB = previousDB
+				assert.NoError(t, db.Migrator().DropTable(&Task{}))
+				assert.NoError(t, sqlDB.Close())
+			})
+			versionQuery := "SELECT version()"
+			if dialect == "sqlite" {
+				versionQuery = "SELECT sqlite_version()"
+			}
+			var version string
+			require.NoError(t, db.Raw(versionQuery).Scan(&version).Error)
+			t.Logf("database version: %s", version)
+			require.NoError(t, db.AutoMigrate(&Task{}))
+			require.NoError(t, db.Exec("CREATE TEMPORARY TABLE users (id integer primary key, username varchar(20))").Error)
+			require.NoError(t, db.Exec("INSERT INTO users (id, username) VALUES (2, 'alice'), (3, 'bob')").Error)
+			require.NoError(t, db.Create([]*Task{
+				{
+					TaskID: "task_alice_1", UserId: 2, ChannelId: 17, Platform: "plugin-a", Group: "default", Action: "generate",
+					Status: TaskStatusSuccess, Quota: 11, Progress: "100%", CreatedAt: 1, UpdatedAt: 2, SubmitTime: 100, StartTime: 101, FinishTime: 102,
+					Properties: Properties{Input: "a cat"},
+					Data:       []byte(`{"channel_id":17,"upstream_task_id":"upstream-task-secret","keep":"task-value"}`),
+					PrivateData: TaskPrivateData{
+						UpstreamTaskID: "upstream-task-secret",
+						NodeName:       "private-node",
+						ResultURL:      "https://example.test/result.mp4",
+					},
+				},
+				{TaskID: "task_alice_2", UserId: 2, ChannelId: 18, Platform: "plugin-a", Action: "edit", Status: TaskStatusFailure, SubmitTime: 200},
+				{TaskID: "task_bob_1", UserId: 3, ChannelId: 17, Platform: "plugin-b", Action: "generate", Status: TaskStatusSuccess, SubmitTime: 300},
+				{TaskID: "task_alice_3", UserId: 2, ChannelId: 17, Platform: "plugin-b", Action: "generate", Status: TaskStatusSuccess, SubmitTime: 400},
+			}).Error)
+
+			export := func(userID int, params SyncTaskQueryParams) []map[string]string {
+				var buffer bytes.Buffer
+				require.NoError(t, WriteTaskCSV(&buffer, userID, params, common.RoleRootUser, userID > 0))
+				records, err := csv.NewReader(&buffer).ReadAll()
+				require.NoError(t, err)
+				require.NotEmpty(t, records)
+				rows := make([]map[string]string, 0, len(records)-1)
+				for _, record := range records[1:] {
+					row := make(map[string]string, len(record))
+					for i, column := range records[0] {
+						row[column] = record[i]
+					}
+					rows = append(rows, row)
+				}
+				return rows
+			}
+			for _, tc := range []struct {
+				name   string
+				userID int
+				params SyncTaskQueryParams
+				want   []string
+			}{
+				{"self", 2, SyncTaskQueryParams{}, []string{"task_alice_3", "task_alice_2", "task_alice_1"}},
+				{"self ignores admin filters", 2, SyncTaskQueryParams{ChannelID: "18", UserID: "3", UserIDs: []int{3}}, []string{"task_alice_3", "task_alice_2", "task_alice_1"}},
+				{"self platform", 2, SyncTaskQueryParams{Platform: "plugin-a"}, []string{"task_alice_2", "task_alice_1"}},
+				{"self action", 2, SyncTaskQueryParams{Action: "generate"}, []string{"task_alice_3", "task_alice_1"}},
+				{"self status", 2, SyncTaskQueryParams{Status: string(TaskStatusFailure)}, []string{"task_alice_2"}},
+				{"self time range", 2, SyncTaskQueryParams{StartTimestamp: 200, EndTimestamp: 300}, []string{"task_alice_2"}},
+				{"self cannot select another user's task", 2, SyncTaskQueryParams{TaskID: "task_bob_1"}, []string{}},
+				{"admin", 0, SyncTaskQueryParams{}, []string{"task_alice_3", "task_bob_1", "task_alice_2", "task_alice_1"}},
+				{"admin channel", 0, SyncTaskQueryParams{ChannelID: "17"}, []string{"task_alice_3", "task_bob_1", "task_alice_1"}},
+				{"admin user", 0, SyncTaskQueryParams{UserID: "3"}, []string{"task_bob_1"}},
+				{"admin users", 0, SyncTaskQueryParams{UserIDs: []int{2}}, []string{"task_alice_3", "task_alice_2", "task_alice_1"}},
+				{"admin task id", 0, SyncTaskQueryParams{TaskID: "task_alice_2"}, []string{"task_alice_2"}},
+				{"admin combined", 0, SyncTaskQueryParams{ChannelID: "17", Platform: "plugin-b", Action: "generate", Status: string(TaskStatusSuccess), StartTimestamp: 300, EndTimestamp: 399}, []string{"task_bob_1"}},
+			} {
+				taskIDs := []string{}
+				for _, row := range export(tc.userID, tc.params) {
+					taskIDs = append(taskIDs, row["task_id"])
+				}
+				assert.Equal(t, tc.want, taskIDs, tc.name)
+			}
+
+			want := map[string]string{
+				"id": "1", "created_at": "1", "updated_at": "2", "task_id": "task_alice_1", "platform": "plugin-a",
+				"user_id": "2", "username": "alice", "group": "default", "quota": "11", "action": "generate",
+				"status": "SUCCESS", "fail_reason": "", "result_url": "https://example.test/result.mp4",
+				"submit_time": "100", "start_time": "101", "finish_time": "102", "progress": "100%", "properties": `{"input":"a cat"}`,
+			}
+			selfRows := export(2, SyncTaskQueryParams{TaskID: "task_alice_1"})
+			require.Len(t, selfRows, 1)
+			assert.JSONEq(t, `{"keep":"task-value"}`, selfRows[0]["data"])
+			delete(selfRows[0], "data")
+			assert.Equal(t, want, selfRows[0], "the self export must not add upstream task ids, channel ids or node names")
+
+			adminRows := export(0, SyncTaskQueryParams{TaskID: "task_alice_1"})
+			require.Len(t, adminRows, 1)
+			for column, value := range want {
+				assert.Equal(t, value, adminRows[0][column], column)
+			}
+			assert.Equal(t, "17", adminRows[0]["channel_id"])
+			assert.Equal(t, "upstream-task-secret", adminRows[0]["upstream_task_id"])
+			assert.Equal(t, "private-node", adminRows[0]["node_name"])
+		})
+	}
 }
 
 func TestLogFormattingPreservesLargeIntegerLexemes(t *testing.T) {

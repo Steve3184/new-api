@@ -382,7 +382,8 @@ func WriteTaskCSV(writer io.Writer, userId int, queryParams SyncTaskQueryParams,
 
 	usernames := make(map[int]string)
 	var userIDs []int
-	if err := query.Model(&Task{}).Distinct("user_id").Pluck("user_id", &userIDs).Error; err != nil {
+	// The export below reuses query, so DISTINCT user_id must stay on a copy.
+	if err := query.Session(&gorm.Session{}).Distinct("user_id").Pluck("user_id", &userIDs).Error; err != nil {
 		return err
 	}
 	if len(userIDs) > 0 {
